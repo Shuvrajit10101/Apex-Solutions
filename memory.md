@@ -3222,3 +3222,35 @@ a review finding, and nobody has measured it.
 GST block, `claude/apex-ha-ledger-gst-block`, IV-315..319, **no migration**) and **`hc`** (row 2.9, budget parent,
 `claude/apex-hc-budget-parent-v70`, IV-325..329, **OWNS v70**, lands last). C: had 38 GB free at the start of this pass.
 `T2-177` is the highest-value open wrong figure outside Area 6 and wants its own track.
+
+## 2026-11-28 — PLAN WAVE 13 (A12): THREE TRACKS LANDED (PRs #216, #217, #218), CENSUS GRADED — `C=86` → **`C=87`**, SCHEMA **v71**
+
+> ⚠️ **R5 gap, recorded rather than back-filled:** this log has no entry for wave 12 (2026-11-24, PRs #211-#215, schema
+> v70, no row moved). Its record is the census's wave-12 block at the top of §1.2 and the T2 register (`T2-180`..`T2-182`).
+
+**▶ WHAT LANDED.** `ia` (T2-180 stock-leg derived P&L + F12 *Show with Gross Profit*) as **PR #216**, head `b897c07`, merge
+`7df89fa`. `ib` (no-block service ledger under a SAC group, 6.4 `IV-319` (a), `T2-167`) as **PR #217**, head `ee092dd`
+(reviewed `5973218`), merge `e8694a9`. `ic` (Nature of Remittance **v71**, alter/delete Nature of Goods, Go To > Alter
+Master, `T2-181`) as **PR #218**, head `f8aec4d` (reviewed `de4de2f`), merge **`12e964e`**. Final verdicts READY
+(`Apex-Review-Artifacts/w13f-verify-ia.json`, `w13f-verify-ib.json`, `w13g-verify-ic.json`). **PR #219 (`id`, `T2-174`
+Optional sweep) is still OPEN / DRAFT on verifier F2 (MEDIUM).**
+
+**▶ GATE.** Merged tree (#218 merge ref, CI run `46157076100`), all three legs, read from the job logs:
+**874 / 3254 / 470 / 5587, 0 failed, 0 skipped** (`Apex-Review-Artifacts/w13land/ic-ci-*.log`).
+
+**▶ GRADES (A12's, on `main` `12e964e`).** Awk before: **`TOTAL rows=219 C=86 P=128 A=5 U=0 sum=219`**; after:
+**`TOTAL rows=219 C=87 P=127 A=5 U=0 sum=219`**. **6.4 PROMOTED `PARTIAL` → `COMPLETE`** (its one clause `IV-319` (a) met
+in all four parts). **11.2 HELD `PARTIAL`** although builder and reviewer proposed COMPLETE: clause (4) is built, but the
+cell's named residual `T2-180` is closed only for the item-invoice shape — an accounting-only Stock-in-Hand leg against a
+party/cash ledger still prints Net 1,190.60 vs 153.60 with the sheet out (`T2-183`, needs a DESIGN RULING). **6.12 HELD**
+(`T2-167` closed). **6.28 HELD** (Ctrl+I dated history `IV-384`). **6.36 HELD** (§206C(1G); dated TCS history).
+
+**▶ T2 REGISTER.** **Closed:** `T2-167`, `T2-181`; `T2-180` (register shape only). **Filed:** `T2-183` HIGH (above),
+`T2-184` MEDIUM (`ia` F3: journal Dr Stock / Cr a BS ledger leaves the derived sheet out, Net right), `T2-185` LOW (`ib`
+residuals: gross-vs-net on a deduction leg, rate-less/unresolved nil-GST print V6/V7, composition turnover, INV-01
+AssVal 0), `T2-186` LOW (`ic`: unpinned `before != after` guard M2, NOG mirror, stale pickers). `T2-174` stays OPEN
+until #219 lands.
+
+**▶ NEXT.** Fix #219's F2 and land it (row 5.7 residual). Put `T2-183` to the user as a design decision (refuse a
+Stock-in-Hand ledger on accounting-only vouchers + legacy-book policy, or a charge rule) — it is what holds 11.2.
+**v72 is the next free migration.** Census PR and evidence: `Apex-Review-Artifacts/w13land/census.md`.
