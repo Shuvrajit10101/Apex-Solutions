@@ -4056,7 +4056,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM before this wave (T1-21: a wrong seeded rate had no in-app remedy). Class A (cloned) that a predefined nature's rates and threshold are editable in the master; Class C (ours) for the route. Area: TDS.** |
-| **What TallyPrime does** | The FAQ tells the user to change a predefined nature's No-PAN rate by hand and to set the §194Q threshold in the Nature of Payment master. The vendor's route is the Go To menu's Alter Master. |
+| **What TallyPrime does** | The FAQ tells the user to change a predefined nature's No-PAN rate by hand and to set the §194Q threshold in the Nature of Payment master. The vendor's route is the Go To menu's Alter Master (🔴 built 2026-11-24, wave 13 track ic — IV-379). |
 | **What we ship** | On the Nature of Payment screen (Gateway → Create → Nature of Payment) the arrows walk the existing list, **Ctrl+Enter** opens the highlighted nature as *Nature of Payment Alteration* (the same form, pre-filled), and **Ctrl+A** saves (`NatureOfPaymentMasterViewModel.Alter`; the mouse button runs the same `Accept`). The master keeps its id (`NatureOfPayment.WithTerms`), so every ledger default and every posted TDS line still resolves, and the cumulative-threshold projection, which keys on the id, does not restart. `TdsConfig.ReplaceNatureOfPayment` replaces it in place. **No schema change**: the store already writes this list by delete-and-reinsert on every save. A voucher posted after the alteration computes with the new rate; a voucher posted before keeps the rate and amount stored on its TDS line. `SeedTdsTcsRates` is unchanged. |
 | **Tests** | `NatureOfPaymentAlterDeleteTests.Altered_predefined_rate_is_read_back_from_a_fresh_store_and_drives_the_next_TDS_deduction` (§194J(b) 10% → 7.5%, reloaded through a fresh store, then a journal of ₹1,23,456.78 posted from a second shell over a fresh store deducts ₹9,259, read back off a third), `…Altered_threshold_persists_and_the_engine_applies_it`, `NatureOfPaymentAlterDeleteRulesTests.Replace_keeps_id_and_position_and_publishes_the_new_terms`. |
 
@@ -4084,7 +4084,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM. Class D (not built). Area: TDS.** |
 | **What TallyPrime does** | Ctrl+I *TDS Details (History)* shows rates and exemption limits for different dates; the FAQ's remedy for a changed code is a new nature with a new Applicable-from date. The FAQ also tells the user to enter the applicable Nature of Remittance in the Nature of Payment master. |
-| **What we ship** | One set of figures per nature: altering a rate changes it for every voucher entered afterwards, whatever that voucher's date; vouchers already posted keep their stored rate and amount. ~~and for a voucher re-derived on alteration~~ 🔴 **CORRECTED BY REVIEW 2026-11-23: a posted voucher is NOT re-derived at the new figures. Every voucher alteration re-computes its TDS, and `VoucherEntryViewModel.ApplyReCarve` refuses one that would restate a reported deduction, so after a rate or threshold alteration every voucher posted under the old figures refuses alteration, a narration-only edit included, until the section is set back.** ~~every voucher posted under the old figures~~ 🔴 **NARROWED BY THE INDEPENDENT VERIFIER 2026-11-23: not every such voucher — only one whose rate or deduction the new figures would move. A voucher the alteration does not move (for instance one still above a raised threshold, so it re-computes to the same deduction) stays alterable (`NatureOfPaymentAlterVerifierTests.Threshold_alteration_leaves_a_voucher_whose_deduction_it_does_not_move_alterable`). The master's warning already says "wherever the new rate or threshold would change its deduction".** That is the visible cost of having no dated history. The master's save now says so when such vouchers exist, and the voucher's threshold refusal names the threshold alteration as a cause (`NatureOfPaymentAlterPostedVoucherTests`). There is no Nature of Remittance field: `nature_of_payment` has no column for it. Both need a schema version, and v70 belongs to track hc this wave. The brief listed Nature of Remittance under Alter; it is reported as not done, not invented. |
+| **What we ship** | One set of figures per nature: altering a rate changes it for every voucher entered afterwards, whatever that voucher's date; vouchers already posted keep their stored rate and amount. ~~and for a voucher re-derived on alteration~~ 🔴 **CORRECTED BY REVIEW 2026-11-23: a posted voucher is NOT re-derived at the new figures. Every voucher alteration re-computes its TDS, and `VoucherEntryViewModel.ApplyReCarve` refuses one that would restate a reported deduction, so after a rate or threshold alteration every voucher posted under the old figures refuses alteration, a narration-only edit included, until the section is set back.** ~~every voucher posted under the old figures~~ 🔴 **NARROWED BY THE INDEPENDENT VERIFIER 2026-11-23: not every such voucher — only one whose rate or deduction the new figures would move. A voucher the alteration does not move (for instance one still above a raised threshold, so it re-computes to the same deduction) stays alterable (`NatureOfPaymentAlterVerifierTests.Threshold_alteration_leaves_a_voucher_whose_deduction_it_does_not_move_alterable`). The master's warning already says "wherever the new rate or threshold would change its deduction".** That is the visible cost of having no dated history. The master's save now says so when such vouchers exist, and the voucher's threshold refusal names the threshold alteration as a cause (`NatureOfPaymentAlterPostedVoucherTests`). ~~There is no Nature of Remittance field: `nature_of_payment` has no column for it.~~ 🔴 **SUPERSEDED 2026-11-24 (wave 13, track ic): the field is built on schema v71 — see IV-378.** Both need a schema version, and v70 belongs to track hc this wave. The brief listed Nature of Remittance under Alter; it is reported as not done, not invented. |
 | **Tests** | None for the two unbuilt items. The consequence above: `NatureOfPaymentAlterPostedVoucherTests.Altering_the_rate_warns_that_posted_vouchers_keep_the_old_rate_and_their_alteration_is_refused`, `…Altering_the_threshold_names_that_cause_in_the_posted_vouchers_refusal`, `…A_name_only_alteration_carries_no_posted_voucher_warning`; driven through the real keys (Ctrl+Enter / Ctrl+A on the master, Day Book Ctrl+Enter / Ctrl+A on the voucher), `NatureOfPaymentAlterVerifierTests.Rate_alteration_by_keys_warns_and_the_posted_voucher_refuses_a_narration_edit_naming_both_rates`, `…Threshold_alteration_by_keys_warns_and_the_refusal_names_the_threshold_alteration`, `…Threshold_alteration_leaves_a_voucher_whose_deduction_it_does_not_move_alterable`. |
 
 ### IV-344 · **Altering a per-month section loads its Cumulative-FY threshold blank, and saving drops the stored inert figure** (wave 12, track hf)
@@ -4095,6 +4095,206 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | Not documented. |
 | **What we ship** | §194-I tests its threshold per month and the engine never reads a stored cumulative figure on it; an older book can still carry the superseded ₹6,00,000 there. Create already refuses a cumulative figure on such a section, so pre-filling the stored figure would make every alteration of that row refuse itself. `NatureOfPaymentMasterViewModel.ForAlter` loads the field blank and the save stores none. No computation changes. |
 | **Tests** | `NatureOfPaymentPerMonthAlterTests.Altering_a_per_month_section_carrying_an_inert_cumulative_figure_saves_and_drops_that_figure` (reddens when `ForAlter` pre-fills the stored figure unconditionally). |
+
+## 2AH. ADDED 2026-11-24 — WAVE 13 TRACK `ia`: A STOCK-IN-HAND VALUE LEG IS CHARGED AS PURCHASES ON THE INVENTORY-DERIVED BASIS, AND F12 *SHOW WITH GROSS PROFIT* ON THE HORIZONTAL P&L (T2-180; census row 11.2 clause (4), IV-333; IV-358..IV-360)
+
+> **This track's block is IV-358..IV-367** (the orchestrator's assignment for this run, which overrides the wave
+> plan's IV-345..349; IV-361..IV-367 are unused). The section letter `2AH` is the wave plan's.
+>
+> **Vendor ground** (TallyPrime), each opened BY CONTENT on 2026-11-24:
+> - `help.tallysolutions.com/profit-and-loss-statement-tally/` (last updated November 5, 2026) — **"If you want to
+>   split the Profit & Loss A/c to see the trading profit, then set Show with Gross Profit to Yes."** and **"This
+>   option is available only in the horizontal form of the Profit & Loss A/c."** The page names no c/o or b/f line,
+>   no Opening/Closing Stock row and no Purchase row (checked the same day), so the layout of the split is OURS.
+> - `help.tallysolutions.com/stock-valuation-faq/` (last updated June 5, 2026) — **"Any ledger created under the group
+>   Stock-in-Hand is used only for entering the opening and closing values"** and **"You cannot record a journal
+>   voucher for ledgers created under the group Stock-in-Hand."** The vendor never posts a purchase to such a ledger,
+>   so how one is charged on the integrated basis is OURS.
+
+### IV-358 · **On the inventory-derived basis, a Stock-in-Hand ledger's movement in a voucher that also carries a Balance-Sheet leg is charged to the trading account as purchases** (wave 13, track ia; T2-180)
+
+| | |
+|---|---|
+| **Severity** | **HIGH before this track (a wrong Net Profit and an unbalanced Balance Sheet), fixed. Class C (ours). Area: RPT.** |
+| **What TallyPrime does** | A Stock-in-Hand ledger carries only opening and closing values; the shape cannot arise. |
+| **The defect** | We accept a Purchase item invoice whose value leg is a Stock-in-Hand ledger (`VoucherValidator.IsStockLegLedger`; not changed — refusing it needs a legacy-book decision). On the inventory-derived basis `ProfitAndLoss` skipped every Stock-in-Hand ledger and `BalanceSheet` suppressed it, so the purchase was charged nowhere: purchase 100 @ 10.37 to Stock-in-Hand, sale 40 @ 14.21, Net **1,190.60** where the truth is **153.60**, Balance Sheet 2,227.60 against 1,190.60 (out by exactly 1,037.00). |
+| **What we ship** | `InventoryDerivedStock.StockPostings` (new) classifies every counted voucher whose Stock-in-Hand legs net to S ≠ 0. When ANY other leg is a Balance-Sheet ledger (supplier, cash, bank), S is charged per Stock-in-Hand ledger as a trading expense: a line under the stock ledger's own name (Enter drills into its vouchers), rolled up under *Purchase Accounts* in Alt+F1, inside Gross Profit. A credit (a return to the supplier through the stock ledger) charges a negative amount. The voucher filter is the one IV-336 uses (in-window movement under Alt+F2, else cumulative under the optional scenario), so a purchase dated before an Alt+F2 window is the window's opening stock, not a second charge. The Balance Sheet needs no change: the stock ledger stays suppressed and the folded Net Profit now carries the charge. Books (as-posted) basis unchanged. 🔴 **Amended by the wave 13 review of track `ia`: the charge applies only to an ITEM INVOICE (a voucher with inventory lines).** An accounting-only posting to a Stock-in-Hand ledger is a value adjustment (the vendor's stock ledger *"is used only for entering the opening and closing values"*), so it keeps the pre-track IV-336 treatment even against a Balance-Sheet ledger. As first built, a closing-stock journal Dr Stock-in-Hand / Cr the seeded *Profit & Loss A/c* ledger was charged as a purchase, double-counting the value (Net Loss 468.60 where the truth is Net Profit 153.60) while the sheet still balanced, so no invariant saw it; an item-master opening whose accounting side was booked Dr Stock-in-Hand / Cr Capital was charged twice the same way. **Still open (pre-existing, not introduced here):** on the derived basis such an accounting-only posting's Balance-Sheet counter-leg has no counterpart, so that sheet does not balance; the reviewer's test asserts only the Net Profit and deliberately does not pin the sheet. |
+| **Tests** | `InventoryDerivedStockLegPurchaseTests.A_stock_in_hand_value_leg_is_charged_as_purchases_and_the_sheet_balances` (Plain 153.60; Discount 190.60; Journal 153.60 — horizontal detailed and Alt+F1, vertical Gross 153.60, Balance Sheet detailed and Alt+F1 with equal sides, all off the CSV and the screen rows of a book reloaded through a fresh `CompanyStorage`). `…A_purchase_before_an_Alt_F2_window_is_opening_stock_not_a_second_charge`. Mutations (each logged before it was made and reverted; `Apex-Review-Artifacts/w13/ia-mutations.log`): **M1** never adding the charge line reddens all three rows; **M3** leaving the charge out of Gross Profit reddens all three rows (vertical trading block); **M4** the pre-track behaviour (contra in every voucher, no charge) reddens all three rows. Review addition: `…An_accounting_only_stock_posting_against_a_Balance_Sheet_ledger_is_not_charged_as_a_purchase` (ProfitAndLossLedger and Capital rows, Net 153.60 on horizontal detailed / Alt+F1 and vertical); mutation **R5** (dropping the item-invoice condition) reddens both rows (Net -468.60). |
+
+### IV-359 · **The IV-336 contra is limited to a genuine closing-stock posting — one whose every other leg is a P&L ledger** (wave 13, track ia; T2-180)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before this track (a Discount Received leg on such a purchase was stripped from income), fixed. Class C (ours). Area: RPT.** |
+| **What TallyPrime does** | Not documented (the vendor refuses the voucher that IV-336 handles). |
+| **The defect** | `InventoryDerivedStock.StockPostingContra` removed opposite-side P&L legs up to the size of S in ANY voucher touching a stock ledger. On the purchase above with the credit split Supplier 1,000.00 + Discount Received 37.00 it removed the 37.00 discount: Net 1,190.60 where the truth is 190.60. |
+| **What we ship** | The contra applies only when every non-stock leg of the voucher is a P&L ledger (the Dr Stock-in-Hand / Cr Direct Income closing-stock journal IV-336 exists for, whose behaviour is unchanged: still 153.60). Any voucher with a Balance-Sheet leg is charged instead (IV-358) and keeps every P&L leg. **This amends IV-336's "What we ship" cell, which still describes the contra as applying to any voucher.** |
+| **Tests** | As IV-358 (the Discount row: Discount Received 37.00 present, Net 190.60; the Journal row: the closing-stock adjustment ledger absent, 622.20 once). Mutation **M2** (charge AND keep applying the contra on a Balance-Sheet voucher) reddens the Discount row alone. The four IV-336 shapes in `InventoryDerivedStockStatementTests` stay green. |
+
+### IV-360 · **F12 *Show with Gross Profit* splits the horizontal P&L into a Trading Account and a Profit & Loss A/c joined by "Gross Profit c/o" / "Gross Profit b/f"** (wave 13, track ia; census 11.2 clause (4), closes IV-333 (b))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class B: the option, its purpose and its horizontal-only scope are the vendor's; the rows are ours. Area: RPT.** |
+| **What TallyPrime does** | As quoted above: Yes splits the P&L to show the trading profit; horizontal form only. |
+| **What we ship** | A checkbox *Show with Gross Profit* in the report's F12 panel, shown on the Profit & Loss A/c with no comparative column, and hidden at once while the panel's *Show Vertical Profit & Loss* is ticked (vertical wins if both were set). Yes gives: **Trading Account** — Income (trading income lines, *Closing Stock* on the inventory-derived basis, and *Gross Loss c/o* when a loss) / Expenses (*Opening Stock*, trading expense lines, and *Gross Profit c/o* when a profit), the two totals equal; **Profit & Loss A/c** — Income (*Gross Profit b/f*, indirect income) / Expenses (*Gross Loss b/f*, indirect expenses), Total Income − Total Expenses = the Net Profit row. The c/o and b/f amounts are the engine's Gross Profit; the trading split is the set Gross Profit is computed over. Alt+F1, hide-zero, percentages and the Alt+F12 view act within each block and never on the c/o / b/f lines. Saved views carry the flag in the JSON blob (no migration). **Ours, not the vendor's:** the c/o / b/f labels, the stacked (not side-by-side) layout, which is the same stacked layout the default form already uses (IV-333 (c), still not built: a two-sided horizontal form). |
+| **Tests** | `ProfitAndLossShowWithGrossProfitTests.Show_with_Gross_Profit_splits_the_horizontal_form_and_both_blocks_foot_on_screen_csv_and_pdf` (profit book: trading 1,190.60 both sides, c/o 153.60, Net 162.73; loss book: trading 1,037.00, Gross Loss c/o 213.60, Net Loss 204.47; detailed and Alt+F1; foots read off the emitted CSV; c/o, b/f and the amount drawn in the PDF). `…Show_with_Gross_Profit_is_horizontal_only_and_P_and_L_only`. `…Save_View_round_trips_Show_with_Gross_Profit_through_a_fresh_store`. `…F12_Show_with_Gross_Profit_by_keyboard_splits_the_form_and_Vertical_hides_the_box` (real `MainWindow`: F12, Space on the realised box, Ctrl+A; then ticking Vertical hides the box). Mutations: **G1/G1b** dropping the c/o line (profit / loss branch), **G2/G2b** dropping the b/f line, **G3** never dispatching to the split form, **G4** not saving the flag, **G5** the panel not applying it, **G6** the panel box not hiding under Vertical, **G7** the report offering it on the vertical form, **G8** putting indirect income in the Trading Account — each reddens at least one of the four tests (log as IV-358). |
+
+## 2AI. ADDED 2026-11-24 — WAVE 13 TRACK `ib`: A SERVICE LEDGER SAVED WITHOUT TICKING GST APPLICABLE FILES ITS GROUP'S SAC, AND A LINKED NOTE ON IT NETS TABLE 12 (census rows 6.4 IV-319(a), 6.12 `T2-167`, IV-368..IV-371)
+
+> **This track's block is IV-368..IV-377** (the wave orchestrator's assignment, which overrides the plan file's
+> IV-350..354). It takes **IV-368..IV-371** (the reviewer added IV-372) and leaves IV-373..IV-377 unused. No schema change.
+>
+> **Sources opened BY CONTENT on 2026-11-24 (R7, ruling 14):**
+> - `help.tallysolutions.com/india-gst-manage-hsn-code-sac-and-tax-rates-tally/` ("HSN/SAC & GST Rate Hierarchy in
+>   TallyPrime", updated 23 Feb 2026): "There are different places in TallyPrime where you can define the GST rate
+>   and HSN/SAC details" (sales/purchase ledgers, ledger groups, stock items, stock groups, the company); the
+>   Ledger hierarchy is the default; "TallyPrime first checks the ledger for the details." The page does NOT
+>   discuss a ledger that carries no GST details, nor a default for GST applicability.
+> - `help.tallysolutions.com/set-up-service-ledgers-for-gst/` ("How to Set Up Service Ledgers for GST in
+>   TallyPrime", updated 1 Sep 2026): set GST applicability to Applicable, specify the SAC and rate, set Type of
+>   Supply to Services. It states no default and does not say what happens when applicability is left unset.
+> - `einv-apisandbox.nic.in/version1.03/generate-irn.html` (NIC), item validation 3: "If Is Service is selected,
+>   then the HSN codes must belong to services."
+>
+> So ticking GST Applicable by default is NOT grounded (the brief forbids it), and how a no-block ledger files is
+> **OURS**, built on the vendor's hierarchy walk.
+
+### IV-368 · A no-block income/expense ledger whose walk declares a chapter-99 SAC is a service leg (census 6.4, closes IV-319(a))
+
+| | |
+|---|---|
+| **Severity** | **HIGH. Class C (ours). Area: GST (census 6.4).** A taxed supply filed nowhere on two returns and a government-portal document. |
+| **What TallyPrime does** | Walks Ledger → Group → … → Company for rate and HSN/SAC (quotes above). Silent on a ledger with no GST details. |
+| **What we ship** | **OURS.** `Gstr1.IsNoBlockServiceLedger(company, ledger)` admits a ledger with NO `SalesPurchaseGst` block to `Gstr1.ServiceLegs` when it is an income/expense (P&L) ledger, is not `Round Off` (`GstService.RoundOffLedgerName`), is not under Stock-in-Hand or Duties & Taxes, has no `GstClassification`, AND `GstReportSupport.HsnSacOf(company, null, ledger)` (the group, then company, walk) returns a code beginning `99` — the SAC chapter. Every reader of `ServiceLegs` moves with it, by construction: GSTR-1 Table 12 and so GSTR-9 Table 17 (`AccumulateServiceHsn`), the INV-01 writer (`ServiceLegsByRate`, `NonTaxableServiceLegs`, the T1-79/T1-81 refusals), the printed service invoice (`ProjectServiceInvoice`), and the predicate `GstReportSupport.IsServiceAccountingInvoice` (whose footing conjunct used to fail, because the projection held the tax but not the leg). `Gstr3b.cs` and `LedgerMasterViewModel.cs` are not edited; `Gstr3b.ExemptValueOf` reads `ServiceLegs` and so gains the exempt no-block leg (IV-369). INV-01 `IsServc` now reads `Gstr1.IsServiceSupplyLeg`: a block's own Type of Supply when there is one, else Y (a no-block leg is admitted only on a SAC, which NIC's validation 3 requires for Y). **Measured before** (origin/main 6f8c936, a ledger keyed on the master with the box unticked under Sales Accounts declaring 998311 / 18%, ₹12,345.67): Table 12 no 998311 row; Table 17 empty; INV-01 `HsnCd ""` / `IsServc "N"`; print refused. **After:** Table 12 998311 1,234,567 / 111,111 / 111,111 paisa; Table 17 == Table 4 == 3.1(a); INV-01 `HsnCd 998311` / `IsServc Y`; PDF `(998311) Tj` and `(12,345.67) Tj`. **Deliberately left out:** a no-block ledger whose walk lands on a GOODS HSN (nothing states the supply's nature; a goods accounting invoice stays as on main), a Balance-Sheet ledger, Round Off, and a ledger with no code anywhere (the plain As-Voucher sale, ER-13, still `HsnCd ""` per `PINNED_an_income_ledger_with_no_declared_HSN_or_SAC_still_emits_an_empty_HsnCd`). The `99` test is ours; no vendor page states it. |
+| **Tests** | `NoBlockServiceLedgerFilingTests.An_unticked_service_ledger_under_a_sac_group_files_on_every_reloaded_document` (Desktop; ledger saved on the realised Ledger master with the real Ctrl+A and the GST box untouched; Accounting Invoice reached by Ctrl+H and accepted with Ctrl+A; read off a fresh `CompanyStorage`). `NoBlockServiceLedgerPredicateTests` (Ledger) pins the boundary. Mutations, each reverted at once: **B1** (`IsNoBlockServiceLedger` returns false, main's behaviour) reddens both Desktop tests (Table 12 `Assert.Single` no match; exempt 123,457 vs 0) and the Persistence T2-167 test; **B2** (`IsServiceSupplyLeg` no-block arm false) reddens the clause test at `IsServc` (Expected "Y", Actual "N"); **B4** (Round Off check removed) reddens `Round_off_is_never_a_service_leg_even_under_a_company_sac`; **B5** (`99` test removed) reddens `A_no_block_ledger_whose_walk_lands_on_a_goods_hsn_is_not_a_service_leg`; **B6** (P&L test removed) reddens `A_balance_sheet_ledger_is_not_a_service_leg_under_a_company_sac`. |
+
+### IV-369 · A no-block service leg takes its taxability from the walk, so a group declaring Exempt files it as exempt
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class C (ours). Area: GST (census 6.4 / 6.12).** |
+| **What we ship** | **OURS**, the same reading IV-316 (5) gives a rate-less block. `Gstr1.IsNonTaxableServiceLedger` asks `GstService.ResolveRate(null, ledger, voucher.Date)` for a no-block service leg as it already did for a rate-less Taxable block; an unresolved walk stays taxable (ER-5). Measured before on main: the same unticked ledger under Sales Accounts declaring Exempt / 999293, ₹1,234.57: GSTR-1 exempt bucket **0**, 3.1(c) 0, no 999293 row. After: GSTR-1 exempt == 3.1(c) == GSTR-9 Table 5 == 123,457 paisa, a zero-tax 999293 Table 12 row, 9C 5R 0. Same exposure as IV-316 (5): the taxability is resolved from today's masters at the voucher's date. |
+| **Tests** | `NoBlockServiceLedgerFilingTests.An_unticked_service_ledger_under_an_exempt_sac_group_files_as_exempt_in_every_return`. **B3** (the no-block arm returns false) reddens it (Expected 123457, Actual 0); B1 reddens it too. |
+
+### IV-370 · `T2-167` — the linked note on a no-block service ledger nets Table 12 (census 6.12)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class C (ours). Area: GST (census 6.12).** |
+| **What we ship** | **The goods half of `T2-167` was already fixed on main by IV-297 (wave 10)**: `BuildTable9B` nets each linked outward note into the HSN summary, and `LinkedNoteHsnAndExemptReloadTests` passes on 6f8c936 (re-run in this track's gate). The service half rides the same call (`AccumulateHsn` → `AccumulateServiceHsn` → `ServiceLegs`) and was dead for a no-block ledger, so a service sale and a credit note linked to it filed nothing in Table 12. With IV-368 both are read, signed: sale ₹12,345.67 and linked credit note ₹4,000.01 at 18% file a 998311 row of 834,566 / 75,111 / 75,111 paisa; Table 17 == Table 4 == 3.1(a); 9C Table 11 and 5R 0; still one `cdnr` document. No code beyond IV-368. |
+| **Tests** | `NoBlockServiceLinkedNoteReloadTests.A_linked_credit_note_on_a_no_block_service_ledger_nets_table_12_so_table_17_equals_3_1_a` (Persistence; built on the domain, reloaded through a fresh `SqliteCompanyStore`; JSON bytes). **B1** reddens it (Table 12 empty); **B7** (the `AccumulateHsn` call in `BuildTable9B` disabled) reddens it (Expected 834566, Actual 1234567). |
+
+### IV-371 · What this track did NOT do
+
+| | |
+|---|---|
+| **What we ship** | **Not changed:** the Ledger master still opens GST Applicable unticked (no vendor default). A no-block ledger under a GOODS HSN in an Accounting Invoice is not a service leg (no Table 12 row, as on main). `GstReportSupport.ResolveValueLedger` / `BucketingValueLedger` still prefer a ledger with a block. ~~`TaxedLegsCarryTheirTax` cannot see a no-block leg's rate (it reads the declared block), so a no-block taxable leg billed at NIL GST is not demoted by that conjunct.~~ 🟡 **Superseded by the reviewer's fix, IV-372 (R-F1).** **Not keyed:** the group's 998311 block is written on the domain in the Desktop test (as `LedgerMasterGstBlockServiceLegTests` does), and the T2-167 credit note is built on the domain (a Credit Note has no Accounting Invoice mode), not by keys. Row 6.12's O1-O4 and `T2-166` / `T2-176` are untouched. |
+
+### IV-372 · REVIEWER's fixes to IV-368: the F9 nil-GST demotion and a deduction leg (wave 13 ib review, commit `611cf29`)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class C (ours). Area: GST (census 6.4).** Both were regressions of the builder's head against main, measured on a reloaded book. |
+| **What we ship** | **OURS.** **R-F1:** an accounting invoice posted with NO tax leg (GST off when keyed) on a no-block ledger, under a group later classified 998311 / 18%, became `IsServiceAccountingInvoice` True on the builder's head, so it would print as a "Tax Invoice" at NIL GST (main: False; the F9 guarantee pinned by `InvoicePrintFootingTests` held only for a blocked ledger). `GstReportSupport.TaxedLegsCarryTheirTax` now asks `DeclaresNonZeroRate`: a block's own rate as before, else the walk's resolved rate (the same resolve `IsNonTaxableServiceLedger` already makes for a no-block leg). It can only demote; an unresolved walk and a zero rate are left alone. **R-F2:** under a company-level SAC, a no-block Discount Allowed DEBIT on a sale was admitted and its magnitude added to Table 12 / GSTR-9 Table 17 (11,000.01 against 3.1(a) 9,000.01; main 10,000.01). `Gstr1.ServiceLegs` now admits a no-block leg only on `NaturalServiceLegSide`; a null side admits none. The gross-vs-net question for a deduction on a BLOCKED leg is pre-existing (T1-79) and unchanged. |
+| **Tests** | `NoBlockServiceLegReviewTests` (Persistence, reloaded through a fresh `SqliteCompanyStore`). **MF1** (the no-block arm of `DeclaresNonZeroRate` returns false) reddens `An_untaxed_invoice_on_a_no_block_ledger_under_a_taxed_sac_group_is_not_a_tax_invoice` (Expected False, Actual True). **MF2** (natural-side conjunct dropped) reddens `A_no_block_discount_debit_on_a_sale_under_a_company_sac_is_not_added_to_table_12` (Expected [Consulting], Actual [Discount Allowed, Consulting]). The zero-rated control stays a tax invoice. |
+
+## 2AJ. ADDED 2026-11-24 — WAVE 13 TRACK `ic`: NATURE OF REMITTANCE (SCHEMA v71), GO TO > ALTER MASTER, ALTER AND DELETE ON THE NATURE OF GOODS MASTER, AND THE T2-181 RESIDUALS (census rows 6.28, 6.36, T2-181, IV-378..IV-387)
+
+> **This track's block is IV-378..IV-387** (the orchestrator's assignment, which overrides the wave plan's IV-360..364;
+> the section letter `2AJ` is the plan's). IV-386 and IV-387 are **unused** and are left unallocated rather than
+> padded.
+>
+> **Vendor ground** (TallyPrime), each opened BY CONTENT on 2026-11-24:
+> - `help.tallysolutions.com/tds-faq-tally/` — under *"Is TallyPrime's TDS Nature of Payment updated with the new
+>   Nature of Remittance notified by the department?"*: the product does not yet carry it, and the user is told to
+>   **"manually enter the applicable Nature of Remittance in the Nature of Payment master."**, the entered value being
+>   exported in the non-resident e-return (the page names the department's TDS Form 144).
+> - `help.tallysolutions.com/tally-prime/india-tds/form-27q-tally/` — FVU 8.2, *Field 36: Nature of Remittance*:
+>   **"Enter the applicable numeric Nature of Remittance code in Field 36 as per Annexure 8."**; and, for Field 33,
+>   **"Press Alt+G (Go To) > Create Master/Alter Master > TDS Nature of Payments."**
+> - `help.tallysolutions.com/tcs-faq-tally/` — under the question on TCS rates revised to 2%: **"Press Alt+G (Go To) >
+>   Alter Master > TCS Nature of Goods and press Enter."**, **"Select the required TCS Nature of Goods and press
+>   Enter."**, and the rate is entered on the existing master; under *"Can I update Section and Payment code in existing
+>   TCS Nature of Goods master?"*: **"Updating Section or Payment code in existing TCS Nature of Goods will affect the
+>   payment entries"** and **"We recommend you to create a new Nature of Goods"**.
+> - `help.tallysolutions.com/create-tds-masters/` — gives only the CREATE route (*Create Master > TDS Nature of
+>   Payments*); it does not mention Alter Master or Nature of Remittance. `help.tallysolutions.com/tcs-nature-of-goods/`
+>   is a reference list of natures with section and payment codes; it gives no route and no field list.
+>
+> **No vendor page opened says anything about DELETING a Nature of Goods.** Every deletion rule in IV-382 is ours.
+
+### IV-378 · **Nature of Remittance is entered on the Nature of Payment master and stored (schema v71) — but no return files it** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before this wave (census 6.28 clause i, IV-343: no field). Class A (cloned) for a remittance code entered on the master; Class C (ours) for digits-only validation and for capturing a value nothing exports. Area: TDS.** |
+| **What TallyPrime does** | The FAQ tells the user to enter the applicable Nature of Remittance in the Nature of Payment master and says the value is exported in the non-resident e-return; the Form 27Q page calls it a numeric code (Field 36, Annexure 8). |
+| **What we ship** | A **Nature of Remittance** box on the Nature of Payment form (sharing the Name row, so the form's height is unchanged), captured on **Create** and on **Alter** (Ctrl+A), pre-filled on Ctrl+Enter, stored in the new nullable column `nature_of_payment.nature_of_remittance` (`Schema.MigrateV70ToV71`, `SchemaDowngrade.V71ToV70`), and carried by the canonical JSON/XML export and import (omitted when blank, so existing exports are byte-identical). Blank means none; anything else must be digits only (`NatureOfPayment.NormalizeNatureOfRemittance`), refused by name otherwise. 🔴 **This product has no Form 27Q (nor the 2025-Act successor the vendor page names), so the value is captured, stored and round-tripped, and NOTHING FILES IT.** No list of valid codes is shipped: Annexure 8 is not reproduced on any vendor page opened. |
+| **Tests** | `NatureOfPaymentRemittanceAndAlterMasterTests.Nature_of_remittance_is_captured_on_create_and_alter_and_read_back_from_a_fresh_store`; `NatureOfRemittanceV71SchemaTests` (a real v70 book climbs with every nature row, ledger default and TDS line intact and nothing back-filled; migrated contract equals CreateV1; the downgrade keeps the PK and index; written and read back off a fresh store handle); `CanonicalNatureOfRemittanceRoundTripTests` (JSON and XML byte-stable, landing on the target's own nature; absent when blank). |
+
+### IV-379 · **Go To (Alt+G) > Alter Master reaches the Nature of Payment and the Nature of Goods** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class A (cloned) for the route; Class C (ours) for the picker labels and for "TDS Nature of Payment" singular (the vendor writes "Payments"). Area: TDS / TCS.** |
+| **What TallyPrime does** | Alt+G > Alter Master > TDS Nature of Payments / TCS Nature of Goods, then select the nature and press Enter. |
+| **What we ship** | The Gateway's Masters section gains an **Alter Master** group (only when TDS or TCS is on). It holds **TDS Nature of Payment** and **TCS Nature of Goods** (each only when its tax is on); each opens a data-driven picker of the company's own natures, labelled *code - name* (so a typed letter filters), and Enter opens that nature's alteration screen through the same opener Ctrl+Enter on the master's own list uses. Go To indexes the menu, so Alt+G, typing "TCS Nature of Goods" and Enter lands on the picker. Supersedes the route clause of IV-340 ("alteration is reachable only from the master's own list"). |
+| **Tests** | `NatureOfPaymentRemittanceAndAlterMasterTests.Go_To_Alter_Master_reaches_and_alters_a_nature_of_payment`, `…Go_To_Alter_Master_reaches_and_alters_a_nature_of_goods` (Alt+G, the realised search box, arrows, Enter, Ctrl+A, read back off a fresh store), `…Alter_Master_is_gated_on_the_statutory_features`. |
+
+### IV-380 · **Alter Master lists only the two statutory masters** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours, a narrowing). Area: navigation.** |
+| **What TallyPrime does** | Alter Master is the route to every master (ledger, group, godown, currency and so on). |
+| **What we ship** | Only the Nature of Payment and the Nature of Goods are listed. Every other master is still altered from its own list (Ctrl+Enter), as IV-29 and the existing alter arms record. Widening this group is not this wave's work. The group is hidden in a company with neither TDS nor TCS, so that company's Gateway is unchanged. |
+| **Tests** | `NatureOfPaymentRemittanceAndAlterMasterTests.Alter_Master_is_gated_on_the_statutory_features`. |
+
+### IV-381 · **A Nature of Goods can be altered — name, both rates and the threshold — predefined natures included; the collection code is locked on a predefined nature and refused on a posted one** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before this wave (census 6.36: create-only, so a wrong seeded TCS rate had no remedy in-app). Class A (cloned) for altering a predefined nature's rate on the existing master and for the warning against changing codes; Class C (ours) for turning that warning into a refusal, for the predefined code lock, and for the threshold being editable on the same form. Area: TCS.** |
+| **What TallyPrime does** | The TCS FAQ changes a predefined nature's rate by altering the existing master, and warns that changing the Section or Payment code of an existing nature affects payment entries, recommending a new nature instead. |
+| **What we ship** | The Nature of Goods screen mirrors the Nature of Payment one (PR #214): the arrows walk the list, **Ctrl+Enter** opens *Nature of Goods Alteration* pre-filled, **Ctrl+A** saves through `Accept` (the button runs the same). `NatureOfGoods.WithTerms` keeps the id, the base-includes-GST flag, the effective date and the §206C(1H) legacy gate; `TcsConfig.ReplaceNatureOfGoods` replaces in place. `NatureOfGoodsRules.EnsureAlterable` (a NEW file) locks the code of a predefined nature (the realised box is read-only) and refuses a code change on a custom nature a posted TCS line carries, naming the vouchers. A failed save puts the original back. The save reports how many live vouchers the new figures would have assessed differently (the IV-383 measure); posted lines keep their stored rate and amount. `SeedTdsTcsRates` is unchanged; §206C(1G) is out of scope and still absent. |
+| **Tests** | `NatureOfGoodsAlterDeleteTests.Altered_predefined_rate_and_threshold_persist_and_drive_the_next_TCS_collection`, `…Predefined_collection_code_is_locked_and_a_forced_change_is_refused_by_name`, `…Custom_nature_with_posted_TCS_refuses_a_code_change_but_accepts_a_rate_change`, `…A_refused_save_rolls_the_alteration_back_out_of_the_shared_book`; `NatureOfGoodsAlterDeleteRulesTests.Replace_keeps_id_position_and_the_legacy_gate_and_publishes_the_new_terms`, `…EnsureAlterable_locks_codes_on_predefined_and_posted_natures_only`. |
+
+### IV-382 · **Alt+D then Y deletes a custom Nature of Goods; a predefined nature, or one a posted TCS line, a ledger or a stock item uses, is refused by name** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours) throughout: no vendor page speaks to deleting a Nature of Goods. Area: TCS.** |
+| **What TallyPrime does** | Not documented on any page opened. |
+| **What we ship** | The screen joins the shared master-list arm (both hand-maintained lists in the shell: `MasterListScreen` and the Alt+D switch), so Alt+D raises the Y/N confirmation and Y runs `NatureOfGoodsRules.EnsureDeletable`. It refuses: a **predefined** nature; one **posted TCS lines** carry, cancelled vouchers included, naming the vouchers; one a **ledger** names; one a **stock item** names (`TcsService.ResolveNature` reads the item's nature first, so an orphaned item id would silently stop collecting). None of these references has a foreign key in the store. Alt+D is inert while altering. The highlight is restored by id after every list rebuild, so a Create that re-sorts the list cannot move the next Alt+D onto a neighbour. |
+| **Tests** | `NatureOfGoodsAlterDeleteTests.Delete_of_a_predefined_nature_is_refused_by_name`, `…Delete_refuses_natures_a_ledger_or_stock_item_names_and_deletes_an_unused_one`, `…Delete_refuses_a_nature_a_posted_and_cancelled_TCS_line_carries`, `…After_a_create_re_sorts_the_list_Alt_D_deletes_the_master_still_highlighted`, `…Alt_D_is_inert_on_the_alteration_screen`; `NatureOfGoodsAlterDeleteRulesTests.EnsureDeletable_refuses_predefined_posted_ledger_and_stock_item_by_name`. |
+
+### IV-383 · **T2-181: the alteration warning counts only the live vouchers the new figures move** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **LOW (wording and test coverage; no wrong figure). Class C (ours): no vendor page speaks to this warning. Area: TDS / TCS.** |
+| **What TallyPrime does** | Not documented. |
+| **What we ship** | ~~The Nature of Payment save counted `VouchersCarrying` whenever any figure moved~~ — that included cancelled vouchers (which cannot be altered) and vouchers the new figures leave untouched. `NatureOfPaymentRules.VouchersMovedBy` now computes each live posted TDS line's withholding twice with the one engine (`TdsService.ComputeWithholding`, old terms and new, over the line's own assessable value, deductee and date, the voucher excluded from its own prior aggregate) and counts the voucher when the rate or the amount differs — exactly the vouchers whose next alteration `ApplyReCarve` would refuse because of this change, so the message now says "is now refused" without the old "wherever" qualifier. A deductee that no longer resolves is counted (the warning over-states rather than hides). `NatureOfGoodsRules.VouchersMovedBy` is the TCS mirror. 🔴 **One existing test pinned the overstatement and was updated:** `NatureOfPaymentAlterVerifierTests.Threshold_alteration_leaves_a_voucher_whose_deduction_it_does_not_move_alterable` asserted the "1 voucher already posted" sentence on an alteration that moves nothing; it now asserts the sentence is absent (the voucher-alterable half of that test is untouched). The rollback on a failed save and the highlight-restore by id, unpinned at wave 12, are now pinned. |
+| **Tests** | `NatureOfPaymentRemittanceAndAlterMasterTests.The_alteration_warning_counts_only_live_vouchers_the_new_figures_move`, `…A_refused_save_rolls_the_nature_of_payment_alteration_back_out_of_the_shared_book`, `…After_a_create_re_sorts_the_list_Alt_D_deletes_the_nature_of_payment_still_highlighted`; `NatureOfGoodsAlterDeleteRulesTests.VouchersMovedBy_counts_only_live_vouchers_whose_withholding_the_new_terms_change`, `…Nature_of_goods_VouchersMovedBy_excludes_cancelled_and_unmoved`. **Review fix (wave 13 ic review):** as first built, the count recomputed WITHOUT the posted rate / assessable / TDS that the re-carve hands the engine, so it missed a grandfathered §194C voucher a rate alteration makes unalterable and counted a §194-I voucher whose pinned outcome keeps it alterable; it now hands in the same three carriers — `NatureOfPaymentMovedByGrandfatheringTests.A_grandfathered_194C_voucher_the_rate_alteration_makes_unalterable_is_counted`, `…A_194I_voucher_whose_posted_outcome_is_pinned_is_not_counted` (both red without the carriers). **Verifier fix (wave 13 ic):** the count still compared only old-terms against new-terms, so a RESTORING alteration (back to the rate a voucher was posted at, which makes it alterable again) counted it and the save said altering it "is now refused"; a voucher is now counted only when, in addition, the new-terms outcome differs from its POSTED rate or TDS — the comparison the refusal makes — `NatureOfPaymentMovedByGrandfatheringTests.Restoring_the_rate_a_voucher_was_posted_at_does_not_count_it`, `NatureOfPaymentAlterVerifierTests.Restoring_the_rate_a_voucher_was_posted_at_does_not_claim_its_alteration_is_now_refused` (by keys; the Day Book narration-only Ctrl+A is then accepted on a reloaded book). |
+
+### IV-384 · **STILL NOT BUILT: dated rate history (Ctrl+I) on either master** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class D (not built). Area: TDS / TCS.** |
+| **What TallyPrime does** | `create-tds-masters` offers Ctrl+I *TDS Details (History)* with Applicable-from dates; the TCS FAQ tells the user not to remove or alter the existing line of a revised nature because it affects recorded transactions. |
+| **What we ship** | One set of figures per nature, as IV-343 records; out of this wave's scope by the plan (6.28 clause ii). The Nature of Goods now inherits the same consequence: an alteration changes the figures for every sale posted afterwards. |
+| **Tests** | None for the unbuilt item. |
+
+### IV-385 · **The v71 rung skips its ALTER on a file with no `nature_of_payment` table** (wave 13, track ic)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours; storage). Area: persistence.** |
+| **What TallyPrime does** | Not applicable. |
+| **What we ship** | Every real book holds `nature_of_payment` (v25 created it; CreateV1 carries it). Nineteen MINIMAL legacy fixtures in the persistence suite hand-build only the tables their own rung reads and then climb the whole ladder; this is the first rung since v25 to alter that table, so it probes `sqlite_master` and skips the ALTER when the table is absent. Nothing a reader sees changes: there is no row to carry a remittance. |
+| **Tests** | The nineteen `Legacy_vNN_database_auto_migrates_…` tests (red without the probe, measured on this branch); `NatureOfRemittanceV71SchemaTests.A_real_v70_book_climbs_…` for the real path. |
 
 ## 2AK. ADDED 2026-11-24 — WAVE 13 TRACK `id`: OPTIONAL VOUCHERS LEAVE THE PICKERS AND STATUTORY REPORTS THAT SKIPPED ONLY CANCELLED ONES (T2-174; census row 5.7, IV-388..IV-397)
 
