@@ -292,11 +292,18 @@ public sealed class GstDepositService
 
     /// <summary>The unutilised cash in a (major, minor) cell = Σ challan deposits − Σ posted cash draws attributed to
     /// it (each draw is keyed to its cell by <see cref="CashDrawTag"/>; a paisa-exact projection). </summary>
+    /// <remarks>T2-174 (wave 13, IV-390 F2): an <b>Optional</b> voucher is excluded on BOTH sides — an Optional draw
+    /// has drawn nothing and an Optional PMT-06 deposit voucher has deposited nothing until Ctrl+L makes it Regular.
+    /// Vendor (TallyPrime), help.tallysolutions.com/create-optional-voucher/: Optional vouchers record transactions
+    /// "without affecting your books of accounts". This keeps the cell in step with the Electronic Cash Ledger's own
+    /// book balance and with <c>RunSetOffViewModel.DischargedCashFor</c>, which already skips an Optional discharge.
+    /// A challan whose deposit voucher is CANCELLED is not filtered here (pre-existing; recorded under IV-390).</remarks>
     public Money AvailableCash(GstTaxHead major, GstMinorHead minor)
     {
         var deposited = 0m;
         foreach (var ch in _company.GstChallans)
-            if (ch.MajorHead == major && ch.MinorHead == minor)
+            if (ch.MajorHead == major && ch.MinorHead == minor
+                && _company.FindVoucher(ch.VoucherId) is not { Optional: true })
                 deposited += ch.Amount.Amount;
 
         var drawn = 0m;
@@ -308,7 +315,7 @@ public sealed class GstDepositService
             // exactly the cell it discharged — a Tax draw never bleeds into the Interest cell of the same major head.
             foreach (var v in _company.Vouchers)
             {
-                if (v.Cancelled) continue;
+                if (v.Cancelled || v.Optional) continue;
                 foreach (var line in v.Lines)
                     if (line.LedgerId == cashLedger.Id && line.Side == DrCr.Credit
                         && line.Gst is { Adjustment: GstAdjustmentKind.CashPayment } g
