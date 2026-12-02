@@ -16549,7 +16549,7 @@
                                   <StackPanel Spacing="6">
                                     <TextBlock Text="TDS Details (History)" FontWeight="Bold"
                                                Foreground="{StaticResource BrandNavy}"/>
-                                    <Grid ColumnDefinitions="110,*,*,*,*">
+                                    <Grid ColumnDefinitions="110,80,80,*,*">
                                       <TextBlock Grid.Column="0" Text="Applicable from" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                       <TextBlock Grid.Column="1" Text="Rate % (PAN)" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                       <TextBlock Grid.Column="2" Text="Rate % (no PAN)" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -16559,7 +16559,7 @@
                                     <ItemsControl ItemsSource="{Binding RateHistoryRows}">
                                       <ItemsControl.ItemTemplate>
                                         <DataTemplate x:DataType="vm:NatureOfPaymentMasterViewModel+RateHistoryRow">
-                                          <Grid ColumnDefinitions="110,*,*,*,*">
+                                          <Grid ColumnDefinitions="110,80,80,*,*">
                                             <TextBlock Grid.Column="0" Text="{Binding ApplicableFrom}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Grid.Column="1" Text="{Binding RateWithPan}" FontSize="12" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Grid.Column="2" Text="{Binding RateWithoutPan}" FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -16569,7 +16569,7 @@
                                         </DataTemplate>
                                       </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <Grid ColumnDefinitions="110,*,*,*,*">
+                                    <Grid ColumnDefinitions="110,80,80,*,*">
                                       <TextBox Grid.Column="0" Text="{Binding NewLineFromText, Mode=TwoWay}" PlaceholderText="dd-mm-yyyy"/>
                                       <TextBox Grid.Column="1" Text="{Binding NewLineRateWithPanText, Mode=TwoWay}" TextAlignment="Right"/>
                                       <TextBox Grid.Column="2" Text="{Binding NewLineRateWithoutPanText, Mode=TwoWay}" TextAlignment="Right"/>
