@@ -4407,6 +4407,98 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | `LedgerBalance.CountsAsOf(v, asOf, scenario, company)` (`LedgerBalance.cs:70`) skips only a cancelled voucher and then lets the scenario decide on an Optional one. That is the vendor's Scenario behaviour and is deliberately not changed. `MultiVoucherPrintViewModel.cs:160` carries the Cancelled flag for printing and is not a filter. |
 | **Tests** | Unchanged (the existing scenario tests). |
 
+## 2AO. ADDED 2026-12-02 — WAVE 14 TRACK `jd`: A MEMORANDUM CONVERTS INTO THE TYPE AND AMOUNT THE OPERATOR CHOOSES (census 4.17 clause 1), AND THE 2.10 REGRADE PROOF (IV-428..IV-437)
+
+> **This track's block is IV-428..IV-437.** The section letter `2AO` is the wave plan's pre-assignment; the entry
+> NUMBERS are the stable handle. (The wave plan's own table printed `IV-413..417` for this track; the orchestrator's
+> block assignment overrides it because the plan's blocks of five overlap, and those numbers are not used here.)
+> IV-436 and IV-437 are unused.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-02:
+> - `help.tallysolutions.com/memorandum-voucher/` (last updated October 22, 2026): open the register with
+>   **Alt+G (Go To) > Memorandum Register**, drill down from a month to the list of memoranda, and **"record the actual
+>   transaction by changing the voucher type and entering the required amount"**. The page names **no key** for the
+>   conversion and **no list** of types a memo may become. Ctrl+H appears on it only for Change View.
+> - `help.tallysolutions.com/scenarios/` (last updated November 5, 2026): the creation fields are **Name / Include
+>   actuals / Include / Exclude** ("Select the voucher types to Exclude."); scenarios may be altered and deleted
+>   ("You can alter the Scenarios whenever your business requirements change"). No "Exclude forex gain/loss" or
+>   "Exclude inventory tracking" switch is on the live page. No key is named for alter or delete.
+>
+> **No schema change.** `LedgerService.ConvertToRegular` gains an overload taking the target type id and an optional
+> amount; the old two-argument form delegates to it.
+
+### IV-428 · **The Convert Memorandum chooser and its keys are ours** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: route divergence. Area: ENT.** |
+| **What TallyPrime does** | Drill into the memo from the Memorandum Register and change its voucher type and amount in the voucher screen (page above). No key is named. |
+| **What we ship** | On the Memorandum Register, bare **C** (unchanged, already ours since T2-9) now opens a **Convert Memorandum** overlay: **Up/Down** move the type highlight, the caret sits in the **Amount** box with its text selected, **Enter** raises the existing Y/N confirmation naming the chosen type and amount, **Esc** closes it with nothing armed. `ConvertMemorandumViewModel`, `MainWindowViewModel.RequestConvertHighlightedMemorandum / ConfirmConvertMemorandumChoice / CloseConvertMemorandum`, the overlay in `MainWindow.axaml`, the key arm in `MainWindow.OnKeyDown`. The capability (choose type and amount) is cloned; this build has no voucher-type change inside alteration, so the surface is ours. |
+| **Tests** | `MemorandumConvertTargetShellTests` (5), `MemorandumConversionTests` (updated: C, then Enter). |
+
+### IV-429 · **Which types a memo may become, and the Journal default, are ours** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: unspecified by vendor. Area: ENT.** |
+| **What TallyPrime does** | "changing the voucher type" — the page lists no allowed set. Its older worked example converts to a Payment. |
+| **What we ship** | Every **active**, non-specialised (not a manufacturing journal, not a POS till) type whose base kind is Contra, Payment, Receipt, Journal, Sales, Purchase, Credit Note or Debit Note (`LedgerService.IsConvertibleTargetBaseType`, `ConvertMemorandumViewModel.TargetTypes`), user-defined series included and chosen by identity. Memorandum, Reversing Journal, inventory, order, job-work, attendance and payroll kinds are not offered and the engine refuses them. The highlight starts on the Journal series, so C, Enter, Y does what it did before. |
+| **Tests** | `MemorandumConvertTargetShellTests.An_inactive_type_is_not_offered_and_a_second_series_is_chosen_by_identity`; `MemorandumConvertTargetTests.A_non_accounting_or_provisional_target_kind_is_refused`, `A_user_defined_second_Payment_series_is_converted_into_by_identity`. |
+
+### IV-430 · **The amount is re-entered only on a plain two-line memo, and both legs take it** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
+| **What TallyPrime does** | "entering the required amount" — the page does not say what happens to a memo of more than two lines. |
+| **What we ship** | `LedgerService.AdmitsAmountChange`: exactly two lines, one Dr and one Cr, no bill / cost / bank allocation, forex, GST, TDS, TCS or payroll detail. Such a memo takes the re-entered amount on both legs (positive, paisa-exact). Any other memo shows the amount box read-only with a one-line reason and converts at its own figures; the engine refuses a different amount on it by name. The operator can alter the memo first. |
+| **Tests** | `MemorandumConvertTargetTests` (two-line rescale at 2,499.99; three-line and Dr/Cr/Cr refusals; zero and sub-paisa refusals); `MemorandumConvertTargetShellTests.A_three_line_memo_shows_a_locked_amount_and_converts_at_its_own_figures`, `A_sub_paisa_amount_is_refused_in_the_chooser_with_the_reason_shown`. |
+
+### IV-431 · **No ledger-shape gate on the chosen type** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: kept consistent with voucher entry. Area: ENT.** |
+| **What TallyPrime does** | Not stated on the memorandum page. |
+| **What we ship** | A memo converted to a Payment, Receipt or Contra is not checked for a cash/bank leg. The voucher-entry screen applies no such check either (no `IsCashOrBankLedger` filter in `VoucherEntryViewModel`), so a converted voucher is one the operator could have keyed directly. If a shape rule is added to entry, it belongs here too. |
+| **Tests** | n/a (no behaviour added). |
+
+### IV-432 · **The engine refuses an inactive or non-accounting target as well as the shell** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **None (hardening). Area: ENT.** |
+| **What TallyPrime does** | Not stated. |
+| **What we ship** | `ConvertToRegular(memoId, targetTypeId, amount)` refuses an inactive target ("activate it before converting") and a non-accounting or specialised one, so no caller (import, a future route) can post a "real" voucher under a switched-off series. Before this the engine accepted any type id. Same rule as `VoucherTypeResolver.ResolveForEntry`. |
+| **Tests** | `MemorandumConvertTargetTests.An_inactive_target_type_is_refused_by_the_engine_and_the_memo_survives`. |
+
+### IV-433 · **Citation update: the conversion is now attested on a TallyPrime page** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **Process.** |
+| **What TallyPrime does** | `help.tallysolutions.com/memorandum-voucher/` (see the section header). |
+| **What we ship** | The T2-9 comments cited only a Tally.ERP 9 page for the conversion and said the TallyPrime pages describe none. The TallyPrime page above does describe it (register, drill-down, change type, enter amount). The comment on `RequestConvertHighlightedMemorandum` now says so; the bare-C key stays ours (IV-428). |
+| **Tests** | n/a. |
+
+### IV-434 · **The conversion prompt's wording and amount format are ours** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **None. Area: ENT.** |
+| **What TallyPrime does** | Not stated. |
+| **What we ship** | "Convert Memorandum No. 1 dated … to Payment for 2,499.99? The memorandum counts for nothing today — the converted voucher will move every balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)". The amount uses Indian digit grouping (`en-IN`, two decimals). |
+| **Tests** | `MemorandumConvertTargetShellTests.A_memo_becomes_a_Payment_for_a_re_entered_amount_by_keys_on_a_reloaded_book`. |
+
+### IV-435 · **Census 2.10: the three open clauses re-proved across fresh shells; the scenarios page re-read** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **None (proof, no build). Area: MST.** |
+| **What TallyPrime does** | `help.tallysolutions.com/scenarios/` (last updated November 5, 2026): Name / Include actuals / Include / Exclude; alter and delete attested; no keys named; no Exclude switches on the live page. |
+| **What we ship** | Unchanged code. `ScenarioMasterReloadedBookTests` creates a scenario with Payment excluded, alters it (rename, un-exclude) and deletes it, each by real keys in a shell that opened the book from disk, each read back off a fresh store. It also checks the effect on a figure: the excluded real Payment of 1,234.57 is out of the scenario-aware closing balance and back in after the alteration. Keys for alter and delete stay ours (IV-302). The Exclude switches recorded in `ScenarioMasterViewModel` against the November 2025 archived page (IV-303) are still not on the live page. |
+| **Tests** | `ScenarioMasterReloadedBookTests.Exclusion_alter_and_delete_by_keys_each_survive_a_fresh_shell_and_move_the_scenario_figure` (mutations S1-S3 each redden it). |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where

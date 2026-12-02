@@ -162,8 +162,10 @@ public sealed class ScenarioMasterReloadedBookTests
     /// Create-with-exclusion, Alter (rename + un-exclude) and Delete — each by keys in its own fresh shell, each
     /// read back off a fresh store, with the exclusion's effect on a scenario-aware FIGURE asserted both ways.
     /// <para>Mutations (production, reverted): (S1) <c>ScenarioMasterViewModel.Create</c> collecting no excluded
-    /// ids reddens the post-create figure assertion; (S2) <c>Alter</c> writing the BEFORE exclusion set back
-    /// reddens the post-alter figure; (S3) the shell's scenario delete not persisting reddens the final reload.</para>
+    /// ids reddens the post-create reload (<c>created.Excludes</c>); (S2) <c>Alter</c> writing the BEFORE
+    /// exclusion set back reddens the post-alter reload (<c>altered.Excludes</c>); (S3)
+    /// <c>ScenarioMasterViewModel.DeleteMaster</c> not removing the scenario reddens the final
+    /// <c>Assert.Empty(afterDelete.Scenarios)</c>. All three measured 2026-12-02.</para>
     /// </summary>
     [AvaloniaFact]
     public void Exclusion_alter_and_delete_by_keys_each_survive_a_fresh_shell_and_move_the_scenario_figure()
