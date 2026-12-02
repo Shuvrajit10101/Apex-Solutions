@@ -315,6 +315,10 @@ public sealed class VoucherEditLogSchemaTests
                 // which is what keeps this expectation from drifting.
                 .Concat(Schema.V64Tables.Select(t => "table:" + t))
                 .Concat(Schema.V64Tables.Select(t => "index:ix_" + t + "_company"))
+                // v72 (census 6.28 clause ii / 6.36, dated TDS/TCS rate lines) adds two tables and their two
+                // by-company indexes, so the chain removes those too — from the published lists, not restated.
+                .Concat(Schema.V72Tables.Select(t => "table:" + t))
+                .Concat(Schema.V72Indexes.Select(i => "index:" + i))
                 .Order(StringComparer.Ordinal)
                 .ToArray();
             Assert.Equal(
