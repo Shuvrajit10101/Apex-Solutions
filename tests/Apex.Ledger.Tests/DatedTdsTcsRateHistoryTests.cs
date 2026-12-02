@@ -278,4 +278,37 @@ public class DatedTdsTcsRateHistoryTests
         var row = Assert.Single(TdsNotDeductedReport.Build(c, new DateOnly(2026, 3, 31)).Rows);
         Assert.Equal(Money.FromRupees(5_00_000m), row.Threshold);
     }
+
+    /// <summary>
+    /// TCS mirror of the advisory: a ₹12,00,000 6CL sale dated 01-Oct-2025, under a dated line raising the threshold to
+    /// ₹15,00,000, collects nothing and is listed as Not Collected against ₹15,00,000 — the threshold in force on the
+    /// sale date, not the first line's ₹10,00,000.
+    /// <para><b>Mutation M23:</b> dropping <c>?.AsOf(v.Date)</c> in <c>TcsNotCollectedReport.Build</c> → ₹10,00,000 is
+    /// shown (red).</para>
+    /// </summary>
+    [Fact]
+    public void The_not_collected_report_uses_the_threshold_in_force_on_the_sale_date()
+    {
+        var c = CompanyFactory.CreateSeeded("Dated TCS Report Co", Fy);
+        new TdsTcsService(c).EnableTcs(new TcsConfig { Tan = "MUMA12345B" });
+        var mv = c.FindNatureOfGoodsByCode("6CL")!;
+        c.Tcs!.ReplaceNatureOfGoods(mv.WithRateLine(
+            new NatureOfGoodsRateLine(new DateOnly(2025, 10, 1), 100, 500, Money.FromRupees(15_00_000m))));
+        var buyer = AddLedger(c, "Car Buyer", "Sundry Debtors", true);
+        buyer.PartyPan = Pan;
+        var sales = AddLedger(c, "Vehicle Sales", "Sales Accounts", false);
+        var on = new DateOnly(2025, 10, 1);
+        var value = Money.FromRupees(12_00_000m);
+        var col = new TcsService(c).BuildCollection(value, Money.Zero, c.FindNatureOfGoodsByCode("6CL")!, buyer, on);
+        Assert.Equal(Money.Zero, col.TcsAmount);   // ₹12,00,000 is under the dated ₹15,00,000 line
+        new LedgerService(c).Post(new Voucher(Guid.NewGuid(),
+            c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Journal).Id, on, new List<EntryLine>
+            {
+                new(buyer.Id, value, DrCr.Debit, tcs: col.Detail),
+                new(sales.Id, value, DrCr.Credit),
+            }));
+
+        var row = Assert.Single(TcsNotCollectedReport.Build(c, new DateOnly(2026, 3, 31)).Rows);
+        Assert.Equal(Money.FromRupees(15_00_000m), row.Threshold);
+    }
 }
