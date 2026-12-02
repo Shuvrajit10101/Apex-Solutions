@@ -287,6 +287,28 @@ public sealed class GstDepositService
     /// keys draws by BOTH, so a (major, Tax) draw never decrements that major's Interest / Penalty / Fee cell (and
     /// vice-versa) — the per-cell projection foots exactly with no new schema.
     /// </summary>
+    /// <summary>
+    /// 🔴 <b>Wave 14, track ja (IV-398) — THE ONE ANSWER TO "HAS THIS PMT-06 CHALLAN DEPOSITED ANYTHING?"</b> A challan
+    /// counts only while its deposit voucher (<see cref="GstChallan.VoucherId"/>) is neither <b>Optional</b> nor
+    /// <b>Cancelled</b>. Four readers summed <see cref="Company.GstChallans"/> with no (or half a) voucher check —
+    /// GSTR-9 Table 9 paid-in-cash (<c>Gstr9.ReadTable9</c>), the QRMP fixed-sum / already-deposited basis
+    /// (<c>GstQrmp.TaxCashDeposited</c>), <see cref="AvailableCash"/> and the Electronic Cash Ledger cells — so an
+    /// Alt+X-cancelled or Optional deposit was still reported as tax paid in cash while the books carried no deposit.
+    /// <para>VENDOR (R7): help.tallysolutions.com/create-optional-voucher/ (last updated 2026-11-23): Optional vouchers
+    /// "record tentative or future transactions without affecting your books of accounts";
+    /// help.tallysolutions.com/tally-prime/accounting/accounting-faq/ (last updated 2026-06-10), on a cancelled voucher:
+    /// "Voucher details will not be stored." Both opened by content 2026-12-02.</para>
+    /// <para>A challan whose voucher is not on the book at all (an import that names an unknown id) keeps counting, as
+    /// it did before: deletion of a challan's voucher is refused by <c>MasterDeletionRules</c>, so the shape is not
+    /// reachable from the screens, and this predicate narrows only what the vendor speaks to.</para>
+    /// </summary>
+    public static bool ChallanCountsAsDeposited(Company company, GstChallan challan)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(challan);
+        return company.FindVoucher(challan.VoucherId) is not ({ Optional: true } or { Cancelled: true });
+    }
+
     private static GstLineTax CashDrawTag(GstTaxHead major, GstMinorHead minor)
         => new(major, (int)minor, Money.Zero, adjustment: GstAdjustmentKind.CashPayment);
 
@@ -297,13 +319,13 @@ public sealed class GstDepositService
     /// Vendor (TallyPrime), help.tallysolutions.com/create-optional-voucher/: Optional vouchers record transactions
     /// "without affecting your books of accounts". This keeps the cell in step with the Electronic Cash Ledger's own
     /// book balance and with <c>RunSetOffViewModel.DischargedCashFor</c>, which already skips an Optional discharge.
-    /// A challan whose deposit voucher is CANCELLED is not filtered here (pre-existing; recorded under IV-390).</remarks>
+    /// Wave 14 (track ja, IV-398): a challan whose deposit voucher is CANCELLED is now excluded too, through the one
+    /// predicate <see cref="ChallanCountsAsDeposited"/> (it was the residual recorded under IV-390).</remarks>
     public Money AvailableCash(GstTaxHead major, GstMinorHead minor)
     {
         var deposited = 0m;
         foreach (var ch in _company.GstChallans)
-            if (ch.MajorHead == major && ch.MinorHead == minor
-                && _company.FindVoucher(ch.VoucherId) is not { Optional: true })
+            if (ch.MajorHead == major && ch.MinorHead == minor && ChallanCountsAsDeposited(_company, ch))
                 deposited += ch.Amount.Amount;
 
         var drawn = 0m;
