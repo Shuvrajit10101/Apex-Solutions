@@ -106,7 +106,133 @@ public sealed partial class NatureOfGoodsMasterViewModel : ViewModelBase, IMaste
 
     /// <summary>Ctrl+A on this screen: <see cref="Alter"/> when altering, else <see cref="Create"/>. The keyboard arm
     /// and the mouse button both call this.</summary>
-    public bool Accept() => IsAltering ? Alter() : Create();
+    public bool Accept() => IsRateHistoryOpen ? AddRateLine() : IsAltering ? Alter() : Create();
+
+    // ------------------------------------------------- census 6.36 (wave 14, track jc): TCS DETAILS (HISTORY)
+
+    /// <summary>One line of the TCS Details (History) panel, as shown.</summary>
+    public sealed record RateHistoryRow(string ApplicableFrom, string RateWithPan, string RateWithoutPan, string Threshold);
+
+    /// <summary>True while the <i>TCS Details (History)</i> panel (Ctrl+I) is up on this Alteration screen.</summary>
+    [ObservableProperty] private bool _isRateHistoryOpen;
+
+    /// <summary>The panel's lines: the master's own first line ("Books start"), then every dated line, ascending.</summary>
+    public ObservableCollection<RateHistoryRow> RateHistoryRows { get; } = new();
+
+    [ObservableProperty] private string _newLineFromText = string.Empty;
+    [ObservableProperty] private string _newLineRateWithPanText = string.Empty;
+    [ObservableProperty] private string _newLineRateWithoutPanText = string.Empty;
+    [ObservableProperty] private string _newLineThresholdText = string.Empty;
+
+    /// <summary>
+    /// Ctrl+I on the Alteration screen — opens (or closes) <i>TCS Details (History)</i>.
+    /// <para><b>Vendor ground (R7, ruling 14), opened by content 2026-12-02.</b> help.tallysolutions.com/tcs-faq-tally/:
+    /// <i>"Press Ctrl+I (More Details) &gt; TCS Details (History)."</i>, <i>"Add a new line below the existing one."</i>,
+    /// <i>"Applicable from: 01-Apr-2026."</i></para>
+    /// </summary>
+    public bool ToggleRateHistory()
+    {
+        if (!IsAltering) return false;
+        if (IsRateHistoryOpen)
+        {
+            IsRateHistoryOpen = false;
+            return true;
+        }
+        if (_company.FindNatureOfGoods(_editingId) is not { } nature) return false;
+        BuildRateHistoryRows(nature);
+        var latest = nature.LatestTerms;
+        NewLineFromText = string.Empty;
+        NewLineRateWithPanText = FormatRate(latest.RateWithPanBp);
+        NewLineRateWithoutPanText = FormatRate(latest.RateWithoutPanBp);
+        NewLineThresholdText = latest.Threshold is { } t ? t.Amount.ToString("0.##", CultureInfo.InvariantCulture) : string.Empty;
+        IsRateHistoryOpen = true;
+        Message = "TCS Details (History): enter the Applicable-from date and the new figures, then Ctrl+A to add the "
+                + "line. Existing lines are kept. Ctrl+I closes.";
+        return true;
+    }
+
+    private void BuildRateHistoryRows(NatureOfGoods nature)
+    {
+        RateHistoryRows.Clear();
+        RateHistoryRows.Add(new RateHistoryRow("Books start", FormatRate(nature.RateWithPanBp) + "%",
+            FormatRate(nature.RateWithoutPanBp) + "%", ShowThreshold(nature.Threshold)));
+        foreach (var l in nature.RateHistory)
+            RateHistoryRows.Add(new RateHistoryRow(ApexDate.Format(l.ApplicableFrom), FormatRate(l.RateWithPanBp) + "%",
+                FormatRate(l.RateWithoutPanBp) + "%", ShowThreshold(l.Threshold)));
+    }
+
+    private static string ShowThreshold(Money? m) => m is { } v ? $"₹{IndianFormat.RupeesAlways(v)}" : "—";
+
+    /// <summary>Ctrl+A while <i>TCS Details (History)</i> is open — ADDS a dated line; nothing recorded is
+    /// overwritten (vendor: <i>"Do not remove or alter the existing line, as it will affect the recorded
+    /// transactions."</i>).</summary>
+    public bool AddRateLine()
+    {
+        Message = null;
+        if (_company.Tcs is not { Enabled: true } tcs)
+        {
+            Message = "Enable TCS (F11 → Enable TCS) before altering a Nature of Goods.";
+            return false;
+        }
+        if (_company.FindNatureOfGoods(_editingId) is not { } existing)
+        {
+            Message = "The Nature of Goods being altered no longer exists.";
+            return false;
+        }
+        if (!ApexDate.TryParse(NewLineFromText, _company.FinancialYearStart, out var from))
+        {
+            Message = "Applicable from must be a date (e.g. 01-04-2026).";
+            return false;
+        }
+        if (!TryParseRateBp(NewLineRateWithPanText, out var withPanBp))
+        {
+            Message = "Rate (with PAN) must be a percentage ≥ 0 (e.g. 1 for 1%).";
+            return false;
+        }
+        if (!TryParseRateBp(NewLineRateWithoutPanText, out var withoutPanBp))
+        {
+            Message = "Rate (without PAN, §206CC) must be a percentage ≥ 0 (e.g. 5).";
+            return false;
+        }
+        if (!TryParseThreshold(NewLineThresholdText, out var threshold))
+        {
+            Message = "Threshold must be a rupee amount ≥ 0, or blank.";
+            return false;
+        }
+
+        NatureOfGoods replacement;
+        try
+        {
+            replacement = existing.WithRateLine(new NatureOfGoodsRateLine(from, withPanBp, withoutPanBp, threshold));
+            tcs.ReplaceNatureOfGoods(replacement);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Message = ex.Message;
+            return false;
+        }
+
+        try
+        {
+            _storage.Save(_company);
+        }
+        catch (Exception ex)
+        {
+            tcs.ReplaceNatureOfGoods(existing);
+            if (!SaveFailure.IsReportable(ex)) throw;
+            Message = ex.Message;
+            return false;
+        }
+
+        BuildRateHistoryRows(replacement);
+        RefreshList();
+        Message = $"Rate line added to '{replacement.CollectionCode}': from {ApexDate.Format(from)}, "
+                + $"{withPanBp / 100m:0.##}% with PAN, {withoutPanBp / 100m:0.##}% without. Sales dated earlier keep "
+                + "their figures.";
+        NewLineFromText = string.Empty;
+        _onChanged();
+        return true;
+    }
 
     /// <summary>
     /// Ctrl+A <b>alter</b>: re-validates every field exactly as <see cref="Create"/> does (the code-uniqueness check
@@ -359,9 +485,11 @@ public sealed partial class NatureOfGoodsMasterViewModel : ViewModelBase, IMaste
         // would then delete.
         var previous = _highlight?.IdBeforeRebuild();
         Natures.Clear();
-        foreach (var n in _company.NaturesOfGoods
+        foreach (var stored in _company.NaturesOfGoods
                      .OrderBy(n => n.CollectionCode, StringComparer.OrdinalIgnoreCase))
         {
+            // Census 6.36: the list shows the LATEST dated line's figures (the first line when there is none).
+            var n = stored.LatestTerms;
             var kind = n.IsPredefined ? "Predefined" : "Custom";
             if (n.IsLegacy) kind += " · legacy";
             Natures.Add(new NatureOfGoodsListRow
