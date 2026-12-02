@@ -1879,9 +1879,10 @@ public static class GstReportSupport
     ///
     /// <para>The discriminator is what the ledger DECLARES (<see cref="Gstr1.IsNonTaxableServiceLedger"/> plus a
     /// non-zero declared rate), never "no tax was posted" — that reading would demote the zero-rated and exempt
-    /// invoices F1 restored. A taxable ledger declaring no rate of its own is left alone: its rate would have to be
-    /// resolved from the company default at print time, and a live resolve is exactly what the projector refuses to do
-    /// with money.</para>
+    /// invoices F1 restored. ~~A taxable ledger declaring no rate of its own is left alone~~ — SUPERSEDED wave 14
+    /// (T2-185 (2)(3), IV-399): a taxable ledger declaring no rate of its own now declares what the dated hierarchy walk
+    /// resolves (or, when the walk resolves nothing, a taxable supply), see <see cref="DeclaresNonZeroRate"/>. The walk
+    /// only decides the document's TITLE; the projector still prices nothing from it.</para>
     /// </summary>
     private static bool TaxedLegsCarryTheirTax(Company company, Voucher voucher)
         // Forward tax posted ⇒ nothing to object to. T1-79 sweep: side-INDEPENDENT by nature — the discriminator is
@@ -1895,8 +1896,9 @@ public static class GstReportSupport
     /// already makes for it. Without this the F9 guarantee lapsed for the Ledger master's default state: a service
     /// invoice posted while GST was off, then a group classified 998311 / 18%, printed as a "Tax Invoice" at NIL GST
     /// (measured: <see cref="IsServiceAccountingInvoice"/> True; False on main). This can only DEMOTE a document to the
-    /// plain voucher; an unresolved walk declares no rate and is left alone, as a rate-less block is. Read through
-    /// <see cref="BucketingRateOf"/> (non-taxable and unresolved both read 0), so no new D10 ResolveRate call site.</summary>
+    /// plain voucher. ~~An unresolved walk declares no rate and is left alone, as a rate-less block is; read through
+    /// BucketingRateOf~~ — SUPERSEDED wave 14 (see the remarks): both now demote, and the read is the un-collapsed
+    /// <c>BucketingResolution</c>, still the one D10 ResolveRate call site.</summary>
     /// <remarks>🔴 <b>Wave 14, track ja (T2-185 (2)(3), IV-399) — A RATE-LESS BLOCK AND AN UNRESOLVED WALK NO LONGER
     /// PASS AS A ZERO-RATED DECLARATION.</b> (2) The block arm read only <c>block.RateBasisPoints</c>, so a Taxable block
     /// with NO rate of its own (the Ledger master's blank "As per Company/Group", IV-316) declared "no non-zero rate"
