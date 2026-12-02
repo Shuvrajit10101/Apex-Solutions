@@ -224,9 +224,10 @@ public sealed class DatedRateLinesV72SchemaTests
     /// both back; vouchers posted ON THE RELOADED BOOK either side of each date are saved, and a THIRD fresh handle reads
     /// back their stamped TDS/TCS: ₹10,000 vs ₹2,000 and ₹1,000 vs ₹2,000.
     /// <para><b>Mutations:</b> M11 binding <c>$from</c> to a fixed date in the NOP line writer → the raw-row assertion
-    /// reddens; M12 dropping <c>rateHistory:</c> from <c>ReadNaturesOfPayment</c> → the reloaded book has no line and
-    /// the October voucher deducts ₹10,000 (red); M13 the same in <c>ReadNaturesOfGoods</c> → the April sale collects
-    /// ₹1,000 (red).</para>
+    /// reddens; M12 replacing <c>ReadNatureOfPaymentRateLines(companyId)</c> in <c>ReadNaturesOfPayment</c> with an empty
+    /// map → the reloaded book has no line (red); M13 the same for <c>ReadNatureOfGoodsRateLines</c> in
+    /// <c>ReadNaturesOfGoods</c> → the reloaded 6CE has no line (red). M11 binds the FIRST <c>$from</c> (the NOP
+    /// writer's) to 2025-04-02.</para>
     /// </summary>
     [Fact]
     [Trait("Category", "RoundTrip")]
