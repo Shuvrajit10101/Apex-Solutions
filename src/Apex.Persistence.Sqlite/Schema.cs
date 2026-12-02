@@ -286,7 +286,7 @@ public static class Schema
     /// straight to this version via <see cref="CreateV1"/>, while an older database is migrated up to it one version at a
     /// time. Keep this in lock-step with <see cref="CreateV1"/>: any table/column/index added to a migration must also
     /// appear in <see cref="CreateV1"/> (the migration-equivalence test enforces this).</summary>
-    public const int CurrentVersion = 71;
+    public const int CurrentVersion = 72;
 
     /// <summary>The scale forex amounts and rates are stored at (× 1,000,000 = "micros"), as INTEGER.</summary>
     public const long ForexScale = 1_000_000L;
@@ -583,6 +583,31 @@ public static class Schema
             legacy_cutoff       TEXT        NULL             -- ISO yyyy-MM-dd cut-off, or NULL
         );
         CREATE INDEX ix_nature_of_goods_company ON nature_of_goods(company_id);
+
+        -- v72 (census 6.28 clause ii / 6.36): the DATED rate lines of a Nature of Payment / Nature of Goods (TDS / TCS
+        -- Details (History), Ctrl+I). The master row is the FIRST line; these are the later ones. Declarations
+        -- byte-identical to MigrateV71ToV72. EMPTY for every pre-v72 nature, so nothing computes differently.
+        CREATE TABLE nature_of_payment_rate_lines (
+            company_id                 TEXT    NOT NULL REFERENCES companies(id),
+            nature_id                  TEXT    NOT NULL,   -- bare nature_of_payment id (no FK, like ledgers and tds_lines)
+            applicable_from            TEXT    NOT NULL,   -- ISO yyyy-MM-dd; the first date this line governs
+            rate_with_pan_bp           INTEGER NOT NULL,   -- basis points (1000 = 10%)
+            rate_without_pan_bp        INTEGER NOT NULL,   -- §206AA no-PAN rate in basis points
+            single_threshold_micro     INTEGER     NULL,   -- single-transaction threshold, rupees × 1,000,000
+            cumulative_threshold_micro INTEGER     NULL,   -- cumulative-FY threshold, rupees × 1,000,000
+            PRIMARY KEY (nature_id, applicable_from)
+        );
+        CREATE INDEX ix_nature_of_payment_rate_lines_company ON nature_of_payment_rate_lines(company_id);
+        CREATE TABLE nature_of_goods_rate_lines (
+            company_id                 TEXT    NOT NULL REFERENCES companies(id),
+            nature_id                  TEXT    NOT NULL,   -- bare nature_of_goods id (no FK, like ledgers and tcs_lines)
+            applicable_from            TEXT    NOT NULL,   -- ISO yyyy-MM-dd; the first date this line governs
+            rate_with_pan_bp           INTEGER NOT NULL,   -- basis points
+            rate_without_pan_bp        INTEGER NOT NULL,   -- §206CC no-PAN rate in basis points
+            threshold_micro            INTEGER     NULL,   -- value threshold, rupees × 1,000,000
+            PRIMARY KEY (nature_id, applicable_from)
+        );
+        CREATE INDEX ix_nature_of_goods_rate_lines_company ON nature_of_goods_rate_lines(company_id);
 
         CREATE TABLE gst_rate_slabs (
             id            TEXT    NOT NULL PRIMARY KEY,
@@ -5684,6 +5709,68 @@ public static class Schema
             FROM budgets_v69_scratch ORDER BY old_rowid;
         DROP TABLE budgets_v69_scratch;
         CREATE INDEX ix_budgets_company         ON budgets(company_id);
+        """;
+
+    // ────────────────────────────────────────
+    // v72 — DATED TDS / TCS RATE HISTORY (census rows 6.28 clause ii and 6.36). Object names are published here ONCE
+    // so the migration, CreateV1, the downgrade and the tests all speak about the SAME set.
+    // ────────────────────────────────────────
+
+    /// <summary>The two tables v72 adds — the exact set <see cref="MigrateV71ToV72"/> creates and
+    /// <c>SchemaDowngrade.V72ToV71</c> drops.</summary>
+    public static readonly IReadOnlyList<string> V72Tables =
+        new[] { "nature_of_payment_rate_lines", "nature_of_goods_rate_lines" };
+
+    /// <summary>The two indexes v72 adds, one per <see cref="V72Tables"/> entry.</summary>
+    public static readonly IReadOnlyList<string> V72Indexes =
+        new[] { "ix_nature_of_payment_rate_lines_company", "ix_nature_of_goods_rate_lines_company" };
+
+    /// <summary>
+    /// v71 → v72 (census row <b>6.28</b> clause (ii) <i>"no dated rate history"</i>, and row <b>6.36</b>'s dated TCS
+    /// history): two CHILD tables of <c>companies</c> holding the later dated rate lines of a Nature of Payment and a
+    /// Nature of Goods.
+    ///
+    /// <para>🔴 <b>Fidelity (R7, ruling 14), opened BY CONTENT 2026-12-02.</b> help.tallysolutions.com/create-tds-masters/
+    /// (last updated 2026-11-18): <i>"To view the history of Rate and Exemption Limit Details provided for different
+    /// dates, press Ctrl+I (More Details) &gt; type or select TDS Details (History)"</i>; help.tallysolutions.com/
+    /// tcs-faq-tally/ (last updated 2026-11-24): <i>"Press Ctrl+I (More Details) &gt; TCS Details (History)."</i>,
+    /// <i>"Add a new line below the existing one."</i>, <i>"Applicable from: 01-Apr-2026."</i></para>
+    ///
+    /// <para>🔴 <b>NOTHING IS BACK-FILLED.</b> The master row's own rate and threshold columns are the FIRST line of
+    /// the history and govern from the start of the books, exactly as they did at v71; a line here is a LATER
+    /// revision. So an empty table is the v71 book, figure for figure (ER-13), and there is no INSERT or UPDATE here.
+    /// Copying the master's figures into a "first line" row instead would hold one fact in two places that a later
+    /// alteration could drive apart (IV-418). The nature id is a bare id (no FK): <c>nature_of_payment</c> and
+    /// <c>nature_of_goods</c> are deleted and rewritten on every save, as <c>ledgers</c> and <c>tds_lines</c> already
+    /// assume.</para>
+    ///
+    /// <para>Run inside a transaction that bumps <c>schema_version</c> to 72.</para>
+    /// </summary>
+    public const string MigrateV71ToV72 = """
+        -- v72 (census 6.28 clause ii / 6.36): the DATED rate lines of a Nature of Payment / Nature of Goods. Purely
+        -- additive: two CHILD tables of companies, two indexes, no column on any existing table, and NOTHING is
+        -- back-filled — the master row is the first line, so an empty table is the v71 book figure for figure.
+        CREATE TABLE nature_of_payment_rate_lines (
+            company_id                 TEXT    NOT NULL REFERENCES companies(id),
+            nature_id                  TEXT    NOT NULL,   -- bare nature_of_payment id (no FK, like ledgers and tds_lines)
+            applicable_from            TEXT    NOT NULL,   -- ISO yyyy-MM-dd; the first date this line governs
+            rate_with_pan_bp           INTEGER NOT NULL,   -- basis points (1000 = 10%)
+            rate_without_pan_bp        INTEGER NOT NULL,   -- §206AA no-PAN rate in basis points
+            single_threshold_micro     INTEGER     NULL,   -- single-transaction threshold, rupees × 1,000,000
+            cumulative_threshold_micro INTEGER     NULL,   -- cumulative-FY threshold, rupees × 1,000,000
+            PRIMARY KEY (nature_id, applicable_from)
+        );
+        CREATE INDEX ix_nature_of_payment_rate_lines_company ON nature_of_payment_rate_lines(company_id);
+        CREATE TABLE nature_of_goods_rate_lines (
+            company_id                 TEXT    NOT NULL REFERENCES companies(id),
+            nature_id                  TEXT    NOT NULL,   -- bare nature_of_goods id (no FK, like ledgers and tcs_lines)
+            applicable_from            TEXT    NOT NULL,   -- ISO yyyy-MM-dd; the first date this line governs
+            rate_with_pan_bp           INTEGER NOT NULL,   -- basis points
+            rate_without_pan_bp        INTEGER NOT NULL,   -- §206CC no-PAN rate in basis points
+            threshold_micro            INTEGER     NULL,   -- value threshold, rupees × 1,000,000
+            PRIMARY KEY (nature_id, applicable_from)
+        );
+        CREATE INDEX ix_nature_of_goods_rate_lines_company ON nature_of_goods_rate_lines(company_id);
         """;
 
     // ────────────────────────────────────────

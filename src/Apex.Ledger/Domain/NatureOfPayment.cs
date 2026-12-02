@@ -71,7 +71,8 @@ public sealed class NatureOfPayment
     public NatureOfPayment(
         Guid id, string sectionCode, string name, int rateWithPanBp, int rateWithoutPanBp,
         string fvuSectionCode, Money? singleTransactionThreshold = null, Money? cumulativeThreshold = null,
-        DateOnly? effectiveFrom = null, bool isPredefined = false, string? natureOfRemittance = null)
+        DateOnly? effectiveFrom = null, bool isPredefined = false, string? natureOfRemittance = null,
+        IEnumerable<NatureOfPaymentRateLine>? rateHistory = null)
     {
         if (string.IsNullOrWhiteSpace(sectionCode))
             throw new ArgumentException("Nature-of-Payment section code is required.", nameof(sectionCode));
@@ -97,6 +98,55 @@ public sealed class NatureOfPayment
         EffectiveFrom = effectiveFrom;
         IsPredefined = isPredefined;
         NatureOfRemittance = NormalizeNatureOfRemittance(natureOfRemittance);
+        RateHistory = RateLineHistory.Normalise(rateHistory, l => l.ApplicableFrom,
+            $"Nature of Payment '{SectionCode}'");
+    }
+
+    /// <summary>
+    /// Census 6.28 clause (ii) (wave 14, track jc, schema v72) — the <b>dated rate lines</b> after the first
+    /// (<i>TDS Details (History)</i>, Ctrl+I), ascending by <see cref="NatureOfPaymentRateLine.ApplicableFrom"/>,
+    /// no two on one date. Empty for every nature that was never revised by date. The master's own
+    /// <see cref="RateWithPanBp"/>, <see cref="RateWithoutPanBp"/>, <see cref="SingleTransactionThreshold"/> and
+    /// <see cref="CumulativeThreshold"/> are the FIRST line and govern every date before the earliest line here.
+    /// </summary>
+    public IReadOnlyList<NatureOfPaymentRateLine> RateHistory { get; }
+
+    /// <summary>
+    /// 🔴 <b>The nature AS IT STANDS ON <paramref name="date"/></b> — this master with the rates and thresholds of
+    /// the dated line in force that day (the last line whose Applicable-from is on or before it), or this very
+    /// instance when no line is yet in force. Same <see cref="Id"/>, codes, name and flags, so a deduction computed
+    /// on the projection is stamped against the same master. The TDS engine calls this with the voucher date before
+    /// it reads a single figure, so two vouchers either side of an Applicable-from date deduct at their own rates.
+    /// Idempotent: the projection keeps the history, so projecting it again on the same date is a no-op.
+    /// </summary>
+    public NatureOfPayment AsOf(DateOnly date)
+    {
+        if (RateLineHistory.InForceOn(RateHistory, l => l.ApplicableFrom, date) is not { } line) return this;
+        return new NatureOfPayment(Id, SectionCode, Name, line.RateWithPanBp, line.RateWithoutPanBp, FvuSectionCode,
+            line.SingleTransactionThreshold, line.CumulativeThreshold, EffectiveFrom, IsPredefined,
+            NatureOfRemittance, RateHistory);
+    }
+
+    /// <summary>The terms of the LATEST line (the first line when there is no dated one) — what applies from today
+    /// on for a book whose last revision is already in force; used for display only.</summary>
+    public NatureOfPayment LatestTerms => AsOf(DateOnly.MaxValue);
+
+    /// <summary>
+    /// Census 6.28 clause (ii) — a copy of this master with <paramref name="line"/> ADDED to its history (the vendor's
+    /// <i>"Add a new line below the existing one"</i>); nothing already recorded is overwritten. Refuses a second
+    /// line on a date that already has one, and a Cumulative-FY threshold on a per-month section (the same refusal
+    /// the master form gives — the figure would be stored and never applied).
+    /// </summary>
+    public NatureOfPayment WithRateLine(NatureOfPaymentRateLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (line.CumulativeThreshold is not null && ThresholdWindowIsPerMonth)
+            throw new ArgumentException(
+                $"§{SectionCode} tests its threshold per month and carries no financial-year aggregate limb, so a "
+                + "Cumulative-FY threshold on its rate line would be stored and never applied. Leave it blank.");
+        return new NatureOfPayment(Id, SectionCode, Name, RateWithPanBp, RateWithoutPanBp, FvuSectionCode,
+            SingleTransactionThreshold, CumulativeThreshold, EffectiveFrom, IsPredefined, NatureOfRemittance,
+            RateHistory.Append(line));
     }
 
     /// <summary>
@@ -143,7 +193,8 @@ public sealed class NatureOfPayment
         string sectionCode, string name, int rateWithPanBp, int rateWithoutPanBp, string fvuSectionCode,
         Money? singleTransactionThreshold, Money? cumulativeThreshold, string? natureOfRemittance) =>
         new(Id, sectionCode, name, rateWithPanBp, rateWithoutPanBp, fvuSectionCode,
-            singleTransactionThreshold, cumulativeThreshold, EffectiveFrom, IsPredefined, natureOfRemittance);
+            singleTransactionThreshold, cumulativeThreshold, EffectiveFrom, IsPredefined, natureOfRemittance,
+            RateHistory);   // census 6.28 (ii): an alteration of the first line keeps every dated line
 
     /// <summary>
     /// 🔴 <b>THE FORM-26Q SECTION CODE THIS NATURE ACTUALLY FILES UNDER — the one every emitter must use.</b> It is

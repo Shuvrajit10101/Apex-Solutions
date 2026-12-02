@@ -122,7 +122,8 @@ public sealed record TdsNotDeductedReport(DateOnly AsOf, IReadOnlyList<TdsNotDed
                 if (t.TdsAmount.Amount != 0m) continue; // only the applicable-but-below-threshold assessments
 
                 var party = company.FindLedger(t.DeducteeLedgerId);
-                var nature = company.FindNatureOfPayment(t.NatureId);
+                // Census 6.28 (ii): the threshold in force on the voucher date, as the engine tested it.
+                var nature = company.FindNatureOfPayment(t.NatureId)?.AsOf(v.Date);
                 // 🔴 THE WINDOW IS THE SECTION'S OWN, and taking it from the FY unconditionally is exactly what
                 // made this advisory disagree with the engine on §194-I: the month-to-date is what the engine
                 // tested, so the month-to-date is what the shortfall has to be measured from. A nature the book

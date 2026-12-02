@@ -1434,7 +1434,15 @@ internal sealed class ImportPlan
                 singleTransactionThreshold: n.SingleThresholdPaisa is { } s ? MoneyCodec.FromPaisa(s) : null,
                 cumulativeThreshold: n.CumulativeThresholdPaisa is { } c ? MoneyCodec.FromPaisa(c) : null,
                 effectiveFrom: CompanyImportService.ParseDateOpt(n.EffectiveFrom), isPredefined: n.IsPredefined,
-                natureOfRemittance: n.NatureOfRemittance);   // census 6.28 clause (i), v71
+                natureOfRemittance: n.NatureOfRemittance,   // census 6.28 clause (i), v71
+                // census 6.28 clause (ii), v72 — the dated rate lines, verbatim
+                rateHistory: n.RateHistory?.Select(l => new NatureOfPaymentRateLine(
+                    CompanyImportService.ParseDateOpt(l.ApplicableFrom)
+                        ?? throw new InvalidOperationException(
+                            $"Nature of Payment '{n.SectionCode}' has a rate line with no Applicable-from date."),
+                    l.RateWithPanBp, l.RateWithoutPanBp,
+                    l.SingleThresholdPaisa is { } ls ? MoneyCodec.FromPaisa(ls) : null,
+                    l.CumulativeThresholdPaisa is { } lc ? MoneyCodec.FromPaisa(lc) : null)));
             config.AddNatureOfPayment(nature);
             map[n.Id] = nature.Id;
         }
@@ -1462,7 +1470,14 @@ internal sealed class ImportPlan
                 threshold: n.ThresholdPaisa is { } th ? MoneyCodec.FromPaisa(th) : null,
                 baseIncludesGst: n.BaseIncludesGst,
                 effectiveFrom: CompanyImportService.ParseDateOpt(n.EffectiveFrom), isPredefined: n.IsPredefined,
-                isLegacy: n.IsLegacy, legacyCutoff: CompanyImportService.ParseDateOpt(n.LegacyCutoff));
+                isLegacy: n.IsLegacy, legacyCutoff: CompanyImportService.ParseDateOpt(n.LegacyCutoff),
+                // census 6.36, v72 — the dated rate lines, verbatim
+                rateHistory: n.RateHistory?.Select(l => new NatureOfGoodsRateLine(
+                    CompanyImportService.ParseDateOpt(l.ApplicableFrom)
+                        ?? throw new InvalidOperationException(
+                            $"Nature of Goods '{n.CollectionCode}' has a rate line with no Applicable-from date."),
+                    l.RateWithPanBp, l.RateWithoutPanBp,
+                    l.ThresholdPaisa is { } lt ? MoneyCodec.FromPaisa(lt) : null)));
             config.AddNatureOfGoods(nature);
             map[n.Id] = nature.Id;
         }
