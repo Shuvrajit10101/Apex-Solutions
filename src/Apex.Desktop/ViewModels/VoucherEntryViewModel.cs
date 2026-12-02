@@ -3240,7 +3240,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // effect. Filtering on the RECEIPT VOUCHER rather than on the record, because the record has no flag.
         foreach (var a in _company.AdvanceReceipts
                      .Where(a => a.AdjustedAgainstInvoiceVoucherId is null && a.RefundVoucherId is null
-                         && _company.FindVoucher(a.ReceiptVoucherId) is { Cancelled: false }))
+                         // T2-174 sweep II (IV-412): an Optional receipt booked no advance tax until Ctrl+L.
+                         && _company.FindVoucher(a.ReceiptVoucherId) is { Cancelled: false, Optional: false }))
             OutstandingAdvances.Add(new AdvanceReceiptOption { Receipt = a, Display = AdvanceDisplay(a) });
         SelectedOutstandingAdvance = OutstandingAdvances.FirstOrDefault();
 
