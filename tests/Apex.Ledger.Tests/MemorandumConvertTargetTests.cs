@@ -95,6 +95,25 @@ public class MemorandumConvertTargetTests
         Assert.Equal(0m, LedgerBalances.SignedClosing(c, travel, AsOf));
     }
 
+    /// <summary>The same refusal when the FIRST two lines happen to sit on opposite sides (Dr, Cr, Cr) — the line
+    /// count, not the side pattern of lines 0 and 1, is what makes a memo a two-leg entry. Mutation: deleting the
+    /// <c>Lines.Count != 2</c> clause of <c>AdmitsAmountChange</c> reddens this (and only this).</summary>
+    [Fact]
+    public void A_different_amount_on_a_Dr_Cr_Cr_memo_is_refused_by_name()
+    {
+        var c = Seed(out var travel, out var cash, out var staff);
+        var memo = PostMemo(c,
+            new EntryLine(travel.Id, Money.FromRupees(1500m), DrCr.Debit),
+            new EntryLine(cash.Id, Money.FromRupees(1000m), DrCr.Credit),
+            new EntryLine(staff.Id, Money.FromRupees(500m), DrCr.Credit));
+        var payment = c.FindVoucherTypeByName("Payment")!;
+
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            new LedgerService(c).ConvertToRegular(memo.Id, payment.Id, Money.FromRupees(1400m)));
+        Assert.Contains("two-line", ex.Message);
+        Assert.NotNull(c.FindVoucher(memo.Id));
+    }
+
     [Theory]
     [InlineData("0")]
     [InlineData("12.345")]
