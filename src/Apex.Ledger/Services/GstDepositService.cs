@@ -280,14 +280,6 @@ public sealed class GstDepositService
     }
 
     /// <summary>
-    /// The GST tag on a <c>Cr Electronic Cash Ledger</c> draw leg. The cash ledger is a 2-D (major, minor) matrix, but a
-    /// cash-discharge line carries no real tax rate — so the draw is keyed to its cell using the two free slots on
-    /// <see cref="GstLineTax"/>: <see cref="GstLineTax.TaxHead"/> carries the MAJOR head and
-    /// <see cref="GstLineTax.RateBasisPoints"/> carries the MINOR head ordinal (Tax = 0). <see cref="AvailableCash"/>
-    /// keys draws by BOTH, so a (major, Tax) draw never decrements that major's Interest / Penalty / Fee cell (and
-    /// vice-versa) — the per-cell projection foots exactly with no new schema.
-    /// </summary>
-    /// <summary>
     /// 🔴 <b>Wave 14, track ja (IV-398) — THE ONE ANSWER TO "HAS THIS PMT-06 CHALLAN DEPOSITED ANYTHING?"</b> A challan
     /// counts only while its deposit voucher (<see cref="GstChallan.VoucherId"/>) is neither <b>Optional</b> nor
     /// <b>Cancelled</b>. Four readers summed <see cref="Company.GstChallans"/> with no (or half a) voucher check —
@@ -309,6 +301,14 @@ public sealed class GstDepositService
         return company.FindVoucher(challan.VoucherId) is not ({ Optional: true } or { Cancelled: true });
     }
 
+    /// <summary>
+    /// The GST tag on a <c>Cr Electronic Cash Ledger</c> draw leg. The cash ledger is a 2-D (major, minor) matrix, but a
+    /// cash-discharge line carries no real tax rate — so the draw is keyed to its cell using the two free slots on
+    /// <see cref="GstLineTax"/>: <see cref="GstLineTax.TaxHead"/> carries the MAJOR head and
+    /// <see cref="GstLineTax.RateBasisPoints"/> carries the MINOR head ordinal (Tax = 0). <see cref="AvailableCash"/>
+    /// keys draws by BOTH, so a (major, Tax) draw never decrements that major's Interest / Penalty / Fee cell (and
+    /// vice-versa) — the per-cell projection foots exactly with no new schema.
+    /// </summary>
     private static GstLineTax CashDrawTag(GstTaxHead major, GstMinorHead minor)
         => new(major, (int)minor, Money.Zero, adjustment: GstAdjustmentKind.CashPayment);
 
