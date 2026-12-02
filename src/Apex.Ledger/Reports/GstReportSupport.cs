@@ -884,7 +884,12 @@ public static class GstReportSupport
             // counts for them (base-rule-aware, not a blanket flip).
             // IV-316 (5): asked of the SHARED predicate, not the block's own Taxability: a rate-less Taxable block
             // ("As per Company/Group") under an Exempt group is exempt (wave-12 review probe P2: CGST 6.18 before).
-            if (ledger.SalesPurchaseGst is not null && !Gstr1.IsNonTaxableServiceLedger(company, voucher, ledger))
+            // T2-185 (4), wave 14 (IV-400): a NO-block service ledger the walk admits on a SAC (Gstr1.IsNoBlockServiceLedger,
+            // IV-368 — the Ledger master's default state) is a classified supply too, exactly as GSTR-1 files it; its
+            // taxability is the walk's (IsNonTaxableServiceLedger already answers for it, IV-369). It used to fall
+            // through as "unclassified" and drop out of the §10(2A)/Trader taxable base while the same leg was taxed.
+            if ((ledger.SalesPurchaseGst is not null || Gstr1.IsNoBlockServiceLedger(company, ledger))
+                && !Gstr1.IsNonTaxableServiceLedger(company, voucher, ledger))
                 tx += v;
         }
         return (new Money(t), new Money(tx));
@@ -986,9 +991,16 @@ public static class GstReportSupport
     public static int BucketingRateOf(
         Company company, Voucher voucher, StockItem? item, Domain.Ledger? salesPurchaseLedger)
     {
-        var res = new GstService(company).ResolveRate(item, salesPurchaseLedger, voucher.Date);
+        var res = BucketingResolution(company, voucher, item, salesPurchaseLedger);
         return res.IsTaxable ? res.RateBasisPoints : 0;
     }
+
+    /// <summary>The un-collapsed resolution behind <see cref="BucketingRateOf"/> — the SAME single dated
+    /// <c>ResolveRate</c> call (still one D10 call site), for the one reader that must tell "explicitly non-taxable"
+    /// from the ER-5 unresolved sentinel (<see cref="DeclaresNonZeroRate"/>, T2-185 (3)). Private: it never prices.</summary>
+    private static GstService.RateResolution BucketingResolution(
+        Company company, Voucher voucher, StockItem? item, Domain.Ledger? salesPurchaseLedger)
+        => new GstService(company).ResolveRate(item, salesPurchaseLedger, voucher.Date);
 
     /// <summary>
     /// The sales/purchase ledger a voucher's <b>stock</b> lines rate against, resolved <b>exactly</b> as
@@ -1872,15 +1884,10 @@ public static class GstReportSupport
     /// with money.</para>
     /// </summary>
     private static bool TaxedLegsCarryTheirTax(Company company, Voucher voucher)
-    {
-        if (PostedForwardRouting(voucher) is not null) return true; // forward tax was posted — nothing to object to
-        // T1-79 sweep: side-INDEPENDENT by nature — the discriminator is what the ledger DECLARES, as the paragraph
-        // above says in terms, so no posted side can move this verdict.
-        foreach (var (ledger, _, _) in Gstr1.ServiceLegs(company, voucher))
-            if (!Gstr1.IsNonTaxableServiceLedger(company, voucher, ledger) && DeclaresNonZeroRate(company, voucher, ledger))
-                return false;
-        return true;
-    }
+        // Forward tax posted ⇒ nothing to object to. T1-79 sweep: side-INDEPENDENT by nature — the discriminator is
+        // what the ledger DECLARES, as the paragraph above says in terms, so no posted side can move this verdict.
+        // Wave 14: the loop moved into UntaxedDeclaredTaxableServiceLeg so INV-01 refuses the same document.
+        => UntaxedDeclaredTaxableServiceLeg(company, voucher) is null;
 
     /// <summary>Review (wave 13 ib, R-F1): the rate a service leg DECLARES for <see cref="TaxedLegsCarryTheirTax"/>. A
     /// ledger's own block answers as before. A NO-block leg (IV-368, admitted only on a walk-declared SAC) declares
@@ -1890,10 +1897,39 @@ public static class GstReportSupport
     /// (measured: <see cref="IsServiceAccountingInvoice"/> True; False on main). This can only DEMOTE a document to the
     /// plain voucher; an unresolved walk declares no rate and is left alone, as a rate-less block is. Read through
     /// <see cref="BucketingRateOf"/> (non-taxable and unresolved both read 0), so no new D10 ResolveRate call site.</summary>
+    /// <remarks>🔴 <b>Wave 14, track ja (T2-185 (2)(3), IV-399) — A RATE-LESS BLOCK AND AN UNRESOLVED WALK NO LONGER
+    /// PASS AS A ZERO-RATED DECLARATION.</b> (2) The block arm read only <c>block.RateBasisPoints</c>, so a Taxable block
+    /// with NO rate of its own (the Ledger master's blank "As per Company/Group", IV-316) declared "no non-zero rate"
+    /// even though the walk the posting path uses rates it from the group: under a group declaring 998311 / 18%, an
+    /// untaxed accounting invoice printed as a "Tax Invoice" at NIL GST (wave-13 verifier V6). Such a block now answers
+    /// by the same walk a no-block leg does. (3) A taxable leg whose walk resolves NO rate anywhere (the ER-5 sentinel)
+    /// was "left alone" and printed as a Tax Invoice at nil GST with an empty rate breakup (V7). It is not a zero-rated
+    /// or exempt declaration — silence is not an exemption (ER-5), and <see cref="Gstr1.IsNonTaxableServiceLedger"/>
+    /// already reads it as taxable — so a document that charged no tax on it is demoted to the plain voucher too. This
+    /// can only DEMOTE: it never prices a rupee, and a leg the walk resolves to an explicit 0% stays a tax invoice.
+    /// OURS (IV-399): the vendor page help.tallysolutions.com/set-up-service-ledgers-for-gst/ (last updated
+    /// 2026-09-01) says only "Specify the SAC and GST Rate details for the service"; it does not speak to a document
+    /// posted with neither.</remarks>
     private static bool DeclaresNonZeroRate(Company company, Voucher voucher, Domain.Ledger ledger)
     {
-        if (ledger.SalesPurchaseGst is { } block) return block.RateBasisPoints is > 0;
-        return BucketingRateOf(company, voucher, item: null, ledger) > 0;
+        if (ledger.SalesPurchaseGst is { } block && block.RateBasisPoints is { } bp) return bp > 0;
+        var res = BucketingResolution(company, voucher, item: null, ledger);
+        if (GstService.IsUnresolved(res)) return true;   // T2-185 (3): a taxable leg with no rate anywhere
+        return res.IsTaxable && res.RateBasisPoints > 0; // T2-185 (2): a rate-less block reads the walk
+    }
+
+    /// <summary>T2-185 (2)(3), wave 14: the first leg of <see cref="UntaxedDeclaredTaxableServiceLeg"/>'s answer, or
+    /// <c>null</c> when every service leg that posted no tax is genuinely zero-rated, exempt or non-taxable. Public so
+    /// the INV-01 writer refuses the SAME document the print demotes (T2-185 (5)) and can name the ledger.</summary>
+    public static Domain.Ledger? UntaxedDeclaredTaxableServiceLeg(Company company, Voucher voucher)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(voucher);
+        if (PostedForwardRouting(voucher) is not null) return null;
+        foreach (var (ledger, _, _) in Gstr1.ServiceLegs(company, voucher))
+            if (!Gstr1.IsNonTaxableServiceLedger(company, voucher, ledger) && DeclaresNonZeroRate(company, voucher, ledger))
+                return ledger;
+        return null;
     }
 
     /// <summary>
