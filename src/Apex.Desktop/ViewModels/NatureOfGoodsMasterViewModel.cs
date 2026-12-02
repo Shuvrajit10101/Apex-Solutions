@@ -294,7 +294,7 @@ public sealed partial class NatureOfGoodsMasterViewModel : ViewModelBase, IMaste
         Message = $"Nature of Goods '{replacement.CollectionCode}' altered "
                 + $"({replacement.RateWithPanBp / 100m:0.##}% with PAN, "
                 + $"{replacement.RateWithoutPanBp / 100m:0.##}% without).";
-        // There is no dated rate history: a voucher posted under the OLD figures keeps the rate and amount stored on
+        // This form alters the FIRST line in place (wave 14: a dated line is added from Ctrl+I instead — IV-421): a voucher posted under the OLD figures keeps the rate and amount stored on
         // its TCS line. Say how many live vouchers the new figures would have assessed differently (T2-181's measure).
         var moved = Apex.Ledger.Services.NatureOfGoodsRules.VouchersMovedBy(_company, existing, replacement).Count;
         if (moved > 0)

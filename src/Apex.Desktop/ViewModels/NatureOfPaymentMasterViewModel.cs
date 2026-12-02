@@ -318,7 +318,8 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
         Message = $"Nature of Payment '{replacement.SectionCode}' altered "
                 + $"({replacement.RateWithPanBp / 100m:0.##}% with PAN, "
                 + $"{replacement.RateWithoutPanBp / 100m:0.##}% without).";
-        // Review fix (census 6.28): there is no dated rate history (IV-343), so a voucher posted under the OLD
+        // Review fix (census 6.28): this form alters the FIRST line in place (wave 14: a dated line is added from
+        // Ctrl+I instead, IV-421; IV-343 retired), so a voucher posted under the OLD
         // figures keeps them, and VoucherEntryViewModel.ApplyReCarve refuses any later alteration of it whose
         // re-computation would restate that reported deduction. Say so at the moment of the act, not only when
         // the operator next opens one of those vouchers.
