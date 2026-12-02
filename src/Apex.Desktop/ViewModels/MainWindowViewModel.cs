@@ -11983,6 +11983,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var pendingDeletePriceListItem = _pendingDeletePriceListItemId;
         // Census 4.17 — the third armed action, read with the other two and torn down with them below.
         var pendingConvert = _pendingConvertMemorandumId;
+        // Census 4.17 clause (1) — the operator's CHOSEN type and amount travel with the armed id.
+        var pendingConvertTarget = _pendingConvertTargetTypeId;
+        var pendingConvertAmount = _pendingConvertAmount;
         ResetMasterAcceptPrompt();
         if (pendingCancel != Guid.Empty)
         {
@@ -11998,7 +12001,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (pendingConvert != Guid.Empty)
         {
-            ConvertPendingMemorandum(pendingConvert);
+            ConvertPendingMemorandum(pendingConvert, pendingConvertTarget, pendingConvertAmount);
             return true;
         }
 
@@ -12087,6 +12090,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // unrelated Accept confirmation, anywhere in the app, post a memorandum onto the real books.
         // `A_dismissed_conversion_cannot_be_executed_by_a_later_unrelated_Y` pins it.
         _pendingConvertMemorandumId = Guid.Empty;
+        _pendingConvertTargetTypeId = Guid.Empty;
+        _pendingConvertAmount = null;
     }
 
     /// <summary>
@@ -12099,6 +12104,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     partial void OnCurrentScreenChanged(Screen value)
     {
+        // Census 4.17 clause (1) — the convert chooser belongs to the Memorandum Register and dies with it.
+        ConvertMemo = null;
         ResetMasterAcceptPrompt();
         Notice = string.Empty;
     }
@@ -12251,10 +12258,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return null;
         }
 
+        return ConvertMemorandum(memorandumVoucherId, target, amount: null);
+    }
+
+    /// <summary>
+    /// Census 4.17 clause (1) — converts a posted memorandum into the operator's CHOSEN
+    /// <paramref name="target"/> type (identity, not a base kind), optionally for a re-entered
+    /// <paramref name="amount"/>, then persists. The engine refuses an inactive or non-accounting target and an
+    /// amount the memo's lines cannot take; the refusal lands on <see cref="Message"/> as before.
+    /// </summary>
+    public Voucher? ConvertMemorandum(Guid memorandumVoucherId, VoucherType target, Apex.Ledger.Money? amount)
+    {
+        if (Company is null) return null;
+        ArgumentNullException.ThrowIfNull(target);
+
         try
         {
             var service = new Apex.Ledger.Services.LedgerService(Company);
-            var regular = service.ConvertToRegular(memorandumVoucherId, target.Id);
+            var regular = service.ConvertToRegular(memorandumVoucherId, target.Id, amount);
             _storage.Save(Company);
             Message = $"Memorandum converted to {target.Name} No. {Company.FormatVoucherNumber(regular)}.";
             return regular;
@@ -12280,10 +12301,80 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     private Guid _pendingConvertMemorandumId;
 
+    /// <summary>Census 4.17 clause (1) — the voucher type the armed conversion was CHOSEN to become.</summary>
+    private Guid _pendingConvertTargetTypeId;
+
+    /// <summary>Census 4.17 clause (1) — the amount the armed conversion was confirmed or re-entered at.</summary>
+    private Apex.Ledger.Money? _pendingConvertAmount;
+
     /// <summary>
-    /// <b>Raises the Y/N confirmation for converting the memorandum highlighted on the live Memorandum Register
-    /// into a real voucher</b> (census 4.17 / <c>T2-9</c>). Returns <c>true</c> when the prompt was raised;
-    /// <c>false</c> (a quiet no-op, or a named notice) otherwise.
+    /// Census 4.17 clause (1) — the "Convert Memorandum" chooser (target type + amount), non-null only while it is
+    /// up over the Memorandum Register. Bare C opens it; Enter raises the Y/N confirmation naming the chosen type;
+    /// Esc closes it with nothing armed. Any change of screen closes it (<see cref="OnCurrentScreenChanged"/>).
+    /// </summary>
+    [ObservableProperty] private ConvertMemorandumViewModel? _convertMemo;
+
+    /// <summary>True while the convert chooser is up (the window's key arm and the overlay both gate on it).</summary>
+    public bool IsConvertMemorandumOpen => ConvertMemo is not null;
+
+    partial void OnConvertMemoChanged(ConvertMemorandumViewModel? value) =>
+        OnPropertyChanged(nameof(IsConvertMemorandumOpen));
+
+    /// <summary>Esc on the convert chooser: closes it, arming nothing.</summary>
+    public void CloseConvertMemorandum()
+    {
+        ConvertMemo = null;
+    }
+
+    /// <summary>
+    /// Enter on the convert chooser: reads the highlighted target type and the amount box, and — when both are
+    /// valid — closes the chooser and raises the Y/N confirmation that NAMES the chosen type and the amount.
+    /// Nothing is posted here; only "Y" posts. Returns true when the confirmation was raised.
+    /// </summary>
+    public bool ConfirmConvertMemorandumChoice()
+    {
+        if (Company is null || ConvertMemo is not { } chooser) return false;
+
+        if (chooser.Selected is not { } choice)
+        {
+            chooser.Error = "No active accounting voucher type is available to convert into.";
+            return false;
+        }
+
+        // Re-checked at Enter, not only at open: the chooser is a snapshot, and the type could have been
+        // deactivated behind it. The engine refuses it a third time on Y.
+        if (!choice.Type.IsActive)
+        {
+            chooser.Error = $"'{choice.Name}' is inactive; choose another voucher type.";
+            return false;
+        }
+
+        if (!chooser.TryReadAmount(out var amount, out var error))
+        {
+            chooser.Error = error;
+            return false;
+        }
+
+        var memo = chooser.Memo;
+        CloseConvertMemorandum();
+
+        _pendingConvertMemorandumId = memo.Id;
+        _pendingConvertTargetTypeId = choice.Type.Id;
+        _pendingConvertAmount = amount;
+        // 🔴 THE WORDING IS OURS AND IT MUST TELL THE TRUTH ABOUT THE BOOKS — see the note at the original raise.
+        AcceptPromptText = $"Convert {VoucherLabel(memo)} to {choice.Name} for "
+                           + $"{amount.Amount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("en-IN"))}? "
+                           + "The memorandum counts for nothing today — the converted voucher will move every "
+                           + "balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)";
+        IsAcceptPromptOpen = true;
+        return true;
+    }
+
+    /// <summary>
+    /// <b>Opens the "Convert Memorandum" chooser for the memorandum highlighted on the live Memorandum Register</b>
+    /// (census 4.17 / <c>T2-9</c>; clause (1) since wave 14 — the target type and amount are the operator's).
+    /// Returns <c>true</c> when the chooser was opened; <c>false</c> (a quiet no-op, or a named notice) otherwise.
+    /// Enter on the chooser (<see cref="ConfirmConvertMemorandumChoice"/>) raises the Y/N confirmation.
     ///
     /// <para>🔴 <b>THIS IS THE MISSING HALF THE CENSUS RECORDS, AND THE ENGINE WAS NEVER THE GAP.</b>
     /// <see cref="ConvertMemorandum"/> and <c>LedgerService.ConvertToRegular</c> both shipped complete — with the
@@ -12318,11 +12409,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <b>So the capability is cloned and the ROUTE AND CHORD ARE OURS</b>, shipped as a documented divergence
     /// under R7's last clause rather than dressed up as fidelity — which is why this chord is deliberately NOT in
     /// <see cref="ShellChordTable"/>, whose contract is "where the vendor is silent the chord is absent".</para>
+    ///
+    /// <para><b>Wave 14 (census 4.17 clause 1).</b> The TallyPrime-era page <c>help.tallysolutions.com/memorandum-voucher/</c>
+    /// (last updated 2026-10-22, read by content) DOES describe the conversion: open the Memorandum Register, drill
+    /// down to the memo, and <i>"record the actual transaction by changing the voucher type and entering the
+    /// required amount"</i>. It still names no key for it. So the type and the amount are now the operator's to
+    /// choose (the chooser), and the bare-C route remains ours (IV-428).</para>
     /// </summary>
     public bool RequestConvertHighlightedMemorandum()
     {
         if (Company is null || Reports is null) return false;
         if (IsAcceptPromptOpen) return false;
+        // Never stack a second chooser over the first.
+        if (IsConvertMemorandumOpen) return false;
 
         // A previous outcome's notice goes before a new question is asked — the two share the status-bar row, so a
         // stale notice would paint underneath the confirmation. Same reason as the cancellation door.
@@ -12339,29 +12438,24 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return false;
         }
 
-        // Resolved HERE as well as inside ConvertMemorandum, deliberately: the prompt must NAME the type the memo
-        // will become, and a question that cannot be answered truthfully must not be asked at all. The same
-        // inactive-type rule every other route applies — a provisional voucher must not silently become a real one
-        // under a series the operator switched off.
-        if (VoucherTypeResolver.ResolveForEntry(Company, VoucherBaseType.Journal) is not { } target)
+        // Census 4.17 clause (1): the target is no longer hard-coded to Journal. The chooser offers every ACTIVE
+        // accounting voucher type (ConvertMemorandumViewModel.TargetTypes) — an inactive series is never offered,
+        // the same rule every other route applies, so a provisional voucher cannot silently become a real one under
+        // a series the operator switched off. A question that cannot be answered truthfully is not asked at all.
+        if (ConvertMemorandumViewModel.TargetTypes(Company).Count == 0)
         {
-            RaiseLifecycleNotice(
-                $"No active '{VoucherTypeResolver.DisplayName(Company, VoucherBaseType.Journal)}' voucher type "
-                + "is configured to convert into.");
+            RaiseLifecycleNotice("No active accounting voucher type is configured to convert into.");
             return false;
         }
 
-        _pendingConvertMemorandumId = id;
-        // 🔴 THE WORDING IS OURS AND IT MUST TELL THE TRUTH ABOUT THE BOOKS — the lesson
-        // `The_prompt_tells_the_truth_about_the_books` pinned one verb earlier, where a cancellation prompt claimed
-        // "the books are unaffected" and meant the exact opposite. A memorandum counts for NOTHING today; after
-        // this it counts for everything, and the memo itself is gone.
-        AcceptPromptText = $"Convert {VoucherLabel(voucher)} to {target.Name}? "
-                           + "The memorandum counts for nothing today — the converted voucher will move every "
-                           + "balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)";
-        IsAcceptPromptOpen = true;
+        ConvertMemo = new ConvertMemorandumViewModel(Company, voucher, VoucherLabel(voucher));
         return true;
     }
+
+    // 🔴 THE CONFIRMATION WORDING (raised by ConfirmConvertMemorandumChoice) IS OURS AND MUST TELL THE TRUTH ABOUT
+    // THE BOOKS — the lesson `The_prompt_tells_the_truth_about_the_books` pinned one verb earlier, where a
+    // cancellation prompt claimed "the books are unaffected" and meant the exact opposite. A memorandum counts for
+    // NOTHING today; after this it counts for everything, and the memo itself is gone.
 
     /// <summary>
     /// "Y" on the conversion confirmation: regularises the armed memorandum through
@@ -12376,9 +12470,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// conversion must drop the row. Without the refresh the register would keep showing a memo that no longer
     /// exists, and the next keystroke on that row would resolve to a deleted voucher.</para>
     /// </summary>
-    private void ConvertPendingMemorandum(Guid memorandumVoucherId)
+    private void ConvertPendingMemorandum(Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount)
     {
-        var converted = ConvertMemorandum(memorandumVoucherId);
+        // Census 4.17 clause (1) — the CHOSEN type, by identity. An armed id with no chosen type cannot arise (the
+        // only writer arms all three together) but if it did, refusing is the truthful outcome, not a Journal.
+        Voucher? converted = null;
+        if (Company?.FindVoucherType(targetTypeId) is { } target)
+            converted = ConvertMemorandum(memorandumVoucherId, target, amount);
+        else
+            Message = "Cannot convert: the chosen voucher type no longer exists.";
 
         // ConvertMemorandum has already put the outcome — the named refusal, or the "Memorandum converted to …"
         // confirmation — on `Message`. It is re-raised as a lifecycle NOTICE because the report page's

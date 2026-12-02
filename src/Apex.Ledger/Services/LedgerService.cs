@@ -925,6 +925,45 @@ public sealed class LedgerService
     /// <exception cref="InvalidOperationException">The voucher is unknown, is not a Memorandum, or the
     /// target voucher type is unknown.</exception>
     public Voucher ConvertToRegular(Guid memorandumVoucherId, Guid targetTypeId)
+        => ConvertToRegular(memorandumVoucherId, targetTypeId, amount: null);
+
+    /// <summary>
+    /// The accounting base kinds a memorandum may be converted INTO (census 4.17 clause 1): the eight kinds whose
+    /// entry is a ledger-only double entry. A provisional kind (Memorandum, Reversing Journal) would not reach the
+    /// books at all, and an inventory / order / job-work / payroll kind carries lines a memorandum cannot hold.
+    /// </summary>
+    public static bool IsConvertibleTargetBaseType(VoucherBaseType baseType) => baseType is
+        VoucherBaseType.Contra or VoucherBaseType.Payment or VoucherBaseType.Receipt or VoucherBaseType.Journal
+        or VoucherBaseType.Sales or VoucherBaseType.Purchase or VoucherBaseType.CreditNote
+        or VoucherBaseType.DebitNote;
+
+    /// <summary>
+    /// Whether a memorandum's lines admit a RE-ENTERED amount: exactly one debit and one credit line carrying
+    /// nothing but a ledger, an amount and a side (no bill / cost / bank allocation, forex, GST, TDS, TCS or
+    /// payroll detail — each of those sums to the line amount, so a new amount would orphan it).
+    /// </summary>
+    public static bool AdmitsAmountChange(Voucher memo)
+    {
+        ArgumentNullException.ThrowIfNull(memo);
+        if (memo.Lines.Count != 2) return false;
+        if (memo.Lines[0].Side == memo.Lines[1].Side) return false;
+        return memo.Lines.All(l => !l.HasBillAllocations && !l.HasCostAllocations && l.BankAllocation is null
+                                   && l.Forex is null && l.Gst is null && l.Tds is null && l.Tcs is null
+                                   && l.Payroll is null);
+    }
+
+    /// <summary>
+    /// Census 4.17 clause (1) — converts a memorandum into a voucher of the OPERATOR'S CHOSEN type, optionally
+    /// for a re-entered <paramref name="amount"/>. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>,
+    /// last updated 2026-10-22): drill into the memo and <i>"record the actual transaction by changing the voucher
+    /// type and entering the required amount"</i>.
+    /// <para><paramref name="amount"/> null (or equal to the memo's own total) keeps the memo's lines verbatim. A
+    /// different amount is accepted only on a memo that <see cref="AdmitsAmountChange"/>; both legs take it.</para>
+    /// <para>The target must be an ACTIVE, non-specialised type of a <see cref="IsConvertibleTargetBaseType"/>
+    /// kind — refused here as well as in the shell, so no caller can post a "real" voucher under a switched-off
+    /// series or into a kind that never reaches the books.</para>
+    /// </summary>
+    public Voucher ConvertToRegular(Guid memorandumVoucherId, Guid targetTypeId, Money? amount)
     {
         var memo = _company.FindVoucher(memorandumVoucherId)
             ?? throw new InvalidOperationException($"Voucher {memorandumVoucherId} not found.");
@@ -935,14 +974,36 @@ public sealed class LedgerService
             throw new InvalidOperationException(
                 $"Voucher {memorandumVoucherId} is a '{sourceType.Name}', not a Memorandum; only memoranda are converted.");
 
-        if (_company.FindVoucherType(targetTypeId) is null)
-            throw new InvalidOperationException($"Target voucher type {targetTypeId} not found.");
+        var targetType = _company.FindVoucherType(targetTypeId)
+            ?? throw new InvalidOperationException($"Target voucher type {targetTypeId} not found.");
+        if (!targetType.IsActive)
+            throw new InvalidOperationException(
+                $"'{targetType.Name}' is inactive; activate it before converting a memorandum into it.");
+        if (!IsConvertibleTargetBaseType(targetType.BaseType) || VoucherTypeResolver.IsSpecialisedVariant(targetType))
+            throw new InvalidOperationException(
+                $"A memorandum cannot be converted into '{targetType.Name}'; choose an accounting voucher type.");
+
+        var lines = memo.Lines;
+        if (amount is { } newAmount && newAmount != memo.TotalDebit)
+        {
+            if (newAmount <= Money.Zero)
+                throw new InvalidOperationException("The converted amount must be greater than zero.");
+            if (!newAmount.IsPaisaExact)
+                throw new InvalidOperationException("The converted amount must be exact to the paisa.");
+            if (!AdmitsAmountChange(memo))
+                throw new InvalidOperationException(
+                    "The amount can be re-entered only on a two-line memorandum with no allocations; "
+                    + "alter the memorandum first, or convert it at its own amount.");
+            lines = memo.Lines
+                .Select(l => new EntryLine(l.LedgerId, newAmount, l.Side, narration: l.Narration))
+                .ToList();
+        }
 
         var regular = new Voucher(
             Guid.NewGuid(),
             targetTypeId,
             memo.Date,
-            memo.Lines,          // same balanced lines
+            lines,               // the memo's balanced lines, or both legs at the re-entered amount
             number: 0,           // take a fresh automatic number for the target type
             narration: memo.Narration,
             partyId: memo.PartyId,
