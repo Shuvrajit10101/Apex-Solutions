@@ -288,8 +288,9 @@ public sealed class NatureRateHistoryKeyboardTests
     /// The panel is an ALTERATION verb: on the Create screen Ctrl+I opens nothing (no history exists for a nature not yet
     /// saved), and a second line on the date of an existing one is refused by name with nothing stored. A failed save
     /// rolls the in-memory master back.
-    /// <para><b>Mutation M22:</b> <c>ToggleRateHistory</c> without the <c>if (!IsAltering) return false;</c> guard →
-    /// the Create screen opens the panel (red).</para>
+    /// <para><b>Mutation M22b:</b> <c>ToggleRateHistory</c> resolving <c>FindNatureOfPayment(_editingId) ??
+    /// NaturesOfPayment.First()</c> → the Create screen opens a panel (red). (An earlier <c>if (!IsAltering)</c> guard was
+    /// shown DEAD by mutation M22 — removing it left this test green — and was deleted.)</para>
     /// </summary>
     [AvaloniaFact]
     public void CtrlI_is_refused_on_create_and_a_duplicate_date_is_refused_by_name()

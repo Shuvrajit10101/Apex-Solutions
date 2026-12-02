@@ -146,7 +146,8 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
     /// </summary>
     public bool ToggleRateHistory()
     {
-        if (!IsAltering) return false;
+        // No guard on IsAltering here: on the Create screen _editingId is empty, so the lookup below finds no
+        // nature and nothing opens (a separate IsAltering test would be dead, and was removed for that reason).
         if (IsRateHistoryOpen)
         {
             IsRateHistoryOpen = false;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -132,7 +132,8 @@ public sealed partial class NatureOfGoodsMasterViewModel : ViewModelBase, IMaste
     /// </summary>
     public bool ToggleRateHistory()
     {
-        if (!IsAltering) return false;
+        // No guard on IsAltering here: on the Create screen _editingId is empty, so the lookup below finds no
+        // nature and nothing opens (a separate IsAltering test would be dead, and was removed for that reason).
         if (IsRateHistoryOpen)
         {
             IsRateHistoryOpen = false;
