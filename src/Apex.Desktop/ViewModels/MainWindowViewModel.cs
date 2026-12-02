@@ -12327,6 +12327,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
+    /// Wave 14 review (jd) — ANY Y/N confirmation raised while the convert chooser is up closes the chooser.
+    /// Measured before this: with the chooser up, Tab moves focus off the amount box onto the register row behind
+    /// it, Alt+X then raises "Cancel Memorandum …? (Y/N)" with the chooser still painted, and the chooser's Enter
+    /// overwrote that prompt's TEXT with "Convert … (Y/N)" while the cancellation stayed ARMED — so Y cancelled the
+    /// memo under a question that said "Convert". The chooser is a snapshot over the register; once another
+    /// question is asked about that register it is stale, so it goes. (The chooser's own Enter closes the chooser
+    /// BEFORE it raises its prompt, so this never closes the question the chooser itself asked.)
+    /// </summary>
+    partial void OnIsAcceptPromptOpenChanged(bool value)
+    {
+        if (value) ConvertMemo = null;
+    }
+
+    /// <summary>
     /// Enter on the convert chooser: reads the highlighted target type and the amount box, and — when both are
     /// valid — closes the chooser and raises the Y/N confirmation that NAMES the chosen type and the amount.
     /// Nothing is posted here; only "Y" posts. Returns true when the confirmation was raised.
