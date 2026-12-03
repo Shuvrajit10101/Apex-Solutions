@@ -4407,6 +4407,69 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | `LedgerBalance.CountsAsOf(v, asOf, scenario, company)` (`LedgerBalance.cs:70`) skips only a cancelled voucher and then lets the scenario decide on an Optional one. That is the vendor's Scenario behaviour and is deliberately not changed. `MultiVoucherPrintViewModel.cs:160` carries the Cancelled flag for printing and is not a filter. |
 | **Tests** | Unchanged (the existing scenario tests). |
 
+## 2AL. ADDED 2026-12-02 — WAVE 14 TRACK `ja`: PMT-06 CHALLAN LIVENESS, THE T2-185 NO-BLOCK SERVICE-LEG RESIDUALS, AND T2-166 PROVED (census rows 6.4 / 6.9 / 6.12, IV-398..IV-402)
+
+> **This track's block is IV-398..IV-407** (orchestrator's assignment, overriding the wave plan's IV-398..402 block of
+> five); IV-403..IV-407 are not used. The section letter `2AL` is the wave plan's pre-assignment.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-02:
+> - `help.tallysolutions.com/create-optional-voucher/` (last updated 2026-11-23) — Optional vouchers "record tentative
+>   or future transactions without affecting your books of accounts"; making one regular is "to include its
+>   accounting impact in the books of accounts".
+> - `help.tallysolutions.com/tally-prime/accounting/accounting-faq/` (last updated 2026-06-10) — of a cancelled
+>   voucher: "Voucher details will not be stored."
+> - `help.tallysolutions.com/set-up-service-ledgers-for-gst/` (last updated 2026-09-01) — "Specify the SAC and GST Rate
+>   details for the service." The page says nothing about a document posted with neither, and does not contain the
+>   phrase "As per Company/Group".
+> - Statutory: `einv-apisandbox.nic.in/version1.03/generate-irn.html`, "Validations on Items": "a minimum of 1 item
+>   should be available"; the schema types `AssVal` `"minimum": 0` and has no `minItems` on `ItemList`.
+
+### IV-398 · **A PMT-06 challan whose deposit voucher is Optional or Cancelled has deposited nothing** (wave 14, track ja)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (wrong figure on GSTR-9 Table 9 and on the QRMP deposit advisory). Class A (vendor-grounded). Area: GST.** |
+| **What TallyPrime does** | An Optional voucher does not affect the books; a cancelled voucher keeps its number but its details are not stored (pages above). Neither is money in the electronic cash ledger. |
+| **What we shipped** | `Gstr9.ReadTable9` (Table 9 paid-in-cash) and `GstQrmp.TaxCashDeposited` (the QRMP fixed-sum and already-deposited basis) summed every `GstChallan` with no voucher check; `GstDepositService.AvailableCash` and the Electronic Cash Ledger cells skipped an Optional deposit but not a Cancelled one (the residual IV-390 recorded). Measured on the fixture below on main: Table 9 paid-in-cash ₹6,234.61 against one live deposit of ₹1,234.57. |
+| **What we ship now** | One predicate, `GstDepositService.ChallanCountsAsDeposited`: a challan counts only while its voucher is neither Optional nor Cancelled. All four readers use it; the Electronic Cash Ledger surfaces a cell only for a live deposit. A challan whose voucher is not on the book at all (only reachable by import; screen deletion of a challan voucher is refused) still counts, as before — the vendor does not speak to it. |
+| **Tests** | `GstChallanLivenessReloadTests` (Persistence; three deposits CGST ₹1,234.57 live, CGST ₹2,000.01 cancelled, SGST ₹3,000.03 Optional, reloaded through a fresh `SqliteCompanyStore`): GSTR-9 JSON `tbl9_paid_in_cash_paisa` 123457; QRMP Q1 M1 `AlreadyDeposited` 1,234.57; a single Electronic Cash Ledger cell CGST/Tax 1,234.57 equal to the ledger balance; Ctrl+L's engine verb on the reloaded book brings the Optional deposit back everywhere (Table 9 423460). Mutations: M1 (drop the Gstr9 predicate) reddens the Table 9 and regularise tests; M2 (drop the QRMP predicate) the QRMP and regularise tests; M3 (predicate checks Optional only) all four; M4 (drop the cell skip) the Electronic Cash Ledger test. |
+
+### IV-399 · **A rate-less block or an unresolved walk no longer passes as a zero-rated declaration** (wave 14, track ja — T2-185 (2)(3))
+
+| | |
+|---|---|
+| **Severity** | **LOW (a document titled Tax Invoice at nil GST). Class B — OURS where the vendor is silent. Area: GST / PRINT.** |
+| **What TallyPrime does** | Not stated. The service-ledger page asks for the SAC and GST rate details; it does not describe a document posted with no rate and no tax. |
+| **What we shipped** | `GstReportSupport.DeclaresNonZeroRate`'s block arm read only `block.RateBasisPoints`, so a Taxable block with no rate of its own (IV-316) under a group declaring 998311 / 18% declared "no non-zero rate" (V6); and a taxable leg whose walk resolved no rate anywhere was "left alone" (V7). Either way an accounting invoice posted while GST was off re-opened as a "Tax Invoice" at nil GST with an empty rate breakup. |
+| **What we ship now (OURS)** | A rate-less block reads the same dated walk a no-block leg does; an unresolved walk on a taxable leg counts as declaring a taxable supply (ER-5: silence is not an exemption — `Gstr1.IsNonTaxableServiceLedger` already reads it as taxable). Such a document is demoted to the plain voucher. This only demotes; no rupee is priced, and a leg the walk resolves to an explicit 0% stays a tax invoice. The resolution is the existing `BucketingRateOf` call, un-collapsed in a private `BucketingResolution` (the D10 count is unchanged). The loop moved to the public `GstReportSupport.UntaxedDeclaredTaxableServiceLeg` so INV-01 refuses the same document (IV-401). |
+| **Tests** | `NoBlockServiceLegResidualReloadTests` (Persistence, reloaded book): V6 ₹6,789.03 and V7 ₹4,444.47 are not service tax invoices; zero-rated control ₹3,210.09 stays one. `RateLessBlockPrintTitleReloadTests` (Desktop): the invoice keyed on the real Accounting Invoice screen with GST off (₹5,432.19), then GST enabled and the group classified, re-opened through a fresh `CompanyStorage`, has `DocumentLabel` "" and prints as a Voucher (main: "Tax Invoice"); zero-rated control stays a tax invoice. Mutations: M5 (restore the block-only arm) reddens the V6 tests in both files; M6 (unresolved returns false) reddens the V7 tests in both. |
+
+### IV-400 · **Composition turnover counts a no-block service ledger the walk admits** (wave 14, track ja — T2-185 (4))
+
+| | |
+|---|---|
+| **Severity** | **LOW-MEDIUM (a §10(2A) / Trader dealer's CMP-08 tax understated). Class B — OURS (follows IV-368). Area: GST.** |
+| **What we shipped** | `GstReportSupport.OutwardSupplyValue`'s as-voucher arm counted toward the TAXABLE component only a ledger with its own `SalesPurchaseGst` block, so a no-block service ledger (the Ledger master's default state) under a group declaring 998311 / 18% dropped out of the §10(2A) base while GSTR-1 files the same leg (IV-368). |
+| **What we ship now** | The taxable component also counts a ledger `Gstr1.IsNoBlockServiceLedger` admits, classified by the walk (`IsNonTaxableServiceLedger`, IV-369). A no-block ledger under an Exempt SAC group stays out. The same helper feeds the e-way consignment value's exempt split, which is corrected in the same direction (the leg is no longer read as exempt). |
+| **Tests** | `NoBlockServiceLegResidualReloadTests.A_section_10_2A_dealer_counts_no_block_service_income_under_a_taxable_sac_group_in_cmp08`: CMP-08 JSON `turnover_base_paisa` 1234567, `tbl3i_out_cgst_paisa` / `sgst` 37037 each (main: 0); exempt-group control 0. Mutation M7 (restore the block-only condition) reddens it. |
+
+### IV-401 · **INV-01 refuses the demoted untaxed invoice instead of emitting AssVal 0 and an empty ItemList** (wave 14, track ja — T2-185 (5))
+
+| | |
+|---|---|
+| **Severity** | **LOW (a payload the IRP rejects). Class A (NIC-grounded). Area: GST / E-INVOICE.** |
+| **What we shipped** | For the IV-399 shapes, `EInvoiceJson.BuildInv01` emitted `AssVal 0` and an empty `ItemList`: the leg joined no posted rate group and was not a non-taxable leg, so it vanished. NIC requires "a minimum of 1 item". |
+| **What we ship now** | `RefuseUnregistrableLedgerInvoice` refuses it through the same predicate as the print (`UntaxedDeclaredTaxableServiceLeg`), naming the ledger. **Kept on purpose, NOT a general empty-ItemList refusal:** a zero-rated export still emits an empty `ItemList`, which is a separately pinned user decision (`EInvoiceInv01SchemaConformanceTests.PINNED_a_zero_rated_export_emits_no_item_lines_at_all`); a general refusal was tried and reddened that pin and ten conformance tests built on the same fixture, so it was withdrawn. |
+| **Tests** | `NoBlockServiceLegResidualReloadTests` V6 / V7 assert the refusal message names `'Advisory'` / `'Retainer'`; `RateLessBlockPrintTitleReloadTests` asserts the refusal on the keyed, reopened book. Mutation M8 (disable the refusal) reddens both Persistence tests. |
+
+### IV-402 · **T2-166 is fixed on main: an exempt sales-linked credit note reduces 3.1(c)** (wave 14, track ja — proof, no code)
+
+| | |
+|---|---|
+| **Severity** | **Process. Area: GST.** |
+| **What we ship** | `Gstr3b.ExemptOutwardValue` nets each linked §34 note's exempt value off the link walk (IV-298, wave 10). Re-proved on this tree by `LinkedNoteHsnAndExemptReloadTests.An_exempt_sales_linked_credit_note_reduces_3_1_c_so_9c_5r_is_zero` (reloaded book: 3.1(c) 49380, GSTR-1 exempt bucket 49380, GSTR-9 Table 5 49380, GSTR-9C 5R 0). Mutation M9 (return before the link walk) reddens it: 3.1(c) 86415. The register entry also names a note linked to a PURCHASE; that limb is the posting-side T2-164 class recorded as ours in IV-297 and was not changed here. 🟡 **Reviewer correction (wave 14 `ja` review, 2026-12-02): the PURCHASE limb is NOT fixed on this tree.** Measured from outside on a reloaded book (exempt purchase 7 @ ₹123.45, exempt credit note 3 @ ₹123.45 posted Sales Dr / supplier Cr and linked to the purchase): 3.1(c) 0, GSTR-1 exempt 0, GSTR-9 Table 5 0, **GSTR-9C 5R −37,035 paisa** — the same −370.35 the register entry recorded. `Gstr3b.ExemptOutwardValue`'s own comment calls it "OURS, NOT YET FIXED". The shape can no longer be keyed on the screen (T2-164, PR #207); it survives only on legacy and imported books, which is `T2-179`'s class — but `T2-179` does not name this 3.1(c) / 9C 5R figure. So T2-166 closes on its SALES limb only, and its purchase limb must be carried by `T2-179` (A12's call). |
+| **Tests** | Existing (wave 10); no new code. |
+
 ## 2AM. ADDED 2026-12-02 — WAVE 14 TRACK `jb`: OPTIONAL-VOUCHER SWEEP II — FORM 26Q / 27EQ, CHALLAN LIVENESS, THE CHALLAN RECONCILIATIONS, THE TDS/TCS THRESHOLD ENGINE, THE ADVANCE PICKER AND THE ISD GUARD (T2-174; census rows 5.7 / 6.35, IV-395; IV-408..IV-417)
 
 > **This track's block is IV-408..IV-417.** The section letter `2AM` is the wave plan's pre-assignment; the entry
