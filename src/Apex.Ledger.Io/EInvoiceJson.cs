@@ -709,6 +709,20 @@ public static class EInvoiceJson
                     $"Correct the HSN/SAC on the '{ledger.Name}' ledger and generate it again.");
         }
 
+        // T2-185 (5), wave 14 (IV-401) — the document the print DEMOTES from "Tax Invoice" (a leg declaring a taxable
+        // supply at a non-zero or unresolved rate, with no GST posted on it) is refused here too, naming the ledger,
+        // through the SAME predicate (GstReportSupport.UntaxedDeclaredTaxableServiceLeg). It used to emit AssVal 0 and
+        // an EMPTY ItemList: the leg joined no posted rate group and was not a non-taxable leg either, so it vanished.
+        // NIC, einv-apisandbox.nic.in/version1.03/generate-irn.html, "Validations on Items" (opened by content
+        // 2026-12-02): "a minimum of 1 item should be available". Deliberately NOT a general empty-ItemList refusal:
+        // the zero-rated export's empty ItemList is a separately PINNED user decision
+        // (EInvoiceInv01SchemaConformanceTests.PINNED_a_zero_rated_export_emits_no_item_lines_at_all).
+        if (sawServiceLeg && GstReportSupport.UntaxedDeclaredTaxableServiceLeg(company, voucher) is { } untaxed)
+            throw new InvalidOperationException(
+                $"'{untaxed.Name}' declares a taxable supply, but this voucher posted no GST on it, so it is not a tax " +
+                "invoice and an e-invoice cannot be generated from it. Alter the voucher so that it charges the GST " +
+                $"due, or record the GST rate details on '{untaxed.Name}' (or its group) and enter the invoice again.");
+
         // T1-80 — the ONE footing mechanism, and the only reconciliation of this document against the books. Scoped
         // to a voucher that actually projects service legs (a plain As-Voucher sale projects none).
         if (sawServiceLeg && !GstReportSupport.ServiceProjectionFoots(company, voucher))

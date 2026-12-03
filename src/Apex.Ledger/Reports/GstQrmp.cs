@@ -198,7 +198,8 @@ public sealed record GstQrmp(
         var sum = 0m;
         foreach (var ch in company.GstChallans)
             if (ch.MinorHead == GstMinorHead.Tax && ch.MajorHead != GstTaxHead.Cess
-                && ch.DepositDate >= from && ch.DepositDate <= to)
+                && ch.DepositDate >= from && ch.DepositDate <= to
+                && Services.GstDepositService.ChallanCountsAsDeposited(company, ch))   // IV-398: Optional / Cancelled deposit paid nothing
                 sum += ch.Amount.Amount;
         return sum;
     }

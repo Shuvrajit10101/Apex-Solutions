@@ -404,7 +404,8 @@ public sealed record Gstr9(
         // overstate the year's tax-in-cash. Cess stays ring-fenced by the same (Tax) filter (ER-2).
         decimal paidCash = 0m;
         foreach (var ch in company.GstChallans)
-            if (ch.MinorHead == GstMinorHead.Tax && ch.DepositDate >= from && ch.DepositDate <= to)
+            if (ch.MinorHead == GstMinorHead.Tax && ch.DepositDate >= from && ch.DepositDate <= to
+                && GstDepositService.ChallanCountsAsDeposited(company, ch))   // IV-398: Optional / Cancelled deposit paid nothing
                 paidCash += ch.Amount.Amount;
 
         return (paidItc, paidCash);
