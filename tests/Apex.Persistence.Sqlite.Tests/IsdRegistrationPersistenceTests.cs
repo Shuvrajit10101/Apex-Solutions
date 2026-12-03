@@ -82,7 +82,7 @@ public sealed class IsdRegistrationPersistenceTests
         // src/Apex.Persistence.Sqlite/ is ONE column, entry_lines.narration - not an ISD column.
         // Re-baselined 68 -> 69 (census 5.7, wave 10): v69 adds only inventory_vouchers.optional.
         // Re-baselined 69 -> 70 (census 2.9, wave 12): v70 re-points only budgets.under_id at budgets(id).
-        Assert.Equal(72, Schema.CurrentVersion);   // re-baselined 71 -> 72 (census 6.28 ii / 6.36, wave 14: dated TDS/TCS rate lines)
+        Assert.Equal(73, Schema.CurrentVersion);   // re-baselined 72 -> 73 (T2-188, wave 15: transporter category)
     }
 
     [Fact]

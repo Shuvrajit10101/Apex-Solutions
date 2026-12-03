@@ -610,6 +610,7 @@ internal sealed class ImportPlan
             domain.DeducteeType = l.DeducteeType is { } dt ? ParseEnum<DeducteeType>(dt) : null;
             domain.PartyPan = l.PartyPan;
             domain.DeductTdsInSameVoucher = l.DeductTdsInSameVoucher;
+            domain.IsTransporter = l.IsTransporter;   // T2-188, v73
             domain.TcsApplicable = l.TcsApplicable;
             domain.TcsNatureOfGoodsId = l.TcsNatureOfGoodsId is { } gn ? ResolveTcsNatureId(gn, tcsNatureId, t) : null;
             domain.CollecteeType = l.CollecteeType is { } ct ? ParseEnum<CollecteeType>(ct) : null;
@@ -1442,7 +1443,8 @@ internal sealed class ImportPlan
                             $"Nature of Payment '{n.SectionCode}' has a rate line with no Applicable-from date."),
                     l.RateWithPanBp, l.RateWithoutPanBp,
                     l.SingleThresholdPaisa is { } ls ? MoneyCodec.FromPaisa(ls) : null,
-                    l.CumulativeThresholdPaisa is { } lc ? MoneyCodec.FromPaisa(lc) : null)));
+                    l.CumulativeThresholdPaisa is { } lc ? MoneyCodec.FromPaisa(lc) : null)),
+                allowTransporterCategory: n.AllowTransporterCategory);   // T2-188, v73
             config.AddNatureOfPayment(nature);
             map[n.Id] = nature.Id;
         }
@@ -1608,7 +1610,8 @@ internal sealed class ImportPlan
             ResolveTdsNatureId(d.NatureId, tdsNatureId, t), d.SectionCode,
             MoneyCodec.FromPaisa(d.AssessableValuePaisa), d.RateBasisPoints,
             MoneyCodec.FromPaisa(d.TdsAmountPaisa),
-            ResolveLedgerId(d.DeducteeLedgerId, ledgerId, t), d.PanApplied);
+            ResolveLedgerId(d.DeducteeLedgerId, ledgerId, t), d.PanApplied,
+            d.ExemptInLieuOfPan);   // T2-188, v73
 
     /// <summary>Rebuilds a line's TCS collection detail (Phase 7 slice 5; the additive mirror of the TDS carve-out),
     /// re-mapping the source Nature-of-Goods id and collectee-ledger id into the target company's re-minted ids so

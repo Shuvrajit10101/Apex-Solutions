@@ -745,6 +745,12 @@ public sealed record LedgerDto
     [System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public PartyMailingDto? Mailing { get; init; }
+
+    /// <summary>T2-188 (store schema v73) — the party is a declared transporter (§194C(6)). Appended at the END and
+    /// marked WhenWritingDefault, so a ledger that is not one emits NO key and every existing export is byte-identical.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsTransporter { get; init; }
 }
 
 /// <summary>The optional interest-calculation block on a ledger (catalog §7). <c>null</c> ⇒ no interest.</summary>
@@ -1668,6 +1674,12 @@ public sealed record NatureOfPaymentDto
     [System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<NatureOfPaymentRateLineDto>? RateHistory { get; init; }
+
+    /// <summary>T2-188 (store schema v73) — the F12 <i>Allow transporter category</i> option. Appended at the END and
+    /// marked WhenWritingDefault, so a nature with the option off emits NO key (ER-13).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool AllowTransporterCategory { get; init; }
 }
 
 /// <summary>Census 6.28 clause (ii) — one dated Nature-of-Payment rate line. Thresholds are integer paisa.</summary>
@@ -1873,6 +1885,11 @@ public sealed record TdsLineTaxDto
     public long TdsAmountPaisa { get; init; }
     public required Guid DeducteeLedgerId { get; init; }
     public bool PanApplied { get; init; }
+
+    /// <summary>T2-188 (store schema v73) — reported under Exempt in lieu of PAN. WhenWritingDefault (ER-13).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ExemptInLieuOfPan { get; init; }
 }
 
 /// <summary>The TCS collection detail carried on an entry line (Phase 7 slice 5), mirroring the domain

@@ -437,6 +437,7 @@ public static class CanonicalMapper
         // WI-4 (v45): the party Mailing Details block. Null (and therefore absent from the document entirely) for
         // every ledger that never captured one, so an unaffected company exports byte-identically (ER-13).
         Mailing = l.Mailing is { } ml ? MapPartyMailing(ml) : null,
+        IsTransporter = l.IsTransporter,   // T2-188, v73
     };
 
     private static PartyMailingDto MapPartyMailing(PartyMailingDetails m) => new()
@@ -912,6 +913,7 @@ public static class CanonicalMapper
         CumulativeThresholdPaisa = n.CumulativeThreshold is { } c ? MoneyCodec.ToPaisa(c) : null,
         FvuSectionCode = n.FvuSectionCode, EffectiveFrom = Iso(n.EffectiveFrom), IsPredefined = n.IsPredefined,
         NatureOfRemittance = n.NatureOfRemittance,   // census 6.28 clause (i), v71
+        AllowTransporterCategory = n.AllowTransporterCategory,   // T2-188, v73
         // census 6.28 clause (ii), v72 — null (no key) when the nature has no dated line
         RateHistory = n.RateHistory.Count == 0 ? null : n.RateHistory.Select(l => new NatureOfPaymentRateLineDto
         {
@@ -989,6 +991,7 @@ public static class CanonicalMapper
         AssessableValuePaisa = MoneyCodec.ToPaisa(t.AssessableValue), RateBasisPoints = t.RateBasisPoints,
         TdsAmountPaisa = MoneyCodec.ToPaisa(t.TdsAmount), DeducteeLedgerId = t.DeducteeLedgerId,
         PanApplied = t.PanApplied,
+        ExemptInLieuOfPan = t.ExemptInLieuOfPan,   // T2-188, v73
     };
 
     private static TcsLineTaxDto MapTcsLineTax(TcsLineTax t) => new()
