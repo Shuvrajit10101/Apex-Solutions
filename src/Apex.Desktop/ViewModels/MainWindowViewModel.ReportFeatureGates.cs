@@ -361,6 +361,9 @@ public sealed partial class MainWindowViewModel
             // ---- W-V2, the five re-homed rows (census 11.9 / 11.10 / 11.11 / 7.13 / 7.14).
             [ReportKind.ReceivablesOutstanding] = ReportFeatureGate.None,
             [ReportKind.PayablesOutstanding] = ReportFeatureGate.None,
+            // Census 11.9 (wave 15, track kd): Outstandings → Ledger / Group are unconditional rows of the same column.
+            [ReportKind.LedgerOutstandings] = ReportFeatureGate.None,
+            [ReportKind.GroupOutstandings] = ReportFeatureGate.None,
             [ReportKind.CostCategorySummary] = ReportFeatureGate.CostCentres,
             [ReportKind.CostCentreBreakup] = ReportFeatureGate.CostCentres,
             [ReportKind.CostCentreLedgerBreakup] = ReportFeatureGate.CostCentres,
