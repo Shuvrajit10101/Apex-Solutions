@@ -13963,6 +13963,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        // Census 4.17 clause (2), wave 15 track kc: on the Memorandum Register (either level) the arrows move the row
+        // highlight — the vendor's "drill down from a particular month" has to be reachable without a mouse. Same
+        // placement rule as the page-column arms above; scoped to this register only (IV-451).
+        if (IsMemorandumRegisterReport)
+        {
+            Reports!.MoveMemorandumRegisterHighlight(direction);
+            return;
+        }
+
         if (IsGatewayCascade)
         {
             var col = ActiveColumn;

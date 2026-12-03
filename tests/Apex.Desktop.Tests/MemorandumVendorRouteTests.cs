@@ -158,18 +158,12 @@ public sealed class MemorandumVendorRouteTests
     /// Down presses — bounded by the row count, failing with the label rather than spinning.</summary>
     private static void ArrowToRow(MainWindow window, MainWindowViewModel vm, Func<ReportRow, bool> pick, string label)
     {
+        // No highlight is set here: the register opens with none, and the first real Down takes the first drillable
+        // row (MoveMemorandumRegisterHighlight). Every move below is a real key through the window's tunnel.
         var rows = vm.Reports!.Rows;
-        if (vm.Reports.SelectedRow is null) vm.Reports.SelectedRow = rows[0];
-        Pump(window);
-        // The register's row list holds keyboard focus on its highlighted row, as it does when the operator lands
-        // on the report; the arrows below then move it through the ListBox's own key handling.
-        var listBox = window.GetVisualDescendants().OfType<ListBox>()
-            .Single(l => l.IsEffectivelyVisible && ReferenceEquals(l.DataContext, vm.Reports) && Equals(l.Tag, "drill"));
-        (listBox.ContainerFromItem(vm.Reports.SelectedRow!) as Control ?? listBox).Focus();
-        Pump(window);
         for (var i = 0; i <= rows.Count; i++)
         {
-            if (vm.Reports.SelectedRow is { } r && pick(r)) return;
+            if (vm.Reports!.SelectedRow is { } r && pick(r)) return;
             Key(window, PhysicalKey.ArrowDown);
         }
         Assert.Fail($"The register highlight never reached '{label}'.");
@@ -544,6 +538,138 @@ public sealed class MemorandumVendorRouteTests
             for (var i = 0; i < 30; i++) Key(window, PhysicalKey.ArrowUp);
             Assert.Equal(0, vm.ConvertMemo!.SelectedIndex);
             AssertHighlightVisible("after Up x30");
+        }
+        finally { Cleanup(window, dir); }
+    }
+
+    // ============================================================ (8) the arrows move the register's highlight
+
+    /// <summary>
+    /// The register's row highlight is moved by the REAL Up/Down keys on BOTH levels: from no highlight Down takes
+    /// the first month; Down steps month to month and stops on the last (never onto the total); Up comes back; on the
+    /// voucher-wise level Down takes the memo.
+    /// <para>Mutation K9 (delete the <c>IsMemorandumRegisterReport</c> arm in <c>StepActive</c>) — Down falls to the
+    /// cascade branch, which ignores a report column: <c>SelectedRow</c> stays null, red at the first assertion.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void Up_and_Down_move_the_register_highlight_on_both_levels()
+    {
+        const string name = "Memo Vendor Arrows Co";
+        var dir = NewDir();
+        MainWindow? window = null;
+        try
+        {
+            var memoId = SeedBookOnDisk(dir, name);
+            (window, var vm) = OpenBook(dir, name);
+            GoToMemorandumRegister(window, vm);
+            var months = vm.Reports!.Rows.Where(r => r.DrillPeriod is not null).ToList();
+            Assert.True(months.Count >= 2);
+            Assert.Null(vm.Reports!.SelectedRow);
+
+            Key(window, PhysicalKey.ArrowDown);
+            Assert.Same(months[0], vm.Reports!.SelectedRow);
+            Key(window, PhysicalKey.ArrowDown);
+            Assert.Same(months[1], vm.Reports!.SelectedRow);
+            for (var i = 0; i < months.Count + 3; i++) Key(window, PhysicalKey.ArrowDown);
+            Assert.Same(months[^1], vm.Reports!.SelectedRow);            // clamps; the total is never highlighted
+            for (var i = 0; i < months.Count + 3; i++) Key(window, PhysicalKey.ArrowUp);
+            Assert.Same(months[0], vm.Reports!.SelectedRow);
+
+            Key(window, PhysicalKey.ArrowDown);                             // the memo's month (the second)
+            Key(window, PhysicalKey.Enter);
+            Assert.StartsWith("Memorandum Register — ", vm.Reports!.Title);
+            Assert.Null(vm.Reports!.SelectedRow);
+            Key(window, PhysicalKey.ArrowDown);
+            Assert.Equal(memoId, vm.Reports!.SelectedRow!.DrillVoucherId);
+            Key(window, PhysicalKey.ArrowDown);
+            Assert.Equal(memoId, vm.Reports!.SelectedRow!.DrillVoucherId);  // not onto the Total row
+        }
+        finally { Cleanup(window, dir); }
+    }
+
+    // ============================================================ (9) Alt+F6 changes the type to Credit Note
+
+    /// <summary>
+    /// The note keys on the memo's alteration screen: Alt+F6 changes the memo's type to Credit Note (it does NOT
+    /// open a fresh Credit Note over the alteration), and Ctrl+A then names Credit Note in the question.
+    /// <para>Mutation K10 (delete the <c>Key.F6 when vm.IsAlteringMemorandum</c> arm in <c>MainWindow.axaml.cs</c>)
+    /// — Alt+F6 reaches <c>OpenVoucher(CreditNote)</c>, which refuses over unsaved work or replaces the screen: the
+    /// target stays null, red at <c>MemorandumConvertTarget</c>.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void Alt_F6_on_the_memo_alteration_changes_its_type_to_Credit_Note()
+    {
+        const string name = "Memo Vendor Alt F6 Co";
+        var dir = NewDir();
+        MainWindow? window = null;
+        try
+        {
+            var memoId = SeedBookOnDisk(dir, name);
+            (window, var vm) = OpenBook(dir, name);
+            DrillToMemoAlteration(window, vm, memoId);
+            var entry = vm.VoucherEntry!;
+
+            Key(window, PhysicalKey.F6, RawInputModifiers.Alt);
+            Assert.Same(entry, vm.VoucherEntry);
+            Assert.Equal(memoId, vm.VoucherEntry!.AlteringVoucherId);
+            Assert.Equal(VoucherBaseType.CreditNote, entry.MemorandumConvertTarget?.BaseType);
+
+            Key(window, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(vm.IsAcceptPromptOpen);
+            Assert.Contains($"to {entry.MemorandumConvertTarget!.Name} for 2,500.01", vm.AcceptPromptText);
+            Key(window, PhysicalKey.N);
+            Assert.NotNull(vm.Company!.FindVoucher(memoId));
+        }
+        finally { Cleanup(window, dir); }
+    }
+
+    // ============================================================ (10) the screen-level target guards, pinned
+
+    /// <summary>
+    /// <see cref="VoucherEntryViewModel.SetMemorandumConvertTarget"/> is public and its keyboard callers only ever
+    /// hand it an ACTIVE, non-specialised accounting type (<c>VoucherTypeResolver.ResolveForEntry</c> filters both),
+    /// so its three refusals cannot be reached by keys today. They are pinned here, by the API, so that they are not
+    /// the dead guards T2-189 F3 was: an inactive type, a non-accounting kind, and a POS till each refuse by name and
+    /// set nothing; a screen that is not altering a memorandum refuses too.
+    /// <para>Mutations: K11 (drop the <c>IsActive</c> check) red at the inactive case; K12 (drop the convertible-kind
+    /// / specialised check) red at the Stock Journal and POS cases; K13 (drop the "only a memorandum being altered"
+    /// check) red at the fresh-entry case.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void The_screen_refuses_an_inactive_a_non_accounting_and_a_POS_target_by_name()
+    {
+        const string name = "Memo Vendor Guards Co";
+        var dir = NewDir();
+        MainWindow? window = null;
+        try
+        {
+            var memoId = SeedBookOnDisk(dir, name);
+            (window, var vm) = OpenBook(dir, name);
+            DrillToMemoAlteration(window, vm, memoId);
+            var entry = vm.VoucherEntry!;
+
+            var inactive = new VoucherType(Guid.NewGuid(), "Old Payments", VoucherBaseType.Payment) { IsActive = false };
+            Assert.Contains("inactive", entry.SetMemorandumConvertTarget(inactive));
+            Assert.Null(entry.MemorandumConvertTarget);
+
+            var stock = new VoucherType(Guid.NewGuid(), "Stock Moves", VoucherBaseType.StockJournal);
+            Assert.Contains("cannot be converted into 'Stock Moves'", entry.SetMemorandumConvertTarget(stock));
+            Assert.Null(entry.MemorandumConvertTarget);
+
+            var till = new VoucherType(Guid.NewGuid(), "Counter Till", VoucherBaseType.Sales) { UseForPos = true };
+            Assert.True(till.IsPosSales);
+            Assert.Contains("cannot be converted into 'Counter Till'", entry.SetMemorandumConvertTarget(till));
+            Assert.Null(entry.MemorandumConvertTarget);
+            Assert.False(entry.IsConvertingMemorandum);
+
+            // A fresh Journal entry (not an alteration of a memo) refuses any target.
+            vm.OpenVoucher(VoucherBaseType.Journal);
+            Pump(window);
+            Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+            Assert.False(vm.VoucherEntry!.IsAltering);
+            var payment = vm.Company!.FindVoucherTypeByName("Payment")!;
+            Assert.Contains("Only a memorandum being altered", vm.VoucherEntry!.SetMemorandumConvertTarget(payment));
+            Assert.Null(vm.VoucherEntry!.MemorandumConvertTarget);
         }
         finally { Cleanup(window, dir); }
     }

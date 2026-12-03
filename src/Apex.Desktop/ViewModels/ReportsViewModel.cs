@@ -5910,6 +5910,29 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Rows.Add(ReportRow.Total("Total", report.Total));
     }
 
+    /// <summary>
+    /// Census 4.17 clause (2), wave 15 track kc — Up / Down on the Memorandum Register move the row highlight
+    /// Enter drills and bare C converts. <b>Measured before this:</b> on a report page the window's key tunnel sends
+    /// the arrows to <c>MainWindowViewModel.StepActive</c>, which has no report arm, so the highlight could not be
+    /// moved by keyboard at all (probe on main: Trial Balance, three Down presses, <c>SelectedRow</c> stayed null) —
+    /// the vendor route "drill down from a particular month" was mouse-only. Steps over the rows that carry no drill
+    /// key (the total, the empty-state note); from no highlight, Down takes the first drillable row and Up the last.
+    /// Clamps at either end rather than wrapping. Scoped to this register (IV-451): the same gap on every other
+    /// report is NOT fixed here.
+    /// </summary>
+    public void MoveMemorandumRegisterHighlight(int direction)
+    {
+        if (Kind != ReportKind.MemorandumRegister || direction == 0) return;
+        var drillable = Rows.Where(r => r.CanDrill).ToList();
+        if (drillable.Count == 0) return;
+
+        var at = SelectedRow is { } current ? drillable.IndexOf(current) : -1;
+        var next = at < 0
+            ? (direction > 0 ? 0 : drillable.Count - 1)
+            : Math.Clamp(at + Math.Sign(direction), 0, drillable.Count - 1);
+        SelectedRow = drillable[next];
+    }
+
     // --------------------------------------------------------------- Reversing Journal Register
     //   Date | Applicable Upto | Vch No | Particulars | Amount
 
