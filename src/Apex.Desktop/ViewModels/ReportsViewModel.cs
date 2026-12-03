@@ -2123,8 +2123,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // here takes the whole shell down rather than showing a message in the pane.
             case ReportKind.ReceivablesOutstanding: RunStatutoryForm(() => BuildOutstandingsReport(OutstandingsKind.Receivables)); break;
             case ReportKind.PayablesOutstanding: RunStatutoryForm(() => BuildOutstandingsReport(OutstandingsKind.Payables)); break;
-            case ReportKind.LedgerOutstandings: BuildLedgerOutstandings(); break;
-            case ReportKind.GroupOutstandings: BuildGroupOutstandings(); break;
+            case ReportKind.LedgerOutstandings: RunScopedOutstandings(BuildLedgerOutstandings); break;
+            case ReportKind.GroupOutstandings: RunScopedOutstandings(BuildGroupOutstandings); break;
             case ReportKind.CostCategorySummary: RunStatutoryForm(BuildCostCategorySummary); break;
             case ReportKind.CostCentreBreakup: RunStatutoryForm(BuildCostCentreBreakupReport); break;
             case ReportKind.CostCentreLedgerBreakup: RunStatutoryForm(BuildCostCentreLedgerBreakup); break;
@@ -8295,6 +8295,25 @@ public sealed partial class ReportsViewModel : ViewModelBase
         IsHeader = true,
         IsTwoColumn = true,
     };
+
+    /// <summary>
+    /// The guard the two scoped outstandings views run under. The bill engine throws on a malformed book (a party
+    /// ledger whose group is gone, refused ageing windows), and Show() has no handler of its own, so an exception
+    /// escaping here would take the shell down; Receivables / Payables are guarded by <see cref="RunStatutoryForm"/>
+    /// for the same reason. That guard's note lives in the payroll matrix panel, which a two-column report does not
+    /// show, so the failure is written as a row of THIS report instead — never mistakable for "nothing outstanding".
+    /// </summary>
+    private void RunScopedOutstandings(Action build)
+    {
+        try
+        {
+            build();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Rows.Add(new ReportRow { Particulars = "This report could not be built: " + ex.Message, IsHeader = true });
+        }
+    }
 
     /// <summary>
     /// Census 11.9 — <b>Ledger Outstandings</b> of the scoped ledger (<see cref="PartyOutstandings.BuildLedger"/>).
