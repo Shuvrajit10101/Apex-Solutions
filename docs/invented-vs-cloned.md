@@ -4386,7 +4386,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM (Form 26Q / 27EQ and the TDS/TCS threshold engine), otherwise LOW. Area: TDS / TCS / GST / PAY.** |
-| **What we ship** | The wave plan scoped this track to the listed sites and "touch nothing else". The re-grep of `origin/main` 6f8c936 found these further filters that skip a cancelled voucher but not an Optional one. Each was left as it is and is reported here, not decided: **returns** `Form26Q.cs:276`, `Form27EQ.cs:286` (an Optional deduction/collection is still in the quarterly return, which now disagrees with IV-393's reports); **challan liveness** `TdsCoverage.ChallanIsLive`, `TcsCoverage.ChallanIsLive`, `Form26Q.cs:364`, `Form27EQ.cs:368`, `ChallanReconciliation.cs:48, :88`, `TcsChallanReconciliation.cs:49, :89` (an Optional Stat-Payment still counts as a deposited challan); **threshold engine** `TdsService.cs:473`, `TcsService.cs:167` (an Optional voucher still counts toward the cumulative threshold of later postings); **GST engine** `GstDepositService.AvailableCash` (an Optional cash draw reduced the electronic cash balance) — **since FIXED (F2, see IV-390)**, `GstIsdCreditService.cs:193` (the duplicate-document check: an Optional receipt still blocks re-entry of its document number, which may be right); **advance receipts** `VoucherEntryViewModel.BuildAdvancePickers` outstanding-advance list (`FindVoucher(a.ReceiptVoucherId) is { Cancelled: false }`); **payroll** `PayrollComputationService.cs:483, :580, :608`, `PayrollVoucherService.cs:203`, `PayrollReportSupport.cs:56`, `PayHeadBreakup.cs:174`, `PayrollStatutorySummary.cs:145`, `Payslip.cs:161`, `ReportsViewModel.cs:1379` (default payroll month); **registers / other** `PosRegister.cs:53`, `MemorandumRegister.cs:39`, `ReversingJournalRegister.cs:41`, `MasterDeletionRules.cs:497`. Some of these may be right to keep (a register may list an Optional voucher, as the Day Book does); none was decided here. |
+| **What we ship** | The wave plan scoped this track to the listed sites and "touch nothing else". The re-grep of `origin/main` 6f8c936 found these further filters that skip a cancelled voucher but not an Optional one. Each was left as it is and is reported here, not decided: **returns** `Form26Q.cs:276`, `Form27EQ.cs:286` (an Optional deduction/collection is still in the quarterly return, which now disagrees with IV-393's reports); **challan liveness** `TdsCoverage.ChallanIsLive`, `TcsCoverage.ChallanIsLive`, `Form26Q.cs:364`, `Form27EQ.cs:368`, `ChallanReconciliation.cs:48, :88`, `TcsChallanReconciliation.cs:49, :89` (an Optional Stat-Payment still counts as a deposited challan); **threshold engine** `TdsService.cs:473`, `TcsService.cs:167` (an Optional voucher still counts toward the cumulative threshold of later postings); **GST engine** `GstDepositService.AvailableCash` (an Optional cash draw reduced the electronic cash balance) — **since FIXED (F2, see IV-390)**, `GstIsdCreditService.cs:193` (the duplicate-document check: an Optional receipt still blocks re-entry of its document number, which may be right); **advance receipts** `VoucherEntryViewModel.BuildAdvancePickers` outstanding-advance list (`FindVoucher(a.ReceiptVoucherId) is { Cancelled: false }`); **payroll** `PayrollComputationService.cs:483, :580, :608`, `PayrollVoucherService.cs:203`, `PayrollReportSupport.cs:56`, `PayHeadBreakup.cs:174`, `PayrollStatutorySummary.cs:145`, `Payslip.cs:161`, `ReportsViewModel.cs:1379` (default payroll month); **registers / other** `PosRegister.cs:53`, `MemorandumRegister.cs:39`, `ReversingJournalRegister.cs:41`, `MasterDeletionRules.cs:497`. Some of these may be right to keep (a register may list an Optional voucher, as the Day Book does); none was decided here. **Wave 14 (track jb, §2AM): the returns, challan-liveness, threshold-engine, ISD and advance-receipt sites above are now DECIDED — see IV-408..IV-413. The payroll and register sites remain open (IV-414).** |
 | **Tests** | None. |
 
 ### IV-396 · **Citation correction: the vendor page does not say "remove the accounting impact"** (wave 13, track id)
@@ -4406,6 +4406,157 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | The Optional-voucher page says Optional vouchers can be included in a Scenario "to analyse their impact on reports". |
 | **What we ship** | `LedgerBalance.CountsAsOf(v, asOf, scenario, company)` (`LedgerBalance.cs:70`) skips only a cancelled voucher and then lets the scenario decide on an Optional one. That is the vendor's Scenario behaviour and is deliberately not changed. `MultiVoucherPrintViewModel.cs:160` carries the Cancelled flag for printing and is not a filter. |
 | **Tests** | Unchanged (the existing scenario tests). |
+
+## 2AL. ADDED 2026-12-02 — WAVE 14 TRACK `ja`: PMT-06 CHALLAN LIVENESS, THE T2-185 NO-BLOCK SERVICE-LEG RESIDUALS, AND T2-166 PROVED (census rows 6.4 / 6.9 / 6.12, IV-398..IV-402)
+
+> **This track's block is IV-398..IV-407** (orchestrator's assignment, overriding the wave plan's IV-398..402 block of
+> five); IV-403..IV-407 are not used. The section letter `2AL` is the wave plan's pre-assignment.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-02:
+> - `help.tallysolutions.com/create-optional-voucher/` (last updated 2026-11-23) — Optional vouchers "record tentative
+>   or future transactions without affecting your books of accounts"; making one regular is "to include its
+>   accounting impact in the books of accounts".
+> - `help.tallysolutions.com/tally-prime/accounting/accounting-faq/` (last updated 2026-06-10) — of a cancelled
+>   voucher: "Voucher details will not be stored."
+> - `help.tallysolutions.com/set-up-service-ledgers-for-gst/` (last updated 2026-09-01) — "Specify the SAC and GST Rate
+>   details for the service." The page says nothing about a document posted with neither, and does not contain the
+>   phrase "As per Company/Group".
+> - Statutory: `einv-apisandbox.nic.in/version1.03/generate-irn.html`, "Validations on Items": "a minimum of 1 item
+>   should be available"; the schema types `AssVal` `"minimum": 0` and has no `minItems` on `ItemList`.
+
+### IV-398 · **A PMT-06 challan whose deposit voucher is Optional or Cancelled has deposited nothing** (wave 14, track ja)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (wrong figure on GSTR-9 Table 9 and on the QRMP deposit advisory). Class A (vendor-grounded). Area: GST.** |
+| **What TallyPrime does** | An Optional voucher does not affect the books; a cancelled voucher keeps its number but its details are not stored (pages above). Neither is money in the electronic cash ledger. |
+| **What we shipped** | `Gstr9.ReadTable9` (Table 9 paid-in-cash) and `GstQrmp.TaxCashDeposited` (the QRMP fixed-sum and already-deposited basis) summed every `GstChallan` with no voucher check; `GstDepositService.AvailableCash` and the Electronic Cash Ledger cells skipped an Optional deposit but not a Cancelled one (the residual IV-390 recorded). Measured on the fixture below on main: Table 9 paid-in-cash ₹6,234.61 against one live deposit of ₹1,234.57. |
+| **What we ship now** | One predicate, `GstDepositService.ChallanCountsAsDeposited`: a challan counts only while its voucher is neither Optional nor Cancelled. All four readers use it; the Electronic Cash Ledger surfaces a cell only for a live deposit. A challan whose voucher is not on the book at all (only reachable by import; screen deletion of a challan voucher is refused) still counts, as before — the vendor does not speak to it. |
+| **Tests** | `GstChallanLivenessReloadTests` (Persistence; three deposits CGST ₹1,234.57 live, CGST ₹2,000.01 cancelled, SGST ₹3,000.03 Optional, reloaded through a fresh `SqliteCompanyStore`): GSTR-9 JSON `tbl9_paid_in_cash_paisa` 123457; QRMP Q1 M1 `AlreadyDeposited` 1,234.57; a single Electronic Cash Ledger cell CGST/Tax 1,234.57 equal to the ledger balance; Ctrl+L's engine verb on the reloaded book brings the Optional deposit back everywhere (Table 9 423460). Mutations: M1 (drop the Gstr9 predicate) reddens the Table 9 and regularise tests; M2 (drop the QRMP predicate) the QRMP and regularise tests; M3 (predicate checks Optional only) all four; M4 (drop the cell skip) the Electronic Cash Ledger test. |
+
+### IV-399 · **A rate-less block or an unresolved walk no longer passes as a zero-rated declaration** (wave 14, track ja — T2-185 (2)(3))
+
+| | |
+|---|---|
+| **Severity** | **LOW (a document titled Tax Invoice at nil GST). Class B — OURS where the vendor is silent. Area: GST / PRINT.** |
+| **What TallyPrime does** | Not stated. The service-ledger page asks for the SAC and GST rate details; it does not describe a document posted with no rate and no tax. |
+| **What we shipped** | `GstReportSupport.DeclaresNonZeroRate`'s block arm read only `block.RateBasisPoints`, so a Taxable block with no rate of its own (IV-316) under a group declaring 998311 / 18% declared "no non-zero rate" (V6); and a taxable leg whose walk resolved no rate anywhere was "left alone" (V7). Either way an accounting invoice posted while GST was off re-opened as a "Tax Invoice" at nil GST with an empty rate breakup. |
+| **What we ship now (OURS)** | A rate-less block reads the same dated walk a no-block leg does; an unresolved walk on a taxable leg counts as declaring a taxable supply (ER-5: silence is not an exemption — `Gstr1.IsNonTaxableServiceLedger` already reads it as taxable). Such a document is demoted to the plain voucher. This only demotes; no rupee is priced, and a leg the walk resolves to an explicit 0% stays a tax invoice. The resolution is the existing `BucketingRateOf` call, un-collapsed in a private `BucketingResolution` (the D10 count is unchanged). The loop moved to the public `GstReportSupport.UntaxedDeclaredTaxableServiceLeg` so INV-01 refuses the same document (IV-401). |
+| **Tests** | `NoBlockServiceLegResidualReloadTests` (Persistence, reloaded book): V6 ₹6,789.03 and V7 ₹4,444.47 are not service tax invoices; zero-rated control ₹3,210.09 stays one. `RateLessBlockPrintTitleReloadTests` (Desktop): the invoice keyed on the real Accounting Invoice screen with GST off (₹5,432.19), then GST enabled and the group classified, re-opened through a fresh `CompanyStorage`, has `DocumentLabel` "" and prints as a Voucher (main: "Tax Invoice"); zero-rated control stays a tax invoice. Mutations: M5 (restore the block-only arm) reddens the V6 tests in both files; M6 (unresolved returns false) reddens the V7 tests in both. |
+
+### IV-400 · **Composition turnover counts a no-block service ledger the walk admits** (wave 14, track ja — T2-185 (4))
+
+| | |
+|---|---|
+| **Severity** | **LOW-MEDIUM (a §10(2A) / Trader dealer's CMP-08 tax understated). Class B — OURS (follows IV-368). Area: GST.** |
+| **What we shipped** | `GstReportSupport.OutwardSupplyValue`'s as-voucher arm counted toward the TAXABLE component only a ledger with its own `SalesPurchaseGst` block, so a no-block service ledger (the Ledger master's default state) under a group declaring 998311 / 18% dropped out of the §10(2A) base while GSTR-1 files the same leg (IV-368). |
+| **What we ship now** | The taxable component also counts a ledger `Gstr1.IsNoBlockServiceLedger` admits, classified by the walk (`IsNonTaxableServiceLedger`, IV-369). A no-block ledger under an Exempt SAC group stays out. The same helper feeds the e-way consignment value's exempt split, which is corrected in the same direction (the leg is no longer read as exempt). |
+| **Tests** | `NoBlockServiceLegResidualReloadTests.A_section_10_2A_dealer_counts_no_block_service_income_under_a_taxable_sac_group_in_cmp08`: CMP-08 JSON `turnover_base_paisa` 1234567, `tbl3i_out_cgst_paisa` / `sgst` 37037 each (main: 0); exempt-group control 0. Mutation M7 (restore the block-only condition) reddens it. |
+
+### IV-401 · **INV-01 refuses the demoted untaxed invoice instead of emitting AssVal 0 and an empty ItemList** (wave 14, track ja — T2-185 (5))
+
+| | |
+|---|---|
+| **Severity** | **LOW (a payload the IRP rejects). Class A (NIC-grounded). Area: GST / E-INVOICE.** |
+| **What we shipped** | For the IV-399 shapes, `EInvoiceJson.BuildInv01` emitted `AssVal 0` and an empty `ItemList`: the leg joined no posted rate group and was not a non-taxable leg, so it vanished. NIC requires "a minimum of 1 item". |
+| **What we ship now** | `RefuseUnregistrableLedgerInvoice` refuses it through the same predicate as the print (`UntaxedDeclaredTaxableServiceLeg`), naming the ledger. **Kept on purpose, NOT a general empty-ItemList refusal:** a zero-rated export still emits an empty `ItemList`, which is a separately pinned user decision (`EInvoiceInv01SchemaConformanceTests.PINNED_a_zero_rated_export_emits_no_item_lines_at_all`); a general refusal was tried and reddened that pin and ten conformance tests built on the same fixture, so it was withdrawn. |
+| **Tests** | `NoBlockServiceLegResidualReloadTests` V6 / V7 assert the refusal message names `'Advisory'` / `'Retainer'`; `RateLessBlockPrintTitleReloadTests` asserts the refusal on the keyed, reopened book. Mutation M8 (disable the refusal) reddens both Persistence tests. |
+
+### IV-402 · **T2-166 is fixed on main: an exempt sales-linked credit note reduces 3.1(c)** (wave 14, track ja — proof, no code)
+
+| | |
+|---|---|
+| **Severity** | **Process. Area: GST.** |
+| **What we ship** | `Gstr3b.ExemptOutwardValue` nets each linked §34 note's exempt value off the link walk (IV-298, wave 10). Re-proved on this tree by `LinkedNoteHsnAndExemptReloadTests.An_exempt_sales_linked_credit_note_reduces_3_1_c_so_9c_5r_is_zero` (reloaded book: 3.1(c) 49380, GSTR-1 exempt bucket 49380, GSTR-9 Table 5 49380, GSTR-9C 5R 0). Mutation M9 (return before the link walk) reddens it: 3.1(c) 86415. The register entry also names a note linked to a PURCHASE; that limb is the posting-side T2-164 class recorded as ours in IV-297 and was not changed here. 🟡 **Reviewer correction (wave 14 `ja` review, 2026-12-02): the PURCHASE limb is NOT fixed on this tree.** Measured from outside on a reloaded book (exempt purchase 7 @ ₹123.45, exempt credit note 3 @ ₹123.45 posted Sales Dr / supplier Cr and linked to the purchase): 3.1(c) 0, GSTR-1 exempt 0, GSTR-9 Table 5 0, **GSTR-9C 5R −37,035 paisa** — the same −370.35 the register entry recorded. `Gstr3b.ExemptOutwardValue`'s own comment calls it "OURS, NOT YET FIXED". The shape can no longer be keyed on the screen (T2-164, PR #207); it survives only on legacy and imported books, which is `T2-179`'s class — but `T2-179` does not name this 3.1(c) / 9C 5R figure. So T2-166 closes on its SALES limb only, and its purchase limb must be carried by `T2-179` (A12's call). |
+| **Tests** | Existing (wave 10); no new code. |
+
+## 2AM. ADDED 2026-12-02 — WAVE 14 TRACK `jb`: OPTIONAL-VOUCHER SWEEP II — FORM 26Q / 27EQ, CHALLAN LIVENESS, THE CHALLAN RECONCILIATIONS, THE TDS/TCS THRESHOLD ENGINE, THE ADVANCE PICKER AND THE ISD GUARD (T2-174; census rows 5.7 / 6.35, IV-395; IV-408..IV-417)
+
+> **This track's block is IV-408..IV-417.** The section letter `2AM` is the wave plan's pre-assignment; the entry
+> NUMBERS are the orchestrator's block assignment, which overrides the plan's printed "IV-403..407" (that range
+> overlapped). IV-415..IV-417 are reserved for this track's review fixes; IV-415 is used by the review (printed ahead of IV-414), IV-416..IV-417 are not used yet.
+>
+> **Vendor ground** (TallyPrime), `help.tallysolutions.com/create-optional-voucher/`, opened BY CONTENT 2026-12-02
+> (page "last updated" 2026-11-23): Optional Vouchers "record tentative or future transactions **without affecting
+> your books of accounts**"; when due, open the voucher and press **Ctrl+L (Regular)** to "**include its accounting
+> impact in the books of accounts**". The page mentions **no** TDS, TCS, return, challan, threshold, advance or ISD
+> behaviour. Every entry below is therefore **Class C — ours, by extension** of those two quoted phrases (the
+> extension IV-388..IV-394 already made). This is a documented divergence, not a vendor-verified behaviour.
+>
+> **No schema change.** Each fix is a one-clause filter. The verb Ctrl+L calls (`LedgerService.SetOptional`) is
+> unchanged. Form 16A, Form 27D and Form 27A are built from `Form26Q.Build` / `Form27EQ.Build`, so they inherit
+> IV-408 / IV-409 with no change of their own.
+
+### IV-408 · **Form 26Q / 27EQ: an Optional deduction or collection is not a deductee / collectee row** (wave 14, track jb)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (a filed-return figure). Class C (ours, by extension). Area: TDS / TCS.** |
+| **What TallyPrime does** | Not documented on the Optional-voucher page. |
+| **What we ship** | `Form26Q.CollectDeductions` and `Form27EQ.CollectCollections` skip an Optional voucher (`order` still advances, so the remaining units keep the indices `TdsCoverage` / `TcsCoverage` give them). This closes the divergence IV-393 left open: TDS/TCS Outstanding and the quarterly returns now agree on a book holding an Optional voucher. |
+| **Tests** | `OptionalFilterSweepTdsTcsReturnTests.Form_26q_has_no_deductee_row_for_an_optional_deduction_until_regularised` (Q1: 1 deductee row, ₹10,000, one FVU `DD` record while Optional; 2 rows, ₹22,346 after Ctrl+L), `…Form_27eq_has_no_collectee_row_for_an_optional_collection_until_regularised` (₹1,180 and one FVU `CL` record; then 2 rows, ₹1,821). Mutations: reverting `|| v.Optional` in `Form26Q.cs` (M1) / `Form27EQ.cs` (M3) reddens its own test by name, and only that test. |
+
+### IV-409 · **Challan liveness: a challan whose Stat-Payment is Optional has deposited nothing** (wave 14, track jb)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class C (ours, by extension). Area: TDS / TCS.** |
+| **What TallyPrime does** | Not documented on the Optional-voucher page. |
+| **What we ship** | The six "is the booking Stat-Payment live" checks — `Form26Q.ChallanIsLive`, `Form27EQ.ChallanIsLive`, `TdsCoverage.ChallanIsLive`, `TcsCoverage.ChallanIsLive`, `ChallanReconciliation.ChallanHasLiveVoucher`, `TcsChallanReconciliation.ChallanHasLiveVoucher` — require the voucher to be neither Cancelled nor Optional. An Optional Stat-Payment is not a CD block in the return, does not cover a deduction in TDS/TCS Outstanding (nor in the §201(1A) / §206C(7) interest reports, which read the same coverage), and is not "deposited" in the reconciliation, until Ctrl+L. This keeps those figures in step with the TDS/TCS Payable ledger, which (`LedgerBalance.CountsAsOf`) already ignores an Optional voucher outside a Scenario. |
+| **Tests** | `OptionalFilterSweepTdsTcsReturnTests.Form_26q_has_no_challan_block_for_an_optional_stat_payment_until_regularised` (one challan "00001", one FVU `CD`, one `DD`; then "00001","00002", two `CD`, two `DD`), `…Tds_outstanding_is_not_discharged_by_an_optional_stat_payment_until_regularised` (deducted ₹22,346, deposited ₹10,000, outstanding ₹12,346; then 0), `…Challan_reconciliation_does_not_count_an_optional_stat_payment_as_deposited_until_regularised`, and the TCS mirrors `…Form_27eq_has_no_challan_block…`, `…Tcs_outstanding_is_not_discharged…` (₹641 outstanding, then 0), `…Tcs_challan_reconciliation_does_not_count_an_optional_stat_payment_as_deposited…`. Mutations M2, M4, M5, M6, M8, M10 (dropping `Optional: false` at each of the six sites) each redden exactly their own test by name. |
+
+### IV-410 · **Challan Reconciliation (TDS and TCS): an Optional deduction / collection is not "deducted" / "collected"** (wave 14, track jb)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours, by extension). Area: TDS / TCS.** |
+| **What TallyPrime does** | Not documented on the Optional-voucher page. |
+| **What we ship** | The deducted side of `ChallanReconciliation.Build` and the collected side of `TcsChallanReconciliation.Build` skip an Optional voucher, so the section/code ties to its challans until the voucher is regularised. |
+| **Tests** | `OptionalFilterSweepTdsTcsReturnTests.Challan_reconciliation_does_not_count_an_optional_deduction_until_regularised` (deducted ₹10,000, remaining 0; then ₹22,346, remaining ₹12,346), `…Tcs_challan_reconciliation_does_not_count_an_optional_collection_until_regularised` (₹1,180 / 0; then ₹1,821 / ₹641). Mutations M7 / M9 redden their own test by name. |
+
+### IV-411 · **The TDS / TCS cumulative threshold does not count an Optional voucher — and regularising one does NOT re-carve vouchers posted meanwhile** (wave 14, track jb)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class C (ours, by extension). Area: TDS / TCS.** |
+| **What TallyPrime does** | Not documented on the Optional-voucher page. |
+| **What we ship** | `TdsService.ProjectPriorBetween` (both the FY and the §194-I per-month window) and `TcsService.ProjectPriorCumulative` (§206C(1H)) skip an Optional voucher, so a later posting's threshold test does not count it. This also changes the "aggregate in window" column of TDS Not Deducted / TCS Not Collected, which IV-394 noted still counted it. **OURS, and stated plainly:** Ctrl+L does not revisit vouchers posted while the voucher was Optional. A payment posted below the threshold then stays at TDS 0 after the earlier Optional payment is regularised; only LATER postings see the regularised amount. Re-carving already-posted vouchers on Ctrl+L would change saved vouchers silently, which no source asks for. **Existing books:** a voucher posted before this change whose prior aggregate included an Optional voucher keeps its posted TDS/TCS (the posted carriers are what reports read); ~~re-opening it for alteration recomputes against the new prior, exactly as any other change to the prior does~~ 🔴 **CORRECTED BY THE REVIEW (IV-415): it does NOT recompute.** While the gross is unchanged, `VoucherEntryViewModel.ApplyReCarve` REFUSES an alteration whose re-carve differs from the posted TDS (the drift guard that already refuses after a sibling is cancelled or deleted), so such a voucher cannot take even a narration edit until the Optional sibling is regularised or the gross is amended. The same refusal now follows Ctrl+L on a sibling in either direction — see IV-415. §194-I alone is grandfathered (`TdsService.GrandfatheredLiability`) and re-carves to its posted figure. The grandfathering in `TdsService` / `NatureOfPaymentRules` is unchanged and is track jc's. |
+| **Tests** | `OptionalFilterSweepTdsTcsReturnTests.An_optional_payment_does_not_count_toward_a_later_payments_tds_threshold_until_regularised` (§194C: ₹29,000 + ₹29,000 Regular, ₹29,876.54 Optional; a later ₹12,345.67 is posted with TDS 0, read back off a reload; after Ctrl+L a further ₹1,234.56 carries ₹12), `…An_optional_sale_does_not_count_toward_a_later_sales_206c_1h_threshold_until_regularised` (FY 2024-25, 6CR: ₹20,00,000 Regular, ₹15,00,000 Optional; a later ₹18,00,000.37 collects 0; after Ctrl+L a further ₹1,00,000 is wholly above ₹50 lakh and collects its full 0.1%). Mutations M11 (TdsService) / M12 (TcsService) redden their own test by name. |
+
+### IV-412 · **The outstanding-advance picker does not offer an advance whose booking Receipt is Optional** (wave 14, track jb)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class C (ours, by extension). Area: GST.** |
+| **What TallyPrime does** | Not documented on the Optional-voucher page. |
+| **What we ship** | `VoucherEntryViewModel.BuildAdvancePickers` lists an outstanding advance only when its Receipt voucher is neither Cancelled nor Optional, on both routes (Journal = adjust, Payment = refund). An Optional receipt's `Cr Output {head}` / `Dr Output Tax on Advances` pair is not on the books, so adjusting or refunding against it would release suspense that was never recognised — the same harm Phase 10.11 S3 closed for a cancelled receipt. The `GstAdvanceReceipt` record itself survives; Ctrl+L on the receipt puts the advance back on both lists. (The invoice half of the same method was fixed in IV-388.) |
+| **Tests** | `OptionalFilterSweepAdvanceAndIsdTests.An_advance_on_an_optional_receipt_is_not_offered_for_adjustment_or_refund_until_regularised` (₹10,000.37 live and ₹4,321.59 Optional service advances; both routes list only the live one while Optional, both after). Mutation M13 reddens it by name. |
+
+### IV-413 · **Kept on purpose: an Optional ISD receipt still blocks a second receipt for the same ISD document** (wave 14, track jb)
+
+| | |
+|---|---|
+| **Severity** | **None (a guard kept). Class C (ours). Area: GST.** |
+| **What TallyPrime does** | Not documented on the Optional-voucher page. |
+| **What we ship** | `GstIsdCreditService.FindExisting` frees a document number held by a CANCELLED receipt (unchanged) but NOT one held by an Optional receipt. Decided, not left: the Optional receipt claims no credit while Optional, but Ctrl+L can regularise it at any time, and a second Regular receipt for the same ISD invoice would then claim the credit twice in Table 4(A)(4) and in the books. The operator regularises (or cancels) the Optional one instead. Record ISD Credit reports the refusal through its message; nothing is posted. |
+| **Tests** | `OptionalFilterSweepAdvanceAndIsdTests.An_optional_isd_receipt_still_blocks_a_second_receipt_for_the_same_document` (`Record()` returns false with "has already been recorded"; the reloaded book's voucher count is unchanged). Mutation M14 (adding `|| v.Optional` to the skip) reddens it by name. |
+
+### IV-415 · **Review fix: Ctrl+L on a sibling refuses a narration edit of a later TDS voucher, and the refusal now names the cause** (wave 14, review of track jb)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (a voucher that cannot be altered, with a refusal that blamed an action the operator never took). Class C (ours). Area: TDS.** |
+| **What TallyPrime does** | Not documented on the Optional-voucher page (`help.tallysolutions.com/create-optional-voucher/`, opened by content 2026-12-02), which is silent on TDS. |
+| **What we ship** | Because IV-411 stops an Optional voucher counting toward the threshold, Ctrl+L on a sibling moves the aggregate under vouchers already posted. Measured through the real alteration screen on §194J(b), two ₹30,000.30 journals: (1) the first Optional, the second posted with TDS 0, then Ctrl+L on the first: a narration-only alteration of the second computes ₹3,000.00 and is REFUSED; (2) both Regular, the second withholding ₹3,000.00, then the first made Optional with Ctrl+L: the same edit computes ₹0.00 and is REFUSED. On `origin/main` 40098c2 both edits were accepted, because an Optional voucher still counted. The refusal is the existing drift guard and is kept (re-computing would restate a deduction already reported); what was wrong is that its sentence named only "a voucher cancelled, deleted or re-dated", which the operator never did. It now also names a voucher made Regular (Ctrl+L) or made Optional. The way out is unchanged: amend the gross, or put the sibling back. **Existing books** written before IV-411 meet case (2) with no action at all, because the old engine counted an Optional sibling when the voucher was posted. They are refused the same way, and the message gives the cause. |
+| **Tests** | `OptionalSiblingAlterationRefusalTests.Regularising_an_optional_sibling_refuses_a_narration_edit_of_a_below_threshold_voucher_and_names_ctrl_l` and `…Making_a_sibling_optional_refuses_a_narration_edit_of_a_voucher_that_withheld_and_names_the_cause`. Each refusal is checked to leave the book unmoved in memory and on disk (canonical export, then a reload). Mutation: restoring the old refusal sentence reddens both tests by name. |
+
+### IV-414 · **Re-grep on 40098c2: Cancelled-only filters still open, and two new ones** (wave 14, track jb)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Area: PAY / RPT / TDS / TCS. Reported, not decided.** |
+| **What we ship** | Unchanged and still Cancelled-only: the payroll sites listed in IV-395 (OUT of this wave under ruling 30), `PosRegister.cs:53`, `MemorandumRegister.cs:39`, `ReversingJournalRegister.cs:41`, `MasterDeletionRules.cs:497`, `ReportsViewModel.cs:1379`. **Not in IV-395's list:** `NatureOfPaymentRules.cs:81` and `NatureOfGoodsRules.cs:82` (the "vouchers a rate alteration would move" walks) still count an Optional voucher; they sit in track jc's files this wave and were not touched. `VoucherEntryViewModel.cs:3015` (`legacy is { Cancelled: false }`, the T2-164 legacy-purchase rehydration) is an alteration-time restore of an already-posted link, the same kind IV-388's review fix kept, and was left as it is. |
+| **Tests** | None. |
 
 ## 2AN. ADDED 2026-12-02 — WAVE 14 TRACK `jc`: DATED TDS / TCS RATE HISTORY (Ctrl+I), SCHEMA v72 (census rows 6.28 clause ii and 6.36; T2-186 (1); IV-418..IV-427)
 
@@ -4513,6 +4664,98 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | Not documented. |
 | **What we ship** | The old-versus-new half of `NatureOfPaymentRules.VouchersMovedBy` (`&& (before != after)`) is now pinned: a voucher already unalterable by drift is not counted by a later alteration that does not move it. **Not done:** T2-186 (2) (a drift-refused voucher that moves again is counted), (3) (the TCS mirror counts a restoring alteration), (4) (the Alter Master picker label is stale after a rename) and (5) (the Alter Master root row shifts accelerators) were not decided or changed. |
 | **Tests** | `DatedTdsTcsRateHistoryTests.A_voucher_already_unalterable_by_drift_is_not_counted_by_an_alteration_that_does_not_move_it` (mutation M7, the census entry's M2, reddens it). |
+
+## 2AO. ADDED 2026-12-02 — WAVE 14 TRACK `jd`: A MEMORANDUM CONVERTS INTO THE TYPE AND AMOUNT THE OPERATOR CHOOSES (census 4.17 clause 1), AND THE 2.10 REGRADE PROOF (IV-428..IV-437)
+
+> **This track's block is IV-428..IV-437.** The section letter `2AO` is the wave plan's pre-assignment; the entry
+> NUMBERS are the stable handle. (The wave plan's own table printed `IV-413..417` for this track; the orchestrator's
+> block assignment overrides it because the plan's blocks of five overlap, and those numbers are not used here.)
+> IV-436 and IV-437 are unused.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-02:
+> - `help.tallysolutions.com/memorandum-voucher/` (last updated October 22, 2026): open the register with
+>   **Alt+G (Go To) > Memorandum Register**, drill down from a month to the list of memoranda, and **"record the actual
+>   transaction by changing the voucher type and entering the required amount"**. The page names **no key** for the
+>   conversion and **no list** of types a memo may become. Ctrl+H appears on it only for Change View.
+> - `help.tallysolutions.com/scenarios/` (last updated November 5, 2026): the creation fields are **Name / Include
+>   actuals / Include / Exclude** ("Select the voucher types to Exclude."); scenarios may be altered and deleted
+>   ("You can alter the Scenarios whenever your business requirements change"). No "Exclude forex gain/loss" or
+>   "Exclude inventory tracking" switch is on the live page. No key is named for alter or delete.
+>
+> **No schema change.** `LedgerService.ConvertToRegular` gains an overload taking the target type id and an optional
+> amount; the old two-argument form delegates to it.
+
+### IV-428 · **The Convert Memorandum chooser and its keys are ours** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: route divergence. Area: ENT.** |
+| **What TallyPrime does** | Drill into the memo from the Memorandum Register and change its voucher type and amount in the voucher screen (page above). No key is named. |
+| **What we ship** | On the Memorandum Register, bare **C** (unchanged, already ours since T2-9) now opens a **Convert Memorandum** overlay: **Up/Down** move the type highlight, the caret sits in the **Amount** box with its text selected, **Enter** raises the existing Y/N confirmation naming the chosen type and amount, **Esc** closes it with nothing armed. `ConvertMemorandumViewModel`, `MainWindowViewModel.RequestConvertHighlightedMemorandum / ConfirmConvertMemorandumChoice / CloseConvertMemorandum`, the overlay in `MainWindow.axaml`, the key arm in `MainWindow.OnKeyDown`. The capability (choose type and amount) is cloned; this build has no voucher-type change inside alteration, so the surface is ours. |
+| **Tests** | `MemorandumConvertTargetShellTests` (5), `MemorandumConversionTests` (updated: C, then Enter). |
+
+### IV-429 · **Which types a memo may become, and the Journal default, are ours** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: unspecified by vendor. Area: ENT.** |
+| **What TallyPrime does** | "changing the voucher type" — the page lists no allowed set. Its older worked example converts to a Payment. |
+| **What we ship** | Every **active**, non-specialised (not a manufacturing journal, not a POS till) type whose base kind is Contra, Payment, Receipt, Journal, Sales, Purchase, Credit Note or Debit Note (`LedgerService.IsConvertibleTargetBaseType`, `ConvertMemorandumViewModel.TargetTypes`), user-defined series included and chosen by identity. Memorandum, Reversing Journal, inventory, order, job-work, attendance and payroll kinds are not offered and the engine refuses them. The highlight starts on the Journal series, so C, Enter, Y does what it did before. |
+| **Tests** | `MemorandumConvertTargetShellTests.An_inactive_type_is_not_offered_and_a_second_series_is_chosen_by_identity`; `MemorandumConvertTargetTests.A_non_accounting_or_provisional_target_kind_is_refused`, `A_user_defined_second_Payment_series_is_converted_into_by_identity`. |
+
+### IV-430 · **The amount is re-entered only on a plain two-line memo, and both legs take it** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
+| **What TallyPrime does** | "entering the required amount" — the page does not say what happens to a memo of more than two lines. |
+| **What we ship** | `LedgerService.AdmitsAmountChange`: exactly two lines, one Dr and one Cr, no bill / cost / bank allocation, forex, GST, TDS, TCS or payroll detail. Such a memo takes the re-entered amount on both legs (positive, paisa-exact). Any other memo shows the amount box read-only with a one-line reason and converts at its own figures; the engine refuses a different amount on it by name. The operator can alter the memo first. |
+| **Tests** | `MemorandumConvertTargetTests` (two-line rescale at 2,499.99; three-line and Dr/Cr/Cr refusals; zero and sub-paisa refusals); `MemorandumConvertTargetShellTests.A_three_line_memo_shows_a_locked_amount_and_converts_at_its_own_figures`, `A_sub_paisa_amount_is_refused_in_the_chooser_with_the_reason_shown`. |
+
+### IV-431 · **No ledger-shape gate on the chosen type** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: kept consistent with voucher entry. Area: ENT.** |
+| **What TallyPrime does** | Not stated on the memorandum page. |
+| **What we ship** | A memo converted to a Payment, Receipt or Contra is not checked for a cash/bank leg. The voucher-entry screen applies no such check either (no `IsCashOrBankLedger` filter in `VoucherEntryViewModel`), so a converted voucher is one the operator could have keyed directly. If a shape rule is added to entry, it belongs here too. |
+| **Tests** | n/a (no behaviour added). |
+
+### IV-432 · **The engine refuses an inactive or non-accounting target as well as the shell** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **None (hardening). Area: ENT.** |
+| **What TallyPrime does** | Not stated. |
+| **What we ship** | `ConvertToRegular(memoId, targetTypeId, amount)` refuses an inactive target ("activate it before converting") and a non-accounting or specialised one, so no caller (import, a future route) can post a "real" voucher under a switched-off series. Before this the engine accepted any type id. Same rule as `VoucherTypeResolver.ResolveForEntry`. |
+| **Tests** | `MemorandumConvertTargetTests.An_inactive_target_type_is_refused_by_the_engine_and_the_memo_survives`. |
+
+### IV-433 · **Citation update: the conversion is now attested on a TallyPrime page** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **Process.** |
+| **What TallyPrime does** | `help.tallysolutions.com/memorandum-voucher/` (see the section header). |
+| **What we ship** | The T2-9 comments cited only a Tally.ERP 9 page for the conversion and said the TallyPrime pages describe none. The TallyPrime page above does describe it (register, drill-down, change type, enter amount). The comment on `RequestConvertHighlightedMemorandum` now says so; the bare-C key stays ours (IV-428). |
+| **Tests** | n/a. |
+
+### IV-434 · **The conversion prompt's wording and amount format are ours** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **None. Area: ENT.** |
+| **What TallyPrime does** | Not stated. |
+| **What we ship** | "Convert Memorandum No. 1 dated … to Payment for 2,499.99? The memorandum counts for nothing today — the converted voucher will move every balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)". The amount uses Indian digit grouping (`en-IN`, two decimals). |
+| **Tests** | `MemorandumConvertTargetShellTests.A_memo_becomes_a_Payment_for_a_re_entered_amount_by_keys_on_a_reloaded_book`. |
+
+### IV-435 · **Census 2.10: the three open clauses re-proved across fresh shells; the scenarios page re-read** (wave 14, track jd)
+
+| | |
+|---|---|
+| **Severity** | **None (proof, no build). Area: MST.** |
+| **What TallyPrime does** | `help.tallysolutions.com/scenarios/` (last updated November 5, 2026): Name / Include actuals / Include / Exclude; alter and delete attested; no keys named; no Exclude switches on the live page. |
+| **What we ship** | Unchanged code. `ScenarioMasterReloadedBookTests` creates a scenario with Payment excluded, alters it (rename, un-exclude) and deletes it, each by real keys in a shell that opened the book from disk, each read back off a fresh store. It also checks the effect on a figure: the excluded real Payment of 1,234.57 is out of the scenario-aware closing balance and back in after the alteration. Keys for alter and delete stay ours (IV-302). The Exclude switches recorded in `ScenarioMasterViewModel` against the November 2025 archived page (IV-303) are still not on the live page. |
+| **Tests** | `ScenarioMasterReloadedBookTests.Exclusion_alter_and_delete_by_keys_each_survive_a_fresh_shell_and_move_the_scenario_figure` (mutations S1-S3 each redden it). |
 
 ## 3. Grouped by area
 

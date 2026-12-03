@@ -273,7 +273,9 @@ public sealed record Form26Q(
         int order = 0;
         foreach (var v in company.Vouchers)
         {
-            if (v.Cancelled) { order++; continue; }
+            // T2-174 sweep II (IV-408): an Optional voucher deducted/collected nothing until Ctrl+L makes it Regular, so it is
+            // not a return row. `order` still advances so the remaining units keep their indices (as in the coverage walks).
+            if (v.Cancelled || v.Optional) { order++; continue; }
             foreach (var line in v.Lines)
             {
                 if (line.Tds is not { } t) continue;
@@ -361,7 +363,7 @@ public sealed record Form26Q(
     private static bool ChallanIsLive(Company company, Guid challanId)
     {
         foreach (var voucherId in company.VouchersLinkedToChallan(challanId))
-            if (company.FindVoucher(voucherId) is { Cancelled: false })
+            if (company.FindVoucher(voucherId) is { Cancelled: false, Optional: false })   // T2-174 sweep II (IV-409)
                 return true;
         return false;
     }

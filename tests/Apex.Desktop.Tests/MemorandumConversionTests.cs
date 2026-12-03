@@ -165,6 +165,12 @@ public sealed class MemorandumConversionTests
             window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.None);
             Pump(window);
 
+            // Census 4.17 clause (1) (wave 14): C opens the type/amount chooser first; Enter on it asks the question.
+            Assert.True(vm.IsConvertMemorandumOpen);
+            Assert.False(vm.IsAcceptPromptOpen);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+            Pump(window);
+
             Assert.True(vm.IsAcceptPromptOpen);
             // The question NAMES the document and the target type, and tells the truth about the books. A prompt
             // that said the books were unaffected would be the exact defect the cancellation prompt was fixed for.
@@ -206,6 +212,8 @@ public sealed class MemorandumConversionTests
 
             OpenRegisterOnTheMemo(vm, window);
             window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.None);
+            Pump(window);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);   // chooser: keep the Journal default
             Pump(window);
             Assert.True(vm.IsAcceptPromptOpen);
 
@@ -260,6 +268,8 @@ public sealed class MemorandumConversionTests
 
             OpenRegisterOnTheMemo(vm, window);
             window.KeyPressQwerty(PhysicalKey.C, RawInputModifiers.None);
+            Pump(window);
+            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);   // chooser: keep the Journal default
             Pump(window);
             Assert.True(vm.IsAcceptPromptOpen);
 
@@ -352,6 +362,7 @@ public sealed class MemorandumConversionTests
             Pump(window);
 
             Assert.False(vm.IsAcceptPromptOpen);
+            Assert.False(vm.IsConvertMemorandumOpen);         // the chooser is scoped to the register too
             Assert.NotNull(c.FindVoucher(memo.Id));           // still a memorandum, still off the books
             Assert.Empty(c.VoucherEditLog.Where(e => e.Verb == VoucherEditVerb.ConvertMemorandum));
         }
@@ -387,7 +398,7 @@ public sealed class MemorandumConversionTests
             var badge = vm.ButtonBar.Single(b => b.Caption == "Convert Memo");
             Assert.Equal("C", badge.Key);
             badge.Action();
-            Assert.True(vm.IsAcceptPromptOpen);
+            Assert.True(vm.IsConvertMemorandumOpen);
         }
         finally { Cleanup(window, dir); }
     }

@@ -109,6 +109,9 @@ public sealed record ElectronicLedgersView(
         var cells = new Dictionary<(GstTaxHead, GstMinorHead), Money>();
         foreach (var ch in company.GstChallans)
         {
+            // IV-398: a cell is surfaced only by a deposit that deposited something — an Optional or Cancelled PMT-06
+            // voucher is not one (GstDepositService.ChallanCountsAsDeposited, the one predicate AvailableCash uses).
+            if (!GstDepositService.ChallanCountsAsDeposited(company, ch)) continue;
             var key = (ch.MajorHead, ch.MinorHead);
             if (!cells.ContainsKey(key)) cells[key] = deposit.AvailableCash(ch.MajorHead, ch.MinorHead);
         }
