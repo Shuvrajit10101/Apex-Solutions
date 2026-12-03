@@ -209,6 +209,20 @@ internal static class KdKeys
         Assert.Fail($"'{label}' was not reachable by arrow keys in the active column.");
     }
 
+    /// <summary>Highlights the open REPORT's row matching <paramref name="match"/> on the REALISED report list
+    /// (Tag="drill", bound to THIS report's rows) — the two-way binding a click or arrow key drives, the same
+    /// method <c>HeadlessMainWindowTests</c> uses because a headless window grants no control focus — then presses
+    /// the real Enter key on the window.</summary>
+    public static void HighlightRowAndEnter(MainWindow w, ReportsViewModel r, Func<ReportRow, bool> match)
+    {
+        var list = Avalonia.VisualTree.VisualExtensions.GetVisualDescendants(w).OfType<ListBox>()
+            .First(lb => Equals(lb.Tag, "drill") && ReferenceEquals(lb.ItemsSource, r.Rows));
+        list.SelectedItem = r.Rows.Single(match);
+        Pump(w);
+        Assert.Same(list.SelectedItem, r.SelectedRow);
+        Press(w, PhysicalKey.Enter);
+    }
+
     public static TextBox Focused(MainWindow w) => Assert.IsType<TextBox>(w.FocusManager?.GetFocusedElement());
 
     /// <summary>Clears the focused box with End then bounded Backspaces, and types <paramref name="text"/>.</summary>
@@ -233,7 +247,7 @@ internal static class KdKeys
 }
 
 /// <summary>
-/// Census <b>11.9</b> — <b>Ledger Outstandings</b> and <b>Group Outstandings</b> (wave 15, track kd; IV-468..IV-472).
+/// Census <b>11.9</b> — <b>Ledger Outstandings</b> and <b>Group Outstandings</b> (wave 15, track kd; IV-454..IV-457).
 ///
 /// <para>Vendor (TallyPrime), opened by content 2026-12-03: help.tallysolutions.com/manage-receivables-outstanding-tally/
 /// (last updated 2026-11-23) — <i>"Gateway of Tally &gt; Display More Reports &gt; Statements of Accounts &gt;
@@ -479,18 +493,82 @@ public sealed class LedgerGroupOutstandingsTests : IDisposable
             Assert.True(vm.IsReportContext);
             Assert.Equal("11,795.55", vm.Reports.Rows.Single(x => x.IsTotal).Debit);
 
-            vm.Reports.SelectedRow = vm.Reports.Rows.Single(x => x.Particulars == "Acme Traders");
-            KdKeys.Pump(w);
-            KdKeys.Press(w, PhysicalKey.Enter);
+            var group = vm.Reports;
+            KdKeys.HighlightRowAndEnter(w, group, x => x.Particulars == "Acme Traders");
 
             Assert.Equal(ReportKind.LedgerOutstandings, vm.Reports!.Kind);
             Assert.Equal("11,290.50", vm.Reports.Rows.Single(x => x.IsTotal).Debit);
 
-            vm.Reports.SelectedRow = Bill(vm.Reports, "INV-A");
-            KdKeys.Pump(w);
-            KdKeys.Press(w, PhysicalKey.Enter);
+            KdKeys.HighlightRowAndEnter(w, vm.Reports, x => x.Particulars.EndsWith("  INV-A", StringComparison.Ordinal));
             Assert.Equal(Screen.VoucherDetail, vm.CurrentScreen);
             Assert.Equal(_book.InvA, vm.VoucherDetail!.VoucherId);
+
+            // Esc twice: back through the ledger view to the group view the drill started from.
+            KdKeys.Press(w, PhysicalKey.Escape);
+            Assert.Equal(ReportKind.LedgerOutstandings, vm.Reports!.Kind);
+            KdKeys.Press(w, PhysicalKey.Escape);
+            Assert.Same(group, vm.Reports);
+            Assert.Equal("11,795.55", vm.Reports!.Rows.Single(x => x.IsTotal).Debit);
+        }
+        finally { w.Close(); }
+    }
+
+    /// <summary>
+    /// The group view's F2 as-of and F6 windows, both set by keys, carry into the Ledger Outstandings an Enter on a
+    /// ledger row opens — so the drilled ledger foots to the row the operator pressed Enter on.
+    /// </summary>
+    [AvaloniaFact]
+    public void A_group_drill_carries_the_F2_as_of_and_the_F6_windows_into_the_ledger_view_on_a_fresh_store()
+    {
+        var vm = _book.OpenInFreshShell();
+        var w = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
+        w.Show();
+        try
+        {
+            vm.ShowGateway();
+            KdKeys.Pump(w);
+            KdKeys.ArrowToAndEnter(w, vm, "Statements of Accounts");
+            KdKeys.ArrowToAndEnter(w, vm, "Outstandings");
+            KdKeys.ArrowToAndEnter(w, vm, "Group");
+            KdKeys.ArrowToAndEnter(w, vm, "Sundry Debtors");
+            Assert.Equal(ReportKind.GroupOutstandings, vm.Reports!.Kind);
+
+            // F2: as at books-begin + 50, applied with Ctrl+A.
+            KdKeys.Press(w, PhysicalKey.F2);
+            var cfg = Assert.IsType<ReportConfigViewModel>(vm.ReportConfig);
+            Assert.False(cfg.UsePeriod);
+            cfg.AsOfText = _book.BooksBegin.AddDays(50).ToString("dd-MMM-yyyy", System.Globalization.CultureInfo.InvariantCulture);
+            KdKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.Equal("Applied — report recomputed.", cfg.Status);
+            // The panel is a column to the report's right; Esc closes it back onto the re-projected report.
+            KdKeys.Press(w, PhysicalKey.Escape);
+            Assert.Equal(Screen.Report, vm.CurrentScreen);
+            Assert.Equal(_book.BooksBegin.AddDays(50), vm.Reports!.AsOf);
+            Assert.Equal("7,555.92", vm.Reports.Rows.Single(x => x.Particulars == "Acme Traders").Debit);
+
+            // F6 > Ageing by Due Date > criteria 1-15 / 16-60 / ...
+            KdKeys.Press(w, PhysicalKey.F6);
+            KdKeys.Press(w, PhysicalKey.Enter);
+            Assert.Equal(Screen.AgeingCriteria, vm.CurrentScreen);
+            KdKeys.Press(w, PhysicalKey.Tab);
+            KdKeys.Retype(w, "15");
+            KdKeys.Press(w, PhysicalKey.Tab);
+            KdKeys.Retype(w, "16");
+            KdKeys.Press(w, PhysicalKey.Enter);
+            Assert.Equal(Screen.Report, vm.CurrentScreen);
+            Assert.Equal(ReportKind.GroupOutstandings, vm.Reports!.Kind);
+
+            KdKeys.HighlightRowAndEnter(w, vm.Reports, x => x.Particulars == "Acme Traders");
+
+            var ledger = vm.Reports!;
+            Assert.Equal(ReportKind.LedgerOutstandings, ledger.Kind);
+            Assert.Equal(_book.BooksBegin.AddDays(50), ledger.AsOf);
+            Assert.Equal("7,555.92", ledger.Rows.Single(x => x.IsTotal).Debit);
+            Assert.Equal(new[]
+                {
+                    "Not due=999.99|", "1-15 days=6,667.04|", "16-60 days=0.00|", "61-90 days=0.00|", "91+ days=0.00|",
+                },
+                KdKeys.TwoColumnAgeing(ledger));
         }
         finally { w.Close(); }
     }

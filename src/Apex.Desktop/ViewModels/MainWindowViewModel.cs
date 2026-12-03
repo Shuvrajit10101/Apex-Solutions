@@ -2265,7 +2265,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>
     /// Census 11.9 — the "List of Ledgers" behind Outstandings → Ledger (vendor: "Select the required customer/supplier
     /// ledger from the List of Ledgers."). Lists the ledgers under Sundry Debtors or Sundry Creditors and any other
-    /// ledger that maintains bill-by-bill — the parties that can carry an outstanding (the selection is ours, IV-472).
+    /// ledger that maintains bill-by-bill — the parties that can carry an outstanding (the selection is ours, IV-457).
     /// </summary>
     private GatewayColumn BuildOutstandingsLedgerPickerColumn()
         => BuildLedgerBookPickerColumn(OutstandingsLedgerPickerTitle, l =>

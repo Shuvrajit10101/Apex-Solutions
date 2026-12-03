@@ -16,7 +16,7 @@ namespace Apex.Ledger.Reports;
 /// <para><b>The invariant this record is built around:</b> <see cref="SignedTotal"/> is the ledger's own signed
 /// closing balance as of <see cref="AsOf"/> (<see cref="LedgerBalances.SignedClosing(Company, Domain.Ledger,
 /// DateOnly)"/>), and <see cref="OnAccount"/> is whatever part of it the open bills do not carry. So the report can
-/// never total to a figure the ledger itself does not hold (IV-469).</para>
+/// never total to a figure the ledger itself does not hold (IV-454).</para>
 /// </summary>
 public sealed record LedgerOutstandings(
     Guid LedgerId,
@@ -79,7 +79,7 @@ public sealed record GroupOutstandingsRow(
 /// 2026-12-03): route <i>"Gateway of Tally &gt; Display More Reports &gt; Statements of Accounts &gt; Outstandings
 /// &gt; Group"</i>; the page says the amounts in the <i>"Credit column"</i> represent payables and those in the Debit
 /// column receivables; F5 (Ledger-wise) shows the amount per customer or supplier and Enter on a ledger drills to its
-/// outstanding transactions. We open straight on the ledger-wise level (IV-470).</para>
+/// outstanding transactions. We open straight on the ledger-wise level (IV-455).</para>
 /// </summary>
 public sealed record GroupOutstandings(
     Guid GroupId,

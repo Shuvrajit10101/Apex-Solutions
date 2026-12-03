@@ -8307,7 +8307,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// content 2026-12-03): the report <i>"displays the details of the Bill-wise and On Account transactions"</i>
     /// and lists Date, Ref No./On Account, Opening Amount, Pending Amount, Due On and Overdue by days. Those six facts
     /// are on every bill row; laying them out as one label plus a Dr/Cr money column, rather than six grid columns,
-    /// is ours (IV-471).</para>
+    /// is ours (IV-456).</para>
     /// </summary>
     private void BuildLedgerOutstandings()
     {

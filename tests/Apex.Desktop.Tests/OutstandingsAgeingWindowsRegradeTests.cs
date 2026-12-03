@@ -10,7 +10,7 @@ using Xunit;
 namespace Apex.Desktop.Tests;
 
 /// <summary>
-/// Census <b>11.13</b> regrade proof (wave 15, track kd; IV-473) — the row's only open clause, <i>operator-set ageing
+/// Census <b>11.13</b> regrade proof (wave 15, track kd; IV-453) — the row's only open clause, <i>operator-set ageing
 /// windows on F6</i>, re-proved end to end: a book saved by one shell, opened in a SECOND shell over a FRESH store,
 /// the report reached through the menu by the real arrow and Enter keys, then F6 &gt; basis &gt; criteria &gt; windows
 /// typed into the boxes, and the figures read off the realised report.
