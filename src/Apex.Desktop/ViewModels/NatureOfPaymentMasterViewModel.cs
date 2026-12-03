@@ -107,6 +107,10 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
             ? string.Empty
             : FormatThreshold(nature.CumulativeThreshold);
         vm.NatureOfRemittanceText = nature.NatureOfRemittance ?? string.Empty;   // census 6.28 clause (i)
+        vm.AllowTransporterCategory = nature.AllowTransporterCategory;            // T2-188 (v73), F12
+        // T2-187 (wave 15, track kb): the form edits the FIRST line; when dated lines exist the list beside it shows
+        // the LATEST, so the form says which line it is (IV-445).
+        vm.EditingLineNote = DescribeEditedLine(nature);
         vm.OnPropertyChanged(nameof(IsAltering));
         vm.OnPropertyChanged(nameof(IsCodeLocked));
         vm.OnPropertyChanged(nameof(Caption));
@@ -117,6 +121,34 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
     /// <summary>Ctrl+A on this screen: <see cref="Alter"/> when altering, else <see cref="Create"/>. The keyboard
     /// arm and the mouse button both call this, so the two can never disagree about the verb.</summary>
     public bool Accept() => IsRateHistoryOpen ? AddRateLine() : IsAltering ? Alter() : Create();
+
+    // ------------------------------------------------- T2-188 (wave 15, track kb, schema v73): F12 CONFIGURE
+
+    /// <summary>
+    /// T2-188 — the vendor's F12 option on this master. help.tallysolutions.com/create-tds-masters/ (last updated
+    /// 2026-11-18), opened by content 2026-12-03: <i>"Press F12 (Configure)."</i> … <i>"Set Allow transporter category
+    /// to Yes, to capture the value of transaction recorded with party having PAN, under Exempt in lieu of PAN
+    /// available in Form 26Q."</i> Saved with the master by Ctrl+A (Create or Alter).
+    /// </summary>
+    [ObservableProperty] private bool _allowTransporterCategory;
+
+    /// <summary>True while the F12 Configure panel is up on this screen (create or alteration).</summary>
+    [ObservableProperty] private bool _isConfigurationOpen;
+
+    /// <summary>T2-187 — the note for <paramref name="nature"/>: null when it has no dated line (the form and the list
+    /// then show the same figures), else which line the form edits and from when the list's figures apply.</summary>
+    internal static string? DescribeEditedLine(NatureOfPayment nature) => nature.RateHistory.Count == 0
+        ? null
+        : "Rates and thresholds here are the FIRST line (Books start). The list shows the latest line, from "
+          + $"{ApexDate.Format(nature.RateHistory[^1].ApplicableFrom)}. To change a rate from a date, press Ctrl+I "
+          + "and add a dated line.";
+
+    /// <summary>F12 on this screen: opens or closes the Configure panel. Returns the new state.</summary>
+    public bool ToggleConfiguration() => IsConfigurationOpen = !IsConfigurationOpen;
+
+    /// <summary>T2-187 — on the Alteration screen of a nature with dated lines, a sentence naming the line the form
+    /// edits (the FIRST) against the list's LATEST; null otherwise (IV-445).</summary>
+    [ObservableProperty] private string? _editingLineNote;
 
     // ------------------------------------------------- census 6.28 clause (ii) (wave 14, track jc): RATE HISTORY
 
@@ -252,6 +284,7 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
         }
 
         BuildRateHistoryRows(replacement);
+        EditingLineNote = DescribeEditedLine(replacement);   // T2-187: the list's latest line just moved
         RefreshList();
         Message = $"Rate line added to '{replacement.SectionCode}': from {ApexDate.Format(from)}, "
                 + $"{withPanBp / 100m:0.##}% with PAN, {withoutPanBp / 100m:0.##}% without. Vouchers dated earlier keep "
@@ -292,7 +325,8 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
         NatureOfPayment replacement;
         try
         {
-            replacement = existing.WithTerms(section, name, withPanBp, withoutPanBp, fvu, single, cumulative, remittance);
+            replacement = existing.WithTerms(section, name, withPanBp, withoutPanBp, fvu, single, cumulative, remittance)
+                .WithAllowTransporterCategory(AllowTransporterCategory);   // T2-188 (v73): the F12 option
             Apex.Ledger.Services.NatureOfPaymentRules.EnsureAlterable(_company, existing, replacement);
             tds.ReplaceNatureOfPayment(replacement);
         }
@@ -439,7 +473,7 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
                 Guid.NewGuid(), section, name, withPanBp, withoutPanBp, fvu,
                 singleTransactionThreshold: single, cumulativeThreshold: cumulative,
                 effectiveFrom: _company.FinancialYearStart, isPredefined: false,
-                natureOfRemittance: remittance);
+                natureOfRemittance: remittance, allowTransporterCategory: AllowTransporterCategory);   // T2-188
             _company.Tds.AddNatureOfPayment(nature);
             _storage.Save(_company);
         }
@@ -459,6 +493,8 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
         SingleThresholdText = string.Empty;
         CumulativeThresholdText = string.Empty;
         NatureOfRemittanceText = string.Empty;
+        AllowTransporterCategory = false;
+        IsConfigurationOpen = false;
         _onChanged();
         return true;
     }

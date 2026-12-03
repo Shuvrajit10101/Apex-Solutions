@@ -2182,6 +2182,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             TdsSummary = carve.Applies
                 ? $"TDS {ctx.Nature.SectionCode} @ {TdsRateText}: ₹{TdsAmountText} withheld · " +
                   $"Net payable to {ctx.Deductee.Name} ₹{TdsNetPayableText}"
+                // T2-188 (wave 15, track kb): a declared transporter with a PAN under a nature whose F12 Allow
+                // transporter category is on is EXEMPT, not below threshold — saying "below threshold" would tell the
+                // operator a deduction arrives once the aggregate crosses it, which it never does (IV-443).
+                : w.ExemptInLieuOfPan
+                ? $"{ctx.Nature.SectionCode}: transporter with PAN — no TDS (Exempt in lieu of PAN), full " +
+                  $"₹{IndianFormat.AmountAlways(ctx.Gross.Amount)} payable to {ctx.Deductee.Name}"
                 : $"{ctx.Nature.SectionCode}: below threshold — no TDS, full " +
                   $"₹{IndianFormat.AmountAlways(ctx.Gross.Amount)} payable to {ctx.Deductee.Name}";
         }

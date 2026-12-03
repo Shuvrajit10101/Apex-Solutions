@@ -114,6 +114,21 @@ public sealed partial class Form26QViewModel : ViewModelBase
     /// <summary>The deductee-wise rows of the selected quarter (kept selectable in a ListBox).</summary>
     public ObservableCollection<Form26QDeducteeRowVm> Deductees { get; } = new();
 
+    /// <summary>
+    /// T2-188 (wave 15, track kb) — the quarter's transactions reported under <b>Exempt in lieu of PAN</b>
+    /// (help.tallysolutions.com/create-tds-masters/: <i>"to capture the value of transaction recorded with party having
+    /// PAN, under Exempt in lieu of PAN available in Form 26Q"</i>), one display line each, read off
+    /// <see cref="Form26Q.ExemptInLieuOfPan"/>. Kept apart from <see cref="Deductees"/>, the challans, the control
+    /// totals and the FVU file (IV-444).
+    /// </summary>
+    public ObservableCollection<string> ExemptInLieuOfPanRows { get; } = new();
+
+    /// <summary>True when the quarter has any Exempt-in-lieu-of-PAN transaction (the block is collapsed otherwise).</summary>
+    [ObservableProperty] private bool _hasExemptInLieuOfPan;
+
+    /// <summary>The block's heading: the vendor's category name, the count and the value.</summary>
+    [ObservableProperty] private string _exemptInLieuOfPanHeading = string.Empty;
+
     public Form26QViewModel(Company company)
     {
         _company = company ?? throw new ArgumentNullException(nameof(company));
@@ -214,6 +229,19 @@ public sealed partial class Form26QViewModel : ViewModelBase
                 Rate = r.RatePercent.ToString("0.00", CultureInfo.InvariantCulture),
                 PanApplied = r.PanApplied,
             });
+
+        // T2-188: the Exempt-in-lieu-of-PAN block (transporter with PAN, nothing deducted).
+        ExemptInLieuOfPanRows.Clear();
+        foreach (var r in q.ExemptInLieuOfPan)
+            ExemptInLieuOfPanRows.Add(
+                $"{r.DeducteeName}  ·  PAN {r.DeducteePan}  ·  {r.SectionCode}  ·  {ApexDate.Format(r.DeductionDate)}  ·  "
+                + $"₹{IndianFormat.AmountAlways(r.AmountPaid)}  ·  TDS ₹{IndianFormat.AmountAlways(r.TdsAmount)}");
+        HasExemptInLieuOfPan = q.ExemptInLieuOfPan.Count > 0;
+        ExemptInLieuOfPanHeading = HasExemptInLieuOfPan
+            ? $"{Form26QDeducteeRow.ExemptInLieuOfPanLabel} (transporter with PAN, no TDS): "
+              + $"{q.ExemptInLieuOfPan.Count} transaction{(q.ExemptInLieuOfPan.Count == 1 ? "" : "s")}, "
+              + $"₹{IndianFormat.AmountAlways(q.TotalExemptInLieuOfPan)}"
+            : string.Empty;
 
         var totals = q.ControlTotals;
         DeducteeRecordCount = totals.DeducteeRecordCount.ToString(CultureInfo.InvariantCulture);

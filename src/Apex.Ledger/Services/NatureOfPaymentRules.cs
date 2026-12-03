@@ -99,8 +99,13 @@ public static class NatureOfPaymentRules
                 // was posted at) makes alterable again, and the save then told the operator that altering it "is now
                 // refused" (NatureOfPaymentMovedByGrandfatheringTests.Restoring_the_rate_..._does_not_count_it).
                 var refusedAfter = after.RateBasisPoints != t.RateBasisPoints || after.TdsAmount != t.TdsAmount;
-                if (refusedAfter
-                    && (before.RateBasisPoints != after.RateBasisPoints || before.TdsAmount != after.TdsAmount))
+                // 🔴 T2-186 (2) (wave 15, track kb, IV-446): count only a voucher this alteration NEWLY refuses. One
+                // that drift had already made unalterable (its old-terms outcome already differs from what it was
+                // posted at) is refused before the save and after it, so "is now refused" would blame this save for
+                // it — whether or not the new terms move its outcome again. Given !refusedBefore, `before` equals the
+                // posted figures, so refusedAfter already implies before != after (the T2-186 (1) condition).
+                var refusedBefore = before.RateBasisPoints != t.RateBasisPoints || before.TdsAmount != t.TdsAmount;
+                if (refusedAfter && !refusedBefore)
                 {
                     moved.Add(v);
                     break;

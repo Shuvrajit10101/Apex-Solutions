@@ -624,6 +624,11 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
     /// <summary>Whether TDS is deducted in the same voucher as the party payment (Tally's "deduct in same voucher").</summary>
     [ObservableProperty] private bool _deductTdsInSameVoucher;
 
+    /// <summary>T2-188 (wave 15, track kb, schema v73) — the party is a transporter that furnished the no-deduction
+    /// declaration with its PAN. Takes effect only under a Nature of Payment whose F12 <i>Allow transporter category</i>
+    /// is on. 🔴 OURS (IV-443): the vendor page names the nature option, not how a party is marked.</summary>
+    [ObservableProperty] private bool _isTransporter;
+
     /// <summary>The Nature-of-Payment picker options ("(none)" + every defined nature).</summary>
     public IReadOnlyList<NatureOfPaymentChoice> TdsNatureChoices { get; }
 
@@ -1480,6 +1485,7 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
             ?? CollecteeTypeChoices[0];
         PartyPan = ledger.PartyPan ?? string.Empty;
         DeductTdsInSameVoucher = ledger.DeductTdsInSameVoucher;
+        IsTransporter = ledger.IsTransporter;   // T2-188 (v73)
 
         // Cheque printing (census 8.4). Loaded for EVERY ledger, not just a bank one: a ledger moved out of the
         // bank groups keeps its stored flag, and pre-filling it means re-opening the master shows the truth.
@@ -1975,6 +1981,7 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
             {
                 target.DeducteeType = SelectedDeducteeType?.Value;
                 target.DeductTdsInSameVoucher = DeductTdsInSameVoucher;
+                target.IsTransporter = IsTransporter;   // T2-188 (v73)
             }
         }
         // TCS applicability (sales side) + party collectee details. Same gating discipline.
@@ -2122,6 +2129,7 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
         SelectedCollecteeType = CollecteeTypeChoices[0];   // (not set)
         PartyPan = string.Empty;
         DeductTdsInSameVoucher = false;
+        IsTransporter = false;
         // WI-4: clear the mailing block and re-arm the Mailing-Name auto-fill for the next ledger.
         MailingAddress = string.Empty;
         MailingCountry = "India";
