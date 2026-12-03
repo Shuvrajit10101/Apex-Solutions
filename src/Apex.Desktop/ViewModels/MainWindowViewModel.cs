@@ -12574,7 +12574,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// key converts it. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>, last updated
     /// October 22, 2026): <i>"You can drill down to individual vouchers and record the actual transaction by
     /// changing the voucher type and entering the required amount."</i> That the drill lands on the alteration
-    /// screen rather than the read-only detail is ours (IV-459).
+    /// screen rather than the read-only detail is ours (IV-449).
     /// </summary>
     public VoucherAlterationRequest OpenMemorandumForAlteration(Guid voucherId)
     {
@@ -12603,7 +12603,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// question (<see cref="RequestConvertMemorandumFromAlteration"/>). The key resolves the company's own active
     /// series for that kind by rule (<see cref="VoucherTypeResolver.ResolveForEntry"/>), exactly as the same key
     /// does on a fresh entry. Returns true when the key was consumed (converted or refused by name).
-    /// <para>The keys are OURS (IV-458): the vendor page says "changing the voucher type" and names no key; these
+    /// <para>The keys are OURS (IV-450): the vendor page says "changing the voucher type" and names no key; these
     /// are this build's own voucher-type keys, reused rather than invented.</para>
     /// </summary>
     public bool ChooseMemorandumConvertTarget(VoucherBaseType baseType)

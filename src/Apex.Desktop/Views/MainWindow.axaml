@@ -2888,7 +2888,7 @@
                                     </Border>
                                     <!-- Census 4.17 clause (2), wave 15 track kc: on a memorandum's alteration screen a
                                          voucher-type key CHANGES THE VOUCHER TYPE the memo will be recorded as; this
-                                         badge names the new type and the key that converts (IV-458). -->
+                                         badge names the new type and the key that converts (IV-450). -->
                                     <Border Name="MemorandumConvertBadge" IsVisible="{Binding IsConvertingMemorandum}"
                                             Background="#8A5300" CornerRadius="3" Padding="6,1"
                                             VerticalAlignment="Center">

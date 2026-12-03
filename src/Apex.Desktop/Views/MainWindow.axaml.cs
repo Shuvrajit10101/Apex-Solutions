@@ -2017,7 +2017,7 @@ public partial class MainWindow : Window
                 // accelerators to the existing accounting voucher entry. Checked before the inventory Alt+F kinds and
                 // after the report-context Alt+F block above so a report page's Alt+F1/F2/F12 still win.
                 // Census 4.17 clause (2), wave 15 track kc — on a memorandum's alteration screen the two note keys
-                // CHANGE THE MEMO'S VOUCHER TYPE, like F4-F9 do there (IV-458), instead of opening a fresh note.
+                // CHANGE THE MEMO'S VOUCHER TYPE, like F4-F9 do there (IV-450), instead of opening a fresh note.
                 case Key.F5 when vm.IsAlteringMemorandum:
                     vm.ChooseMemorandumConvertTarget(Apex.Ledger.Domain.VoucherBaseType.DebitNote); e.Handled = true; return;
                 case Key.F6 when vm.IsAlteringMemorandum:

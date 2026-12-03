@@ -1199,7 +1199,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// <summary>
     /// Census 4.17 clause (2), wave 15 track kc. Raised when a MEMORANDUM row of the Memorandum Register's
     /// voucher-wise level is drilled: the shell opens that memo on the accounting alteration screen, where a
-    /// type key converts it (IV-458).
+    /// type key converts it (IV-450).
     /// </summary>
     public event Action<Guid>? AlterVoucherRequested;
 
@@ -3007,7 +3007,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // step from the list is to "record the actual transaction by changing the voucher type and entering
             // the required amount" (help.tallysolutions.com/memorandum-voucher/, by content) — a step the
             // read-only detail column cannot take. The month-then-list shape is the vendor's; opening the
-            // alteration screen (rather than the read-only detail) on Enter is ours (IV-459). The total and the
+            // alteration screen (rather than the read-only detail) on Enter is ours (IV-449). The total and the
             // empty-state rows carry neither key, so Enter stays a safe no-op on them. ----
             case ReportKind.MemorandumRegister:
                 if (row.DrillVoucherId != Guid.Empty)

@@ -3519,7 +3519,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     ///   <item>a plain two-line memo (<see cref="LedgerService.AdmitsAmountChange"/>) whose two lines keep their
     ///         ledgers and sides and now both carry the SAME new amount → that amount (both legs take it);</item>
     ///   <item>anything else — a ledger, a side, a line count, the date or the narration changed — is refused by
-    ///         name, so a conversion never silently drops an edit the operator made (IV-460).</item>
+    ///         name, so a conversion never silently drops an edit the operator made (IV-452).</item>
     /// </list>
     /// </summary>
     public bool TryReadMemorandumConversion(out VoucherType? target, out Money? amount, out string? refusal)
