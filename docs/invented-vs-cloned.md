@@ -4796,7 +4796,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: ours where the vendor is silent. Area: RPT.** |
 | **What TallyPrime does** | Lists the Bill-wise and On Account transactions. The page does not say how On Account is computed. |
 | **What we ship** | `LedgerOutstandings.SignedTotal` = `LedgerBalances.SignedClosing` as of the report date. **On Account** = that closing minus the open bills' pending, shown on its own side. The report can never total to a figure the ledger does not hold. Opening balances, lines posted without allocations and explicit On Account allocations all land in that one row. A ledger that does not keep bill-by-bill shows its whole closing On Account and no bills, the same selection Bills Receivable / Payable make. |
-| **Tests** | `LedgerGroupOutstandingsTests.Ledger_outstandings_lists_each_open_bill_and_the_on_account_money_and_totals_to_the_ledger_closing`, `A_ledger_without_bill_by_bill_is_wholly_on_account` (mutation M3 reddens six tests). |
+| **Tests** | `LedgerGroupOutstandingsTests.Ledger_outstandings_lists_each_open_bill_and_the_on_account_money_and_totals_to_the_ledger_closing`, `A_ledger_without_bill_by_bill_is_wholly_on_account` (mutation M3 reddens six tests). A malformed book (a bill-by-bill party whose group is gone) shows "This report could not be built: …" as a row of either view instead of throwing: `ScopedOutstandingsGuardTests` (mutation M10 reddens both). |
 
 ### IV-455 · **Group Outstandings opens straight on the ledger-wise level; there is no F5 toggle** (wave 15, track kd)
 
