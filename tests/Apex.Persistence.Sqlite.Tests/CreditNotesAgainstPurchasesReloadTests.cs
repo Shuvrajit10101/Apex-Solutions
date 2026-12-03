@@ -111,13 +111,29 @@ public sealed class CreditNotesAgainstPurchasesReloadTests
     /// <summary>The controls: a credit note linked to a SALE, and a DEBIT note linked to the purchase (the vendor's
     /// purchase-return shape), are not legacy residue and are never listed.</summary>
     [Fact]
-    public void A_sales_linked_credit_note_and_a_purchase_linked_debit_note_are_not_listed()
+    public void A_purchase_linked_debit_note_and_a_sales_linked_credit_note_are_not_listed()
     {
         var c = Book(taxed: false);
         var link = Assert.Single(c.CreditDebitNoteLinks);
         c.RemoveCreditDebitNoteLink(link);
         c.AddCreditDebitNoteLink(new GstCreditDebitNoteLink(Guid.NewGuid(), link.CdnVoucherId, CdnType.Debit,
             link.OriginalInvoiceVoucherId, "1", link.OriginalInvoiceDate, "01 Sales return"));
+        Assert.Empty(CreditNotesAgainstPurchases.Build(Reload(c), FyFrom, FyTo));
+
+        // The same CREDIT note re-linked to a SALE of ours: the shape the screen offers, not legacy residue.
+        var debitLink = Assert.Single(c.CreditDebitNoteLinks);
+        c.RemoveCreditDebitNoteLink(debitLink);
+        var debtor = Add(c, "Buyer", "Sundry Debtors", true);
+        var sale = new LedgerService(c).Post(new Voucher(Guid.NewGuid(),
+            c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales).Id, new DateOnly(2024, 5, 20),
+            new List<EntryLine>
+            {
+                new(debtor.Id, new Money(500m), DrCr.Debit),
+                new(c.Ledgers.Single(l => l.Name == "Sales").Id, new Money(500m), DrCr.Credit),
+            },
+            number: 1, partyId: debtor.Id));
+        c.AddCreditDebitNoteLink(new GstCreditDebitNoteLink(Guid.NewGuid(), link.CdnVoucherId, CdnType.Credit,
+            sale.Id, "1", sale.Date, "01 Sales return"));
         Assert.Empty(CreditNotesAgainstPurchases.Build(Reload(c), FyFrom, FyTo));
     }
 
