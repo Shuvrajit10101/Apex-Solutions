@@ -36,10 +36,16 @@ public sealed record Form26QDeducteeRow(
     Money TdsAmount,
     int RateBasisPoints,
     bool PanApplied,
-    string? Section197Reason = null)
+    string? Section197Reason = null,
+    bool ExemptInLieuOfPan = false)
 {
     /// <summary>The applied rate as a percentage (e.g. 10.00 for 1000 bp).</summary>
     public decimal RatePercent => RateBasisPoints / 100m;
+
+    /// <summary>T2-188 — the vendor's own category name for a transaction reported without deduction because the
+    /// party is a declared transporter with a PAN (help.tallysolutions.com/create-tds-masters/: <i>"under Exempt in
+    /// lieu of PAN available in Form 26Q"</i>).</summary>
+    public const string ExemptInLieuOfPanLabel = "Exempt in lieu of PAN";
 }
 
 /// <summary>
@@ -133,8 +139,24 @@ public sealed record Form26Q(
     DateOnly To,
     Form26QDeductor Deductor,
     IReadOnlyList<Form26QChallan> Challans,
-    IReadOnlyList<Form26QDeducteeRow> Deductees)
+    IReadOnlyList<Form26QDeducteeRow> Deductees,
+    IReadOnlyList<Form26QDeducteeRow>? ExemptInLieuOfPanRows = null)
 {
+    /// <summary>
+    /// 🔴 T2-188 (wave 15, track kb) — the quarter's transactions reported under <b>Exempt in lieu of PAN</b>: a
+    /// payment to a declared transporter with a valid PAN under a Nature of Payment whose F12 <i>Allow transporter
+    /// category</i> is on, on which NOTHING was deducted (Income-tax Act, 1961 §194C(6); Income-tax Act, 2025
+    /// §393(4) Table Sl. No. 8(a)). Each row carries the value credited and a TDS of 0, read verbatim off the posted
+    /// <see cref="TdsLineTax.ExemptInLieuOfPan"/> stamp.
+    /// <para>Kept OUT of <see cref="Deductees"/> and out of challan matching on purpose: there is no tax to deposit,
+    /// so a challan cannot discharge it, and <see cref="Deductees"/> feeds the FVU writer and the Form 16A
+    /// certificates, which must not gain a nil row (IV-449).</para>
+    /// </summary>
+    public IReadOnlyList<Form26QDeducteeRow> ExemptInLieuOfPan { get; } = ExemptInLieuOfPanRows ?? Array.Empty<Form26QDeducteeRow>();
+
+    /// <summary>T2-188 — Σ value credited across <see cref="ExemptInLieuOfPan"/>.</summary>
+    public Money TotalExemptInLieuOfPan => new(ExemptInLieuOfPan.Sum(d => d.AmountPaid.Amount));
+
     /// <summary>The financial-year label (e.g. "2024-25") of <see cref="FinancialYearStartYear"/>.</summary>
     public string FinancialYearLabel => $"{FinancialYearStartYear}-{(FinancialYearStartYear + 1) % 100:00}";
 
@@ -159,7 +181,7 @@ public sealed record Form26Q(
         TotalDepositedAsPerChallans, TotalTdsDepositedForQuarter);
 
     /// <summary>True iff there is nothing to file this quarter (no deduction and no attributed challan).</summary>
-    public bool IsEmpty => Deductees.Count == 0 && Challans.Count == 0;
+    public bool IsEmpty => Deductees.Count == 0 && Challans.Count == 0 && ExemptInLieuOfPan.Count == 0;
 
     /// <summary>The inclusive date window of quarter <paramref name="quarter"/> (1..4) of FY starting
     /// <paramref name="fyStartYear"/>-04-01: Q1 Apr-Jun, Q2 Jul-Sep, Q3 Oct-Dec, Q4 Jan-Mar (next calendar year).</summary>
@@ -184,7 +206,7 @@ public sealed record Form26Q(
         // All deductions across the company's whole history (needed for cross-quarter FIFO challan matching),
         // one unit per posted (non-cancelled) TDS-Payable withholding with TDS > 0. Ordered deterministically by
         // (date, voucher order) so FIFO is stable.
-        var allUnits = CollectDeductions(company);
+        var allUnits = CollectDeductions(company, out var exemptUnits);
 
         // FIFO-match each section's challans (by deposit date) against its deductions (by deduction date), globally.
         // Each coverage entry carries the actual portion a challan discharged (a challan boundary can split one
@@ -219,7 +241,15 @@ public sealed record Form26Q(
                 ch.Id, ch.ChallanNo, ch.BsrCode, ch.DepositDate, ch.Amount, ch.Section, ch.MinorHead, inQuarter));
         }
 
-        return new Form26Q(fyStartYear, quarter, from, to, deductor, challans, deductees);
+        // T2-188: the quarter's Exempt-in-lieu-of-PAN rows, by the same deduction-date window and order.
+        var exempt = exemptUnits
+            .Where(u => u.Date >= from && u.Date <= to)
+            .OrderBy(u => u.Date)
+            .ThenBy(u => u.Order)
+            .Select(u => u.Row)
+            .ToList();
+
+        return new Form26Q(fyStartYear, quarter, from, to, deductor, challans, deductees, exempt);
     }
 
     private static Form26QDeductor BuildDeductor(Company company)
@@ -267,9 +297,10 @@ public sealed record Form26Q(
 
     /// <summary>Collects every posted, non-cancelled TDS withholding (TDS &gt; 0) into deduction units, ordered by
     /// (date, voucher index, line index) for stable FIFO and byte-stable output.</summary>
-    private static List<DeductionUnit> CollectDeductions(Company company)
+    private static List<DeductionUnit> CollectDeductions(Company company, out List<DeductionUnit> exemptInLieuOfPan)
     {
         var units = new List<DeductionUnit>();
+        exemptInLieuOfPan = new List<DeductionUnit>();
         int order = 0;
         foreach (var v in company.Vouchers)
         {
@@ -279,7 +310,9 @@ public sealed record Form26Q(
             foreach (var line in v.Lines)
             {
                 if (line.Tds is not { } t) continue;
-                if (t.TdsAmount.Amount <= 0m) continue; // below-threshold assessment carries no deposit obligation
+                // T2-188: a transporter exemption deducts 0 too, but unlike a below-threshold assessment it IS
+                // reported — under Exempt in lieu of PAN — so it is collected into its own list (no challan).
+                if (t.TdsAmount.Amount <= 0m && !t.ExemptInLieuOfPan) continue; // below-threshold: no deposit obligation
                 var deductee = company.FindLedger(t.DeducteeLedgerId);
                 var nature = company.FindNatureOfPayment(t.NatureId);
                 var row = new Form26QDeducteeRow(
@@ -298,8 +331,9 @@ public sealed record Form26Q(
                     t.AssessableValue,
                     t.TdsAmount,
                     t.RateBasisPoints,
-                    t.PanApplied);
-                units.Add(new DeductionUnit
+                    t.PanApplied,
+                    ExemptInLieuOfPan: t.ExemptInLieuOfPan);
+                (t.ExemptInLieuOfPan ? exemptInLieuOfPan : units).Add(new DeductionUnit
                 {
                     Date = v.Date, Order = order, Section = t.SectionCode,
                     Remaining = t.TdsAmount.Amount, Row = row,

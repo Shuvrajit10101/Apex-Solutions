@@ -297,6 +297,14 @@ public sealed class Ledger
     /// expense/payment voucher rather than a separate journal. Default false.</summary>
     public bool DeductTdsInSameVoucher { get; set; }
 
+    /// <summary>T2-188 (wave 15, track kb, schema v73) — the party is a <b>transporter</b> that has furnished the
+    /// no-deduction declaration (owns ten or fewer goods carriages; Income-tax Act, 1961 §194C(6) / Income-tax Act,
+    /// 2025 §393(4) Table Sl. No. 8(a)). Takes effect only under a Nature of Payment whose F12 <i>Allow transporter
+    /// category</i> is on (<see cref="NatureOfPayment.AllowTransporterCategory"/>) and only while the party has a
+    /// valid PAN; such a transaction deducts nothing and is reported in Form 26Q under <i>Exempt in lieu of PAN</i>.
+    /// 🔴 OURS (IV-448): the vendor page names the nature option, not how a party is marked. Default false.</summary>
+    public bool IsTransporter { get; set; }
+
     /// <summary>"Is TCS Applicable" on a sales ledger (Phase 7 slice 1). When on, TCS is collected on top at compute
     /// time. Default false.</summary>
     public bool TcsApplicable { get; set; }

@@ -120,6 +120,9 @@ public sealed record TdsNotDeductedReport(DateOnly AsOf, IReadOnlyList<TdsNotDed
             {
                 if (line.Tds is not { } t) continue;
                 if (t.TdsAmount.Amount != 0m) continue; // only the applicable-but-below-threshold assessments
+                // T2-188: a declared transporter's exempt payment is not a below-threshold assessment — it owes nothing
+                // at any aggregate, and listing it with a "shortfall" would tell the operator a deduction is coming.
+                if (t.ExemptInLieuOfPan) continue;
 
                 var party = company.FindLedger(t.DeducteeLedgerId);
                 // Census 6.28 (ii): the threshold in force on the voucher date, as the engine tested it.
@@ -325,7 +328,7 @@ public sealed record TdsNatureSummaryReport(DateOnly AsOf, IReadOnlyList<TdsNatu
                 if (line.Tds is not { } t || t.TdsAmount.Amount != 0m) continue;
                 below.TryGetValue(t.SectionCode, out var acc);
                 acc.Assessable += t.AssessableValue.Amount;
-                acc.Count += 1;
+                if (!t.ExemptInLieuOfPan) acc.Count += 1;   // T2-188: an exempt transporter line is not below threshold
                 if (acc.NatureId == Guid.Empty) acc.NatureId = t.NatureId;
                 below[t.SectionCode] = acc;
             }
