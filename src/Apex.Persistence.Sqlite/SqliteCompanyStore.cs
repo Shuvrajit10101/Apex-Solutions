@@ -1863,6 +1863,30 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             version = 71;
         }
 
+        // v71 → v72 (census 6.28 clause ii / 6.36): two child tables of companies holding the DATED rate lines of a
+        // Nature of Payment / Nature of Goods (TDS / TCS Details (History), Ctrl+I). Purely additive; NOTHING is
+        // back-filled — the master row stays the first line, so every pre-v72 book computes exactly as it did (ER-13).
+        // See Schema.MigrateV71ToV72.
+        if (version == 71)
+        {
+            using var tx = _connection.BeginTransaction();
+            using (var mig = _connection.CreateCommand())
+            {
+                mig.Transaction = tx;
+                mig.CommandText = Schema.MigrateV71ToV72;
+                mig.ExecuteNonQuery();
+            }
+            using (var bump = _connection.CreateCommand())
+            {
+                bump.Transaction = tx;
+                bump.CommandText = "UPDATE schema_version SET version = $v;";
+                bump.Parameters.AddWithValue("$v", 72);
+                bump.ExecuteNonQuery();
+            }
+            tx.Commit();
+            version = 72;
+        }
+
         if (version != Schema.CurrentVersion)
             throw new InvalidOperationException(
                 $"Database schema version {version} is not supported by this adapter (expected {Schema.CurrentVersion}). " +
@@ -4069,6 +4093,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             FROM nature_of_payment WHERE company_id = $cid ORDER BY rowid;
             """;
         cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
+        var lines = ReadNatureOfPaymentRateLines(companyId);   // v72 (census 6.28 clause ii), read before the master reader opens
         using var r = cmd.ExecuteReader();
         var list = new List<NatureOfPayment>();
         while (r.Read())
@@ -4080,8 +4105,50 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 effectiveFrom: r.IsDBNull(8) ? (DateOnly?)null : ParseDate(r.GetString(8)),
                 isPredefined: r.GetInt64(9) != 0,
                 // v71 (census 6.28 clause i).
-                natureOfRemittance: r.IsDBNull(10) ? null : r.GetString(10)));
+                natureOfRemittance: r.IsDBNull(10) ? null : r.GetString(10),
+                rateHistory: lines.TryGetValue(r.GetString(0), out var ls) ? ls : null));
         return list;
+    }
+
+    /// <summary>v72 (census 6.28 clause ii): every dated Nature-of-Payment rate line of the company, by nature id.</summary>
+    private Dictionary<string, List<NatureOfPaymentRateLine>> ReadNatureOfPaymentRateLines(Guid companyId)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT nature_id, applicable_from, rate_with_pan_bp, rate_without_pan_bp,
+                   single_threshold_micro, cumulative_threshold_micro
+            FROM nature_of_payment_rate_lines WHERE company_id = $cid ORDER BY applicable_from;
+            """;
+        cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
+        using var r = cmd.ExecuteReader();
+        var map = new Dictionary<string, List<NatureOfPaymentRateLine>>(StringComparer.OrdinalIgnoreCase);
+        while (r.Read())
+        {
+            if (!map.TryGetValue(r.GetString(0), out var list)) map[r.GetString(0)] = list = new();
+            list.Add(new NatureOfPaymentRateLine(ParseDate(r.GetString(1)), (int)r.GetInt64(2), (int)r.GetInt64(3),
+                MicroToMoney(r.IsDBNull(4) ? null : r.GetInt64(4)), MicroToMoney(r.IsDBNull(5) ? null : r.GetInt64(5))));
+        }
+        return map;
+    }
+
+    /// <summary>v72 (census 6.36): every dated Nature-of-Goods rate line of the company, by nature id.</summary>
+    private Dictionary<string, List<NatureOfGoodsRateLine>> ReadNatureOfGoodsRateLines(Guid companyId)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = """
+            SELECT nature_id, applicable_from, rate_with_pan_bp, rate_without_pan_bp, threshold_micro
+            FROM nature_of_goods_rate_lines WHERE company_id = $cid ORDER BY applicable_from;
+            """;
+        cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
+        using var r = cmd.ExecuteReader();
+        var map = new Dictionary<string, List<NatureOfGoodsRateLine>>(StringComparer.OrdinalIgnoreCase);
+        while (r.Read())
+        {
+            if (!map.TryGetValue(r.GetString(0), out var list)) map[r.GetString(0)] = list = new();
+            list.Add(new NatureOfGoodsRateLine(ParseDate(r.GetString(1)), (int)r.GetInt64(2), (int)r.GetInt64(3),
+                MicroToMoney(r.IsDBNull(4) ? null : r.GetInt64(4))));
+        }
+        return map;
     }
 
     private IEnumerable<NatureOfGoods> ReadNaturesOfGoods(Guid companyId)
@@ -4093,6 +4160,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             FROM nature_of_goods WHERE company_id = $cid ORDER BY rowid;
             """;
         cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
+        var lines = ReadNatureOfGoodsRateLines(companyId);   // v72 (census 6.36), read before the master reader opens
         using var r = cmd.ExecuteReader();
         var list = new List<NatureOfGoods>();
         while (r.Read())
@@ -4104,7 +4172,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 effectiveFrom: r.IsDBNull(8) ? (DateOnly?)null : ParseDate(r.GetString(8)),
                 isPredefined: r.GetInt64(9) != 0,
                 isLegacy: r.GetInt64(10) != 0,
-                legacyCutoff: r.IsDBNull(11) ? (DateOnly?)null : ParseDate(r.GetString(11))));
+                legacyCutoff: r.IsDBNull(11) ? (DateOnly?)null : ParseDate(r.GetString(11)),
+                rateHistory: lines.TryGetValue(r.GetString(0), out var ls) ? ls : null));
         return list;
     }
 
@@ -5995,6 +6064,9 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
         // v25 TDS/TCS masters FK companies → delete before the company row.
         ExecTx(tx, "DELETE FROM nature_of_payment WHERE company_id = $cid;", ("$cid", cid));
         ExecTx(tx, "DELETE FROM nature_of_goods WHERE company_id = $cid;", ("$cid", cid));
+        // v72 dated rate lines FK companies → delete before the company row (census 6.28 clause ii / 6.36).
+        ExecTx(tx, "DELETE FROM nature_of_payment_rate_lines WHERE company_id = $cid;", ("$cid", cid));
+        ExecTx(tx, "DELETE FROM nature_of_goods_rate_lines WHERE company_id = $cid;", ("$cid", cid));
         // v30 Payroll masters (Phase 8 slice 1): cross-table FK order — employees (FK employee_groups +
         // employee_categories) first, then attendance_types (FK payroll_units), then payroll_units, then
         // employee_groups, then employee_categories. Each is a single-statement delete, so the self-FK
@@ -6632,6 +6704,27 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 s.Parameters.AddWithValue("$pre", n.IsPredefined ? 1 : 0);
                 s.Parameters.AddWithValue("$nor", (object?)n.NatureOfRemittance ?? DBNull.Value); // v71
                 s.ExecuteNonQuery();
+
+                // v72 (census 6.28 clause ii): the nature's dated rate lines (TDS Details (History)).
+                foreach (var line in n.RateHistory)
+                {
+                    using var h = _connection.CreateCommand();
+                    h.Transaction = tx;
+                    h.CommandText = """
+                        INSERT INTO nature_of_payment_rate_lines
+                            (company_id, nature_id, applicable_from, rate_with_pan_bp, rate_without_pan_bp,
+                             single_threshold_micro, cumulative_threshold_micro)
+                        VALUES ($cid, $nid, $from, $wp, $np, $single, $cum);
+                        """;
+                    h.Parameters.AddWithValue("$cid", c.Id.ToString("D"));
+                    h.Parameters.AddWithValue("$nid", n.Id.ToString("D"));
+                    h.Parameters.AddWithValue("$from", FormatDate(line.ApplicableFrom));
+                    h.Parameters.AddWithValue("$wp", line.RateWithPanBp);
+                    h.Parameters.AddWithValue("$np", line.RateWithoutPanBp);
+                    h.Parameters.AddWithValue("$single", MoneyToMicro(line.SingleTransactionThreshold));
+                    h.Parameters.AddWithValue("$cum", MoneyToMicro(line.CumulativeThreshold));
+                    h.ExecuteNonQuery();
+                }
             }
 
         // v25 Nature-of-Goods masters (only when TCS is enabled).
@@ -6661,6 +6754,26 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 s.Parameters.AddWithValue("$leg", n.IsLegacy ? 1 : 0);
                 s.Parameters.AddWithValue("$cut", n.LegacyCutoff is { } lc ? FormatDate(lc) : (object)DBNull.Value);
                 s.ExecuteNonQuery();
+
+                // v72 (census 6.36): the nature's dated rate lines (TCS Details (History)).
+                foreach (var line in n.RateHistory)
+                {
+                    using var h = _connection.CreateCommand();
+                    h.Transaction = tx;
+                    h.CommandText = """
+                        INSERT INTO nature_of_goods_rate_lines
+                            (company_id, nature_id, applicable_from, rate_with_pan_bp, rate_without_pan_bp,
+                             threshold_micro)
+                        VALUES ($cid, $nid, $from, $wp, $np, $th);
+                        """;
+                    h.Parameters.AddWithValue("$cid", c.Id.ToString("D"));
+                    h.Parameters.AddWithValue("$nid", n.Id.ToString("D"));
+                    h.Parameters.AddWithValue("$from", FormatDate(line.ApplicableFrom));
+                    h.Parameters.AddWithValue("$wp", line.RateWithPanBp);
+                    h.Parameters.AddWithValue("$np", line.RateWithoutPanBp);
+                    h.Parameters.AddWithValue("$th", MoneyToMicro(line.Threshold));
+                    h.ExecuteNonQuery();
+                }
             }
     }
 

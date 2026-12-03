@@ -4082,7 +4082,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 | | |
 |---|---|
-| **Severity** | **MEDIUM. Class D (not built). Area: TDS.** |
+| **Severity** | ~~**MEDIUM. Class D (not built). Area: TDS.**~~ 🔴 **RETIRED AS "NOT BUILT" 2026-12-02 (wave 14, track jc, schema v72): the dated rate history is built — see IV-418..IV-422. The Nature of Remittance half was already superseded by IV-378.** |
 | **What TallyPrime does** | Ctrl+I *TDS Details (History)* shows rates and exemption limits for different dates; the FAQ's remedy for a changed code is a new nature with a new Applicable-from date. The FAQ also tells the user to enter the applicable Nature of Remittance in the Nature of Payment master. |
 | **What we ship** | One set of figures per nature: altering a rate changes it for every voucher entered afterwards, whatever that voucher's date; vouchers already posted keep their stored rate and amount. ~~and for a voucher re-derived on alteration~~ 🔴 **CORRECTED BY REVIEW 2026-11-23: a posted voucher is NOT re-derived at the new figures. Every voucher alteration re-computes its TDS, and `VoucherEntryViewModel.ApplyReCarve` refuses one that would restate a reported deduction, so after a rate or threshold alteration every voucher posted under the old figures refuses alteration, a narration-only edit included, until the section is set back.** ~~every voucher posted under the old figures~~ 🔴 **NARROWED BY THE INDEPENDENT VERIFIER 2026-11-23: not every such voucher — only one whose rate or deduction the new figures would move. A voucher the alteration does not move (for instance one still above a raised threshold, so it re-computes to the same deduction) stays alterable (`NatureOfPaymentAlterVerifierTests.Threshold_alteration_leaves_a_voucher_whose_deduction_it_does_not_move_alterable`). The master's warning already says "wherever the new rate or threshold would change its deduction".** That is the visible cost of having no dated history. The master's save now says so when such vouchers exist, and the voucher's threshold refusal names the threshold alteration as a cause (`NatureOfPaymentAlterPostedVoucherTests`). ~~There is no Nature of Remittance field: `nature_of_payment` has no column for it.~~ 🔴 **SUPERSEDED 2026-11-24 (wave 13, track ic): the field is built on schema v71 — see IV-378.** Both need a schema version, and v70 belongs to track hc this wave. The brief listed Nature of Remittance under Alter; it is reported as not done, not invented. |
 | **Tests** | None for the two unbuilt items. The consequence above: `NatureOfPaymentAlterPostedVoucherTests.Altering_the_rate_warns_that_posted_vouchers_keep_the_old_rate_and_their_alteration_is_refused`, `…Altering_the_threshold_names_that_cause_in_the_posted_vouchers_refusal`, `…A_name_only_alteration_carries_no_posted_voucher_warning`; driven through the real keys (Ctrl+Enter / Ctrl+A on the master, Day Book Ctrl+Enter / Ctrl+A on the voucher), `NatureOfPaymentAlterVerifierTests.Rate_alteration_by_keys_warns_and_the_posted_voucher_refuses_a_narration_edit_naming_both_rates`, `…Threshold_alteration_by_keys_warns_and_the_refusal_names_the_threshold_alteration`, `…Threshold_alteration_leaves_a_voucher_whose_deduction_it_does_not_move_alterable`. |
@@ -4282,7 +4282,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 | | |
 |---|---|
-| **Severity** | **MEDIUM. Class D (not built). Area: TDS / TCS.** |
+| **Severity** | ~~**MEDIUM. Class D (not built). Area: TDS / TCS.**~~ 🔴 **RETIRED 2026-12-02 (wave 14, track jc, schema v72): built on both masters — see IV-418..IV-422.** |
 | **What TallyPrime does** | `create-tds-masters` offers Ctrl+I *TDS Details (History)* with Applicable-from dates; the TCS FAQ tells the user not to remove or alter the existing line of a revised nature because it affects recorded transactions. |
 | **What we ship** | One set of figures per nature, as IV-343 records; out of this wave's scope by the plan (6.28 clause ii). The Nature of Goods now inherits the same consequence: an alteration changes the figures for every sale posted afterwards. |
 | **Tests** | None for the unbuilt item. |
@@ -4557,6 +4557,113 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Area: PAY / RPT / TDS / TCS. Reported, not decided.** |
 | **What we ship** | Unchanged and still Cancelled-only: the payroll sites listed in IV-395 (OUT of this wave under ruling 30), `PosRegister.cs:53`, `MemorandumRegister.cs:39`, `ReversingJournalRegister.cs:41`, `MasterDeletionRules.cs:497`, `ReportsViewModel.cs:1379`. **Not in IV-395's list:** `NatureOfPaymentRules.cs:81` and `NatureOfGoodsRules.cs:82` (the "vouchers a rate alteration would move" walks) still count an Optional voucher; they sit in track jc's files this wave and were not touched. `VoucherEntryViewModel.cs:3015` (`legacy is { Cancelled: false }`, the T2-164 legacy-purchase rehydration) is an alteration-time restore of an already-posted link, the same kind IV-388's review fix kept, and was left as it is. |
 | **Tests** | None. |
+
+## 2AN. ADDED 2026-12-02 — WAVE 14 TRACK `jc`: DATED TDS / TCS RATE HISTORY (Ctrl+I), SCHEMA v72 (census rows 6.28 clause ii and 6.36; T2-186 (1); IV-418..IV-427)
+
+> **This track's block is IV-418..IV-427.** The section letter `2AN` is the wave plan's pre-assignment; the entry
+> NUMBERS are the stable handle (the orchestrator's block assignment overrides the plan's IV-408..412).
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-02:
+> - `help.tallysolutions.com/create-tds-masters/` (last updated 2026-11-18): *"To view the history of Rate and
+>   Exemption Limit Details provided for different dates, press Ctrl+I (More Details) > type or select TDS Details
+>   (History)"*; *"The details will appear with the breakup of rate With PAN and Without PAN."* **The page does NOT
+>   use the words "Applicable From" and does not say how a rate change is entered.**
+> - `help.tallysolutions.com/tcs-faq-tally/` (last updated 2026-11-24): *"Press Ctrl+I (More Details) > TCS Details
+>   (History)."*, *"Add a new line below the existing one."*, *"Do not remove or alter the existing line, as it will
+>   affect the recorded transactions."*, *"Applicable from: 01-Apr-2026."* **The page does not say how the product
+>   picks the line for a given sale date**; the rule below (the last line on or before the voucher date) is ours, and
+>   is the only reading under which "do not alter the existing line, as it will affect the recorded transactions" is
+>   true.
+
+### IV-418 · **The master's own figures are the FIRST line; the history table holds only the later lines** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours) for the storage shape; the behaviour it gives is the vendor's. Area: TDS / TCS.** |
+| **What TallyPrime does** | Shows a list of rate and exemption-limit lines for different dates; does not document how the first line is stored. |
+| **What we ship** | `nature_of_payment` / `nature_of_goods` keep their rate and threshold columns, and those figures govern every date before the earliest dated line ("Books start" in the panel). v72 adds `nature_of_payment_rate_lines` and `nature_of_goods_rate_lines` for the LATER lines. The wave plan asked for "the existing rate becomes the first line from the books start"; that is what the first line IS here, but no row is copied into the new table, because the same figures held in two places could be driven apart by a later alteration. So the migration back-fills nothing and an empty table is the v71 book, figure for figure. |
+| **Tests** | `DatedRateLinesV72SchemaTests.A_real_v71_book_climbs_to_v72_with_every_nature_and_tds_line_intact_and_no_line_invented`, `…Migration_v71_to_v72_matches_CreateV1`. |
+
+### IV-419 · **Ctrl+I opens the history inline on the ALTERATION screen only, not on Create** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours): a narrowing. Area: TDS / TCS.** |
+| **What TallyPrime does** | Ctrl+I (More Details) > *TDS Details (History)* / *TCS Details (History)* from the master. |
+| **What we ship** | On the Nature of Payment / Nature of Goods Alteration screen (reached by Ctrl+Enter on the list, or Alt+G > Alter Master), Ctrl+I toggles a *TDS / TCS Details (History)* panel on the same screen (`MainWindowViewModel.CanOpenRateHistory`), with the first line and every dated line, each with the with-PAN and without-PAN rate and the thresholds. A second Ctrl+I closes it. There is no sub-menu to "type or select" from, because the history is the only More Details item this master has. On the Create screen Ctrl+I opens nothing: a nature not yet saved has no history, so the operator creates it, then alters it. |
+| **Tests** | `NatureRateHistoryKeyboardTests.CtrlI_adds_a_dated_tds_line_by_keys_and_two_vouchers_either_side_deduct_at_their_own_rates`, `…CtrlI_adds_a_dated_tcs_line_by_keys_and_two_sales_either_side_collect_at_their_own_rates`, `…CtrlI_is_refused_on_create_and_a_duplicate_date_is_refused_by_name`. |
+
+### IV-420 · **A dated line can be ADDED but not removed or edited in the product** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class C (ours). Area: TDS / TCS.** |
+| **What TallyPrime does** | *"Add a new line below the existing one."* / *"Do not remove or alter the existing line, as it will affect the recorded transactions."* The vendor warns against it; the page does not say it is impossible. |
+| **What we ship** | Ctrl+A while the panel is open adds the entry row as a new line (date, both rates, the thresholds — pre-filled with the figures in force on the latest line). The date may fall anywhere (lines are kept in date order); a second line on a date that already has one is refused by name. **There is no way to remove or change a dated line once added**, so a mistaken line can only be overridden by another line. The save reports how many posted vouchers on or after the date the new line would deduct differently; those vouchers then refuse alteration, as after any master alteration. |
+| **Tests** | `NatureRateHistoryKeyboardTests.CtrlI_is_refused_on_create_and_a_duplicate_date_is_refused_by_name`; `DatedTdsTcsRateHistoryTests.The_line_in_force_is_the_last_one_on_or_before_the_date`, `…A_dated_line_moves_only_the_vouchers_dated_on_or_after_it`. |
+
+### IV-421 · **IV-343 and IV-384 retired as "not built"; Ctrl+A on the master form still alters the FIRST line** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Area: TDS / TCS.** |
+| **What TallyPrime does** | As IV-420. |
+| **What we ship** | The dated history IV-343 and IV-384 recorded as not built is built (v72). The master form's own rate and threshold fields still edit the first line in place, as before, with the same posted-voucher warning (the vendor warns against altering an existing line rather than forbidding it); every dated line is kept across that alteration (`NatureOfPayment.WithTerms` / `NatureOfGoods.WithTerms` carry the history). So "an alteration overwrites the rate" is now true only of the first line, and only when the operator alters the form rather than adding a line. |
+| **Tests** | `DatedTdsTcsRateHistoryTests.Altering_the_first_line_keeps_every_dated_line`. |
+
+### IV-422 · **The engine reads the line in force ON THE VOUCHER DATE for rate and thresholds; derived section rules are not dated** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class A (cloned) for dated rates and thresholds; Class C (ours) for the lookup rule and for what is not dated. Area: TDS / TCS.** |
+| **What TallyPrime does** | Rates and exemption limits "for different dates"; the page does not state the lookup rule. |
+| **What we ship** | `TdsService.ComputeWithholding` and `TcsService.Compute` first project the nature with `AsOf(date)`: the last line whose Applicable-from is on or before the voucher date, else the first line. The with-PAN rate, the without-PAN rate, the single-transaction threshold and the cumulative threshold all come from that line. **Not dated:** the rules derived from the section code (§194C's 2% other-than-individual arm, §194-I's ₹50,000 per-month window, §194Q's excess-only charge, §192A/§194EE's inclusive boundary, §194-O's condition) stay fixed whatever line is in force. **And a cumulative threshold is always tested against the whole financial-year aggregate**, including payments made under an earlier line; no source says otherwise. A voucher posted before this change keeps its stored rate and amount. |
+| **Tests** | `DatedTdsTcsRateHistoryTests.Two_tds_vouchers_either_side_of_an_applicable_from_date_deduct_at_their_own_rates`, `…The_threshold_of_the_line_in_force_on_the_voucher_date_is_the_one_tested`, `…Two_tcs_sales_either_side_of_an_applicable_from_date_collect_at_their_own_rates`; `DatedRateLinesV72SchemaTests.Dated_lines_are_read_back_off_a_fresh_store_and_drive_vouchers_either_side_of_the_date`. |
+
+### IV-423 · **TDS Not Deducted / TCS Not Collected show the threshold in force on the voucher date** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours). Area: TDS / TCS.** |
+| **What TallyPrime does** | Not documented. |
+| **What we ship** | The two below-threshold advisories measure the threshold and shortfall against `AsOf(voucher date)`, the same figures the engine tested, so a row never shows a threshold the engine did not apply. |
+| **Tests** | `DatedTdsTcsRateHistoryTests.The_not_deducted_report_uses_the_threshold_in_force_on_the_voucher_date`, `…The_not_collected_report_uses_the_threshold_in_force_on_the_sale_date`. |
+
+### IV-424 · **The master lists show the LATEST line's figures** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours). Area: TDS / TCS.** |
+| **What TallyPrime does** | Not documented. |
+| **What we ship** | The Nature of Payment and Nature of Goods lists show the latest dated line's rates and threshold (the first line when there is none), even when that line's date is still in the future. The Ctrl+I panel shows every line. |
+| **Tests** | None of its own (display only). |
+
+### IV-425 · **Canonical JSON / XML carry the dated lines; an export without them is byte-identical** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours). Area: Data.** |
+| **What TallyPrime does** | Not applicable (our own interchange format). |
+| **What we ship** | `NatureOfPaymentDto.RateHistory` / `NatureOfGoodsDto.RateHistory` (JSON, omitted when empty) and a `<rateHistory><rateLine …/></rateHistory>` child element (XML, absent when empty). Import carries the lines verbatim onto the target's re-minted natures; a line with no date is refused by name. |
+| **Tests** | `CanonicalDatedRateHistoryRoundTripTests.Json_carries_the_dated_lines_and_import_lands_them_on_the_target_natures`, `…Xml_carries_the_dated_lines_and_import_lands_them_on_the_target_natures`, `…A_book_without_dated_lines_emits_no_key_or_element`. |
+
+### IV-426 · **The v72 tables carry no foreign key to the nature; the downgrade drops every dated line** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class C (ours). Area: Data.** |
+| **What TallyPrime does** | Not applicable. |
+| **What we ship** | `nature_id` is a bare id (primary key `(nature_id, applicable_from)`, a by-company index, `company_id REFERENCES companies(id)`), because the nature tables are deleted and rewritten on every save, as `ledgers` and `tds_lines` already assume. `SchemaDowngrade.V72ToV71` drops both tables and their indexes and stamps 71; it loses every dated line, and a v71 reader computes every voucher at the first line's figures, which is what v71 did. Every downgrade chain in the test suite now starts at `V72ToV71`. |
+| **Tests** | `DatedRateLinesV72SchemaTests.The_v72_downgrade_drops_the_two_tables_and_the_book_climbs_back`; `VoucherEditLogSchemaTests.The_downgrade_removes_the_table_and_its_index_and_touches_nothing_else` (expectation extended with the v72 objects). |
+
+### IV-427 · **T2-186 (1) pinned; T2-186 (2)-(5) not taken** (wave 14, track jc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Area: TDS.** |
+| **What TallyPrime does** | Not documented. |
+| **What we ship** | The old-versus-new half of `NatureOfPaymentRules.VouchersMovedBy` (`&& (before != after)`) is now pinned: a voucher already unalterable by drift is not counted by a later alteration that does not move it. **Not done:** T2-186 (2) (a drift-refused voucher that moves again is counted), (3) (the TCS mirror counts a restoring alteration), (4) (the Alter Master picker label is stale after a rename) and (5) (the Alter Master root row shifts accelerators) were not decided or changed. |
+| **Tests** | `DatedTdsTcsRateHistoryTests.A_voucher_already_unalterable_by_drift_is_not_counted_by_an_alteration_that_does_not_move_it` (mutation M7, the census entry's M2, reddens it). |
 
 ## 2AO. ADDED 2026-12-02 — WAVE 14 TRACK `jd`: A MEMORANDUM CONVERTS INTO THE TYPE AND AMOUNT THE OPERATOR CHOOSES (census 4.17 clause 1), AND THE 2.10 REGRADE PROOF (IV-428..IV-437)
 

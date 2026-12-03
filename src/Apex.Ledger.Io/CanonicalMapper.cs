@@ -912,6 +912,13 @@ public static class CanonicalMapper
         CumulativeThresholdPaisa = n.CumulativeThreshold is { } c ? MoneyCodec.ToPaisa(c) : null,
         FvuSectionCode = n.FvuSectionCode, EffectiveFrom = Iso(n.EffectiveFrom), IsPredefined = n.IsPredefined,
         NatureOfRemittance = n.NatureOfRemittance,   // census 6.28 clause (i), v71
+        // census 6.28 clause (ii), v72 — null (no key) when the nature has no dated line
+        RateHistory = n.RateHistory.Count == 0 ? null : n.RateHistory.Select(l => new NatureOfPaymentRateLineDto
+        {
+            ApplicableFrom = Iso(l.ApplicableFrom), RateWithPanBp = l.RateWithPanBp, RateWithoutPanBp = l.RateWithoutPanBp,
+            SingleThresholdPaisa = l.SingleTransactionThreshold is { } ls ? MoneyCodec.ToPaisa(ls) : null,
+            CumulativeThresholdPaisa = l.CumulativeThreshold is { } lc ? MoneyCodec.ToPaisa(lc) : null,
+        }).ToList(),
     };
 
     private static NatureOfGoodsDto MapNatureOfGoods(NatureOfGoods n) => new()
@@ -921,6 +928,12 @@ public static class CanonicalMapper
         ThresholdPaisa = n.Threshold is { } th ? MoneyCodec.ToPaisa(th) : null,
         BaseIncludesGst = n.BaseIncludesGst, FvuCode = n.FvuCode, EffectiveFrom = Iso(n.EffectiveFrom),
         IsPredefined = n.IsPredefined, IsLegacy = n.IsLegacy, LegacyCutoff = Iso(n.LegacyCutoff),
+        // census 6.36, v72 — null (no key) when the nature has no dated line
+        RateHistory = n.RateHistory.Count == 0 ? null : n.RateHistory.Select(l => new NatureOfGoodsRateLineDto
+        {
+            ApplicableFrom = Iso(l.ApplicableFrom), RateWithPanBp = l.RateWithPanBp, RateWithoutPanBp = l.RateWithoutPanBp,
+            ThresholdPaisa = l.Threshold is { } lt ? MoneyCodec.ToPaisa(lt) : null,
+        }).ToList(),
     };
 
     // ------------------------------------------------------------- vouchers

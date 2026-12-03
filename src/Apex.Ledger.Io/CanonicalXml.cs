@@ -760,7 +760,14 @@ public static class CanonicalXml
         Attr("rateWithPanBp", n.RateWithPanBp), Attr("rateWithoutPanBp", n.RateWithoutPanBp),
         OptLong("singleThresholdPaisa", n.SingleThresholdPaisa), OptLong("cumulativeThresholdPaisa", n.CumulativeThresholdPaisa),
         Attr("fvuSectionCode", n.FvuSectionCode), Opt("effectiveFrom", n.EffectiveFrom), Attr("isPredefined", n.IsPredefined),
-        Opt("natureOfRemittance", n.NatureOfRemittance));   // census 6.28 clause (i), v71 — absent when none
+        Opt("natureOfRemittance", n.NatureOfRemittance),   // census 6.28 clause (i), v71 — absent when none
+        // census 6.28 clause (ii), v72 — the dated rate lines; the element is absent when there are none
+        n.RateHistory is { Count: > 0 } h
+            ? new XElement("rateHistory", h.Select(l => new XElement("rateLine",
+                Attr("applicableFrom", l.ApplicableFrom), Attr("rateWithPanBp", l.RateWithPanBp),
+                Attr("rateWithoutPanBp", l.RateWithoutPanBp), OptLong("singleThresholdPaisa", l.SingleThresholdPaisa),
+                OptLong("cumulativeThresholdPaisa", l.CumulativeThresholdPaisa))))
+            : null);
 
     private static XElement BuildTcsConfig(TcsConfigDto t)
     {
@@ -782,7 +789,13 @@ public static class CanonicalXml
         Attr("rateWithPanBp", n.RateWithPanBp), Attr("rateWithoutPanBp", n.RateWithoutPanBp),
         OptLong("thresholdPaisa", n.ThresholdPaisa), Attr("baseIncludesGst", n.BaseIncludesGst),
         Attr("fvuCode", n.FvuCode), Opt("effectiveFrom", n.EffectiveFrom), Attr("isPredefined", n.IsPredefined),
-        Attr("isLegacy", n.IsLegacy), Opt("legacyCutoff", n.LegacyCutoff));
+        Attr("isLegacy", n.IsLegacy), Opt("legacyCutoff", n.LegacyCutoff),
+        // census 6.36, v72 — the dated rate lines; the element is absent when there are none
+        n.RateHistory is { Count: > 0 } h
+            ? new XElement("rateHistory", h.Select(l => new XElement("rateLine",
+                Attr("applicableFrom", l.ApplicableFrom), Attr("rateWithPanBp", l.RateWithPanBp),
+                Attr("rateWithoutPanBp", l.RateWithoutPanBp), OptLong("thresholdPaisa", l.ThresholdPaisa))))
+            : null);
 
     private static XElement BuildVoucher(VoucherDto v)
     {
@@ -1836,6 +1849,14 @@ public static class CanonicalXml
         SingleThresholdPaisa = OptLong(e, "singleThresholdPaisa"), CumulativeThresholdPaisa = OptLong(e, "cumulativeThresholdPaisa"),
         FvuSectionCode = Str(e, "fvuSectionCode")!, EffectiveFrom = Str(e, "effectiveFrom"), IsPredefined = Bool(e, "isPredefined"),
         NatureOfRemittance = Str(e, "natureOfRemittance"),   // census 6.28 clause (i), v71
+        RateHistory = e.Element("rateHistory") is { } h   // census 6.28 clause (ii), v72
+            ? h.Elements("rateLine").Select(l => new NatureOfPaymentRateLineDto
+            {
+                ApplicableFrom = Str(l, "applicableFrom")!, RateWithPanBp = Int(l, "rateWithPanBp"),
+                RateWithoutPanBp = Int(l, "rateWithoutPanBp"), SingleThresholdPaisa = OptLong(l, "singleThresholdPaisa"),
+                CumulativeThresholdPaisa = OptLong(l, "cumulativeThresholdPaisa"),
+            }).ToList()
+            : null,
     };
 
     private static TcsConfigDto ReadTcsConfig(XElement e) => new()
@@ -1857,6 +1878,13 @@ public static class CanonicalXml
         ThresholdPaisa = OptLong(e, "thresholdPaisa"), BaseIncludesGst = Bool(e, "baseIncludesGst"),
         FvuCode = Str(e, "fvuCode")!, EffectiveFrom = Str(e, "effectiveFrom"), IsPredefined = Bool(e, "isPredefined"),
         IsLegacy = Bool(e, "isLegacy"), LegacyCutoff = Str(e, "legacyCutoff"),
+        RateHistory = e.Element("rateHistory") is { } h   // census 6.36, v72
+            ? h.Elements("rateLine").Select(l => new NatureOfGoodsRateLineDto
+            {
+                ApplicableFrom = Str(l, "applicableFrom")!, RateWithPanBp = Int(l, "rateWithPanBp"),
+                RateWithoutPanBp = Int(l, "rateWithoutPanBp"), ThresholdPaisa = OptLong(l, "thresholdPaisa"),
+            }).ToList()
+            : null,
     };
 
     private static VoucherDto ReadVoucher(XElement e) => new()

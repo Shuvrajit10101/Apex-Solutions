@@ -96,6 +96,10 @@ public sealed class TdsService
     {
         ArgumentNullException.ThrowIfNull(nature);
         ArgumentNullException.ThrowIfNull(deductee);
+        // 🔴 Census 6.28 clause (ii) (wave 14, track jc): the rate AND the thresholds are those of the dated line in
+        // force ON THE VOUCHER DATE (TDS Details (History), Ctrl+I) — never the master's latest figures. Every
+        // figure below reads the projection, so a voucher dated before an Applicable-from date keeps the old rate.
+        nature = nature.AsOf(date);
         if (assessableValue.Amount < 0m)
             throw new ArgumentException("Assessable value must be ≥ 0.", nameof(assessableValue));
         if (!assessableValue.IsPaisaExact)

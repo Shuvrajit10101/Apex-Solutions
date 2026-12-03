@@ -4815,7 +4815,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// here and the cascade cannot grow a column per keystroke. See <see cref="OpenMoreDetails"/> for the dead
     /// second guard that used to claim this job, and the mutation that proved it never did it.</para>
     /// </summary>
-    public bool CanOpenMoreDetails => CurrentScreen == Screen.VoucherEntry && VoucherEntry is not null;
+    public bool CanOpenMoreDetails =>
+        (CurrentScreen == Screen.VoucherEntry && VoucherEntry is not null) || CanOpenRateHistory;
+
+    /// <summary>
+    /// Census 6.28 clause (ii) / 6.36 (wave 14, track jc) — Ctrl+I on a Nature of Payment / Nature of Goods
+    /// ALTERATION screen is the vendor's <i>TDS Details (History)</i> / <i>TCS Details (History)</i>
+    /// (help.tallysolutions.com/create-tds-masters/: <i>"press Ctrl+I (More Details) &gt; type or select TDS Details
+    /// (History)"</i>; help.tallysolutions.com/tcs-faq-tally/: <i>"Press Ctrl+I (More Details) &gt; TCS Details
+    /// (History)."</i>). The panel toggles inline on the master's own screen, so a second Ctrl+I closes it.
+    /// </summary>
+    public bool CanOpenRateHistory =>
+        (CurrentScreen == Screen.NatureOfPaymentMaster && NatureOfPaymentMaster is { IsAltering: true })
+        || (CurrentScreen == Screen.NatureOfGoodsMaster && NatureOfGoodsMaster is { IsAltering: true });
 
     /// <summary>
     /// Ctrl+I — pushes the More Details column over the live voucher (census 14.4). The vendor's own framing is
@@ -4837,6 +4849,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // CanOpenMoreDetails has already refused on the line above. The re-press IS still refused — that
         // behaviour is real and is locked by PressingTheChordTwice... — but it is refused HERE, by the screen
         // test, and a dead second guard only advertised a protection the shell was not getting from it.
+        // Census 6.28 (ii) / 6.36: on a statutory master's Alteration screen Ctrl+I is the dated rate history.
+        if (CanOpenRateHistory)
+        {
+            if (CurrentScreen == Screen.NatureOfPaymentMaster) NatureOfPaymentMaster?.ToggleRateHistory();
+            else NatureOfGoodsMaster?.ToggleRateHistory();
+            return;
+        }
         if (!CanOpenMoreDetails || VoucherEntry is not { } entry) return;
 
         var panel = new MoreDetailsViewModel(entry);

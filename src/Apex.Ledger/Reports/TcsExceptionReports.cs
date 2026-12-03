@@ -111,7 +111,8 @@ public sealed record TcsNotCollectedReport(DateOnly AsOf, IReadOnlyList<TcsNotCo
                 if (t.TcsAmount.Amount != 0m) continue;
 
                 var party = company.FindLedger(t.CollecteeLedgerId);
-                var nature = company.FindNatureOfGoods(t.NatureId);
+                // Census 6.36: the threshold in force on the sale date, as the engine tested it.
+                var nature = company.FindNatureOfGoods(t.NatureId)?.AsOf(v.Date);
                 var cumulative = svc.ProjectPriorCumulative(t.CollecteeLedgerId, t.NatureId, v.Date);
                 var (threshold, shortfall) = BindingThreshold(nature, t.AssessableValue, cumulative);
 

@@ -769,11 +769,32 @@ public static class SchemaDowngrade
     /// </summary>
     public static void V71ToV70(SqliteConnection connection)
     {
+        // ⚠️ Since v72 this is no longer the top rung — run V72ToV71 first.
         ArgumentNullException.ThrowIfNull(connection);
 
         RebuildPreservingShape(connection, "nature_of_payment", Schema.V71NatureOfPaymentColumns, "nature_of_payment_v70");
 
         Exec(connection, "UPDATE schema_version SET version = 70;");
+    }
+
+    /// <summary>
+    /// Reverses <see cref="Schema.MigrateV71ToV72"/> (census rows <b>6.28</b> clause ii and <b>6.36</b>): drops
+    /// <see cref="Schema.V72Indexes"/> and <see cref="Schema.V72Tables"/> and stamps <c>schema_version</c> back to
+    /// <b>71</b>. Manufacturing an older book out of a CURRENT one starts here, then <see cref="V71ToV70"/>.
+    ///
+    /// <para>No table references the two dropped ones, so nothing dangles and no other table is rebuilt.</para>
+    ///
+    /// <para><b>WHAT IS LOST:</b> every dated rate line after the first. The master row (the first line) is untouched,
+    /// so a v71 reader computes every voucher at the first line's figures — which is what v71 did.</para>
+    /// </summary>
+    public static void V72ToV71(SqliteConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        foreach (var index in Schema.V72Indexes) Exec(connection, $"DROP INDEX IF EXISTS {index};");
+        foreach (var table in Schema.V72Tables) Exec(connection, $"DROP TABLE IF EXISTS {table};");
+
+        Exec(connection, "UPDATE schema_version SET version = 71;");
     }
 
     /// <summary>

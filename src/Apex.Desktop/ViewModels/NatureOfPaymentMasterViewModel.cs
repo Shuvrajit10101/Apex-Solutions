@@ -116,7 +116,154 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
 
     /// <summary>Ctrl+A on this screen: <see cref="Alter"/> when altering, else <see cref="Create"/>. The keyboard
     /// arm and the mouse button both call this, so the two can never disagree about the verb.</summary>
-    public bool Accept() => IsAltering ? Alter() : Create();
+    public bool Accept() => IsRateHistoryOpen ? AddRateLine() : IsAltering ? Alter() : Create();
+
+    // ------------------------------------------------- census 6.28 clause (ii) (wave 14, track jc): RATE HISTORY
+
+    /// <summary>One line of the TDS Details (History) panel, as shown.</summary>
+    public sealed record RateHistoryRow(
+        string ApplicableFrom, string RateWithPan, string RateWithoutPan, string SingleThreshold, string CumulativeThreshold);
+
+    /// <summary>True while the <i>TDS Details (History)</i> panel (Ctrl+I) is up on this Alteration screen.</summary>
+    [ObservableProperty] private bool _isRateHistoryOpen;
+
+    /// <summary>The panel's lines: the master's own first line ("Books start"), then every dated line, ascending.</summary>
+    public ObservableCollection<RateHistoryRow> RateHistoryRows { get; } = new();
+
+    // ---- the new-line entry row (the vendor's "Add a new line below the existing one") ----
+    [ObservableProperty] private string _newLineFromText = string.Empty;
+    [ObservableProperty] private string _newLineRateWithPanText = string.Empty;
+    [ObservableProperty] private string _newLineRateWithoutPanText = string.Empty;
+    [ObservableProperty] private string _newLineSingleThresholdText = string.Empty;
+    [ObservableProperty] private string _newLineCumulativeThresholdText = string.Empty;
+
+    /// <summary>
+    /// Ctrl+I on the Alteration screen — opens (or closes) <i>TDS Details (History)</i>.
+    /// <para><b>Vendor ground (R7, ruling 14), opened by content 2026-12-02.</b>
+    /// help.tallysolutions.com/create-tds-masters/: <i>"To view the history of Rate and Exemption Limit Details provided
+    /// for different dates, press Ctrl+I (More Details) &gt; type or select TDS Details (History)"</i>. Only an existing
+    /// nature has a history, so the panel is offered on Alteration, not on Create (IV-419).</para>
+    /// </summary>
+    public bool ToggleRateHistory()
+    {
+        // No guard on IsAltering here: on the Create screen _editingId is empty, so the lookup below finds no
+        // nature and nothing opens (a separate IsAltering test would be dead, and was removed for that reason).
+        if (IsRateHistoryOpen)
+        {
+            IsRateHistoryOpen = false;
+            return true;
+        }
+        if (_company.FindNatureOfPayment(_editingId) is not { } nature) return false;
+        BuildRateHistoryRows(nature);
+        // Pre-fill the new line with the figures in force today, so a rate change is one field and a date.
+        var latest = nature.LatestTerms;
+        NewLineFromText = string.Empty;
+        NewLineRateWithPanText = FormatRate(latest.RateWithPanBp);
+        NewLineRateWithoutPanText = FormatRate(latest.RateWithoutPanBp);
+        NewLineSingleThresholdText = FormatThreshold(latest.SingleTransactionThreshold);
+        NewLineCumulativeThresholdText = latest.ThresholdWindowIsPerMonth ? string.Empty : FormatThreshold(latest.CumulativeThreshold);
+        IsRateHistoryOpen = true;
+        Message = "TDS Details (History): enter the Applicable-from date and the new figures, then Ctrl+A to add the "
+                + "line. Existing lines are kept. Ctrl+I closes.";
+        return true;
+    }
+
+    private void BuildRateHistoryRows(NatureOfPayment nature)
+    {
+        RateHistoryRows.Clear();
+        RateHistoryRows.Add(new RateHistoryRow("Books start", FormatRate(nature.RateWithPanBp) + "%",
+            FormatRate(nature.RateWithoutPanBp) + "%", ShowThreshold(nature.SingleTransactionThreshold),
+            nature.ThresholdWindowIsPerMonth ? "per month" : ShowThreshold(nature.CumulativeThreshold)));
+        foreach (var l in nature.RateHistory)
+            RateHistoryRows.Add(new RateHistoryRow(ApexDate.Format(l.ApplicableFrom), FormatRate(l.RateWithPanBp) + "%",
+                FormatRate(l.RateWithoutPanBp) + "%", ShowThreshold(l.SingleTransactionThreshold),
+                nature.ThresholdWindowIsPerMonth ? "per month" : ShowThreshold(l.CumulativeThreshold)));
+    }
+
+    private static string ShowThreshold(Money? m) => m is { } v ? $"₹{IndianFormat.RupeesAlways(v)}" : "—";
+
+    /// <summary>
+    /// Ctrl+A while <i>TDS Details (History)</i> is open — ADDS a dated line (vendor, tcs-faq-tally: <i>"Add a new line
+    /// below the existing one."</i> / <i>"Do not remove or alter the existing line, as it will affect the recorded
+    /// transactions."</i>). Nothing already recorded is overwritten: a voucher dated before the line keeps the figures
+    /// it was deducted at, and the engine reads the new line only for vouchers dated on or after it.
+    /// </summary>
+    public bool AddRateLine()
+    {
+        Message = null;
+        if (_company.Tds is not { Enabled: true } tds)
+        {
+            Message = "Enable TDS (F11 → Enable TDS) before altering a Nature of Payment.";
+            return false;
+        }
+        if (_company.FindNatureOfPayment(_editingId) is not { } existing)
+        {
+            Message = "The Nature of Payment being altered no longer exists.";
+            return false;
+        }
+        if (!ApexDate.TryParse(NewLineFromText, _company.FinancialYearStart, out var from))
+        {
+            Message = "Applicable from must be a date (e.g. 01-04-2026).";
+            return false;
+        }
+        if (!TryParseRateBp(NewLineRateWithPanText, out var withPanBp))
+        {
+            Message = "Rate (with PAN) must be a percentage ≥ 0 (e.g. 10 for 10%).";
+            return false;
+        }
+        if (!TryParseRateBp(NewLineRateWithoutPanText, out var withoutPanBp))
+        {
+            Message = "Rate (without PAN, §206AA) must be a percentage ≥ 0 (e.g. 20).";
+            return false;
+        }
+        if (!TryParseThreshold(NewLineSingleThresholdText, out var single))
+        {
+            Message = "Single-transaction threshold must be a rupee amount ≥ 0, or blank.";
+            return false;
+        }
+        if (!TryParseThreshold(NewLineCumulativeThresholdText, out var cumulative))
+        {
+            Message = "Cumulative-FY threshold must be a rupee amount ≥ 0, or blank.";
+            return false;
+        }
+
+        NatureOfPayment replacement;
+        try
+        {
+            replacement = existing.WithRateLine(new NatureOfPaymentRateLine(from, withPanBp, withoutPanBp, single, cumulative));
+            tds.ReplaceNatureOfPayment(replacement);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Message = ex.Message;
+            return false;
+        }
+
+        try
+        {
+            _storage.Save(_company);
+        }
+        catch (Exception ex)
+        {
+            tds.ReplaceNatureOfPayment(existing);
+            if (!SaveFailure.IsReportable(ex)) throw;
+            Message = ex.Message;
+            return false;
+        }
+
+        BuildRateHistoryRows(replacement);
+        RefreshList();
+        Message = $"Rate line added to '{replacement.SectionCode}': from {ApexDate.Format(from)}, "
+                + $"{withPanBp / 100m:0.##}% with PAN, {withoutPanBp / 100m:0.##}% without. Vouchers dated earlier keep "
+                + "their figures.";
+        var moved = Apex.Ledger.Services.NatureOfPaymentRules.VouchersMovedBy(_company, existing, replacement).Count;
+        if (moved > 0)
+            Message += $" {(moved == 1 ? "1 voucher" : $"{moved} vouchers")} already posted on or after that date "
+                     + $"would now deduct differently, so altering {(moved == 1 ? "it" : "any of them")} is refused.";
+        NewLineFromText = string.Empty;
+        _onChanged();
+        return true;
+    }
 
     /// <summary>
     /// Ctrl+A <b>alter</b>: re-validates every field exactly as <see cref="Create"/> does (the section-code
@@ -171,7 +318,8 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
         Message = $"Nature of Payment '{replacement.SectionCode}' altered "
                 + $"({replacement.RateWithPanBp / 100m:0.##}% with PAN, "
                 + $"{replacement.RateWithoutPanBp / 100m:0.##}% without).";
-        // Review fix (census 6.28): there is no dated rate history (IV-343), so a voucher posted under the OLD
+        // Review fix (census 6.28): this form alters the FIRST line in place (wave 14: a dated line is added from
+        // Ctrl+I instead, IV-421; IV-343 retired), so a voucher posted under the OLD
         // figures keeps them, and VoucherEntryViewModel.ApplyReCarve refuses any later alteration of it whose
         // re-computation would restate that reported deduction. Say so at the moment of the act, not only when
         // the operator next opens one of those vouchers.
@@ -486,9 +634,12 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
         // highlight helper matter, and finds nothing to restore.
         var previous = _highlight?.IdBeforeRebuild();
         Natures.Clear();
-        foreach (var n in _company.NaturesOfPayment
+        foreach (var stored in _company.NaturesOfPayment
                      .OrderBy(n => n.SectionCode, StringComparer.OrdinalIgnoreCase))
         {
+            // Census 6.28 clause (ii): the list shows the LATEST dated line's figures (the first line when there is
+            // none) — what applies to a voucher dated today on a book whose last revision is in force.
+            var n = stored.LatestTerms;
             Natures.Add(new NatureOfPaymentListRow
             {
                 MasterId = n.Id,

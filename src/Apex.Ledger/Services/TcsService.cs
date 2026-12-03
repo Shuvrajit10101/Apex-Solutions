@@ -87,6 +87,9 @@ public sealed class TcsService
     {
         ArgumentNullException.ThrowIfNull(nature);
         ArgumentNullException.ThrowIfNull(collectee);
+        // 🔴 Census 6.36 (wave 14, track jc): the rate and threshold of the dated line in force ON THE SALE DATE
+        // (TCS Details (History), Ctrl+I), never the master's latest figures.
+        nature = nature.AsOf(date);
         if (value.Amount < 0m)
             throw new ArgumentException("Sale value must be ≥ 0.", nameof(value));
         if (gstAmount.Amount < 0m)

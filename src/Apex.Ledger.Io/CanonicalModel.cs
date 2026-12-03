@@ -1659,6 +1659,34 @@ public sealed record NatureOfPaymentDto
     [System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? NatureOfRemittance { get; init; }
+
+    /// <summary>
+    /// Census 6.28 clause (ii) (wave 14, track jc; store schema v72) — the DATED rate lines after the first
+    /// (TDS Details (History)), ascending, or <c>null</c> when the nature has none. Appended at the END and marked
+    /// WhenWritingNull, so a nature never revised by date emits NO key and every existing export is byte-identical.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<NatureOfPaymentRateLineDto>? RateHistory { get; init; }
+}
+
+/// <summary>Census 6.28 clause (ii) — one dated Nature-of-Payment rate line. Thresholds are integer paisa.</summary>
+public sealed record NatureOfPaymentRateLineDto
+{
+    public required string ApplicableFrom { get; init; }   // ISO yyyy-MM-dd
+    public int RateWithPanBp { get; init; }
+    public int RateWithoutPanBp { get; init; }
+    public long? SingleThresholdPaisa { get; init; }
+    public long? CumulativeThresholdPaisa { get; init; }
+}
+
+/// <summary>Census 6.36 — one dated Nature-of-Goods rate line. Threshold is integer paisa.</summary>
+public sealed record NatureOfGoodsRateLineDto
+{
+    public required string ApplicableFrom { get; init; }   // ISO yyyy-MM-dd
+    public int RateWithPanBp { get; init; }
+    public int RateWithoutPanBp { get; init; }
+    public long? ThresholdPaisa { get; init; }
 }
 
 /// <summary>A Nature-of-Goods (§206C) master. Threshold is integer paisa (null ⇒ collected on full value).</summary>
@@ -1676,6 +1704,12 @@ public sealed record NatureOfGoodsDto
     public bool IsPredefined { get; init; }
     public bool IsLegacy { get; init; }
     public string? LegacyCutoff { get; init; }             // ISO or null
+
+    /// <summary>Census 6.36 (wave 14, track jc; store schema v72) — the DATED rate lines after the first (TCS Details
+    /// (History)), or <c>null</c> when none; WhenWritingNull, so an unrevised nature exports byte-identically.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<NatureOfGoodsRateLineDto>? RateHistory { get; init; }
 }
 
 // ----------------------------------------------------------------- vouchers

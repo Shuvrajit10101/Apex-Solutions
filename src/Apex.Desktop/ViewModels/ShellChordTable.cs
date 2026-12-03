@@ -230,6 +230,9 @@ public static class ShellChordTable
         // The gate is CanOpenMoreDetails (a live voucher-entry screen), NOT IsReportContext: the vendor's
         // "master or voucher" wording does not extend to reports, and this build has no option-gated field
         // group on a master screen to offer either. Where we have nothing, we claim nothing.
+        // ⚠️ Wave 14 (track jc, census 6.28 ii / 6.36): the gate now ALSO admits the Nature of Payment / Nature of
+        // Goods ALTERATION screen, where Ctrl+I is the vendor's TDS / TCS Details (History) — see
+        // MainWindowViewModel.CanOpenRateHistory. That is the one master this build has More Details for.
         //
         // ── 🔴 WHAT THE RE-HOMING COST, DISCLOSED RATHER THAN LEFT TO BE REDISCOVERED ───────────────────
         // The measurement above ("they are different verbs") did not stop being true when the ruling landed —

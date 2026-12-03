@@ -16540,6 +16540,44 @@
                                      would see a refusal they cannot read. Row 0 is collapsed whenever Message is
                                      null, so the form's resting height is unchanged and the master-page row
                                      budget (MasterPageRowStructureTests) is untouched. -->
+                                <!-- census 6.28 clause (ii), wave 14 (schema v72): TDS Details (History), toggled by Ctrl+I on
+                                     the Alteration screen (help.tallysolutions.com/create-tds-masters/). Collapsed unless
+                                     open, so the form's resting height and row budget are unchanged. Ctrl+A adds the
+                                     entry row as a NEW dated line; nothing already recorded is overwritten. -->
+                                <Border IsVisible="{Binding IsRateHistoryOpen}" BorderBrush="{StaticResource GridLine}"
+                                        BorderThickness="1" Padding="8">
+                                  <StackPanel Spacing="6">
+                                    <TextBlock Text="TDS Details (History)" FontWeight="Bold"
+                                               Foreground="{StaticResource BrandNavy}"/>
+                                    <Grid ColumnDefinitions="110,80,80,*,*">
+                                      <TextBlock Grid.Column="0" Text="Applicable from" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                      <TextBlock Grid.Column="1" Text="Rate % (PAN)" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                      <TextBlock Grid.Column="2" Text="Rate % (no PAN)" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                      <TextBlock Grid.Column="3" Text="Single-txn ₹" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                      <TextBlock Grid.Column="4" Text="Cumulative-FY ₹" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding RateHistoryRows}">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:NatureOfPaymentMasterViewModel+RateHistoryRow">
+                                          <Grid ColumnDefinitions="110,80,80,*,*">
+                                            <TextBlock Grid.Column="0" Text="{Binding ApplicableFrom}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding RateWithPan}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding RateWithoutPan}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding SingleThreshold}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding CumulativeThreshold}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                          </Grid>
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid ColumnDefinitions="110,80,80,*,*">
+                                      <TextBox Grid.Column="0" Text="{Binding NewLineFromText, Mode=TwoWay}" PlaceholderText="dd-mm-yyyy"/>
+                                      <TextBox Grid.Column="1" Text="{Binding NewLineRateWithPanText, Mode=TwoWay}" TextAlignment="Right"/>
+                                      <TextBox Grid.Column="2" Text="{Binding NewLineRateWithoutPanText, Mode=TwoWay}" TextAlignment="Right"/>
+                                      <TextBox Grid.Column="3" Text="{Binding NewLineSingleThresholdText, Mode=TwoWay}" TextAlignment="Right" PlaceholderText="blank ⇒ none"/>
+                                      <TextBox Grid.Column="4" Text="{Binding NewLineCumulativeThresholdText, Mode=TwoWay}" TextAlignment="Right" PlaceholderText="blank ⇒ none"/>
+                                    </Grid>
+                                  </StackPanel>
+                                </Border>
                                 <Grid RowDefinitions="Auto,Auto">
                                   <TextBlock Grid.Row="0" Text="{Binding Message}"
                                              IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -16680,6 +16718,40 @@
                                   <TextBox Grid.Column="3" Text="{Binding RateWithoutPanText, Mode=TwoWay}"
                                            TextAlignment="Right" PlaceholderText="e.g. 5"/>
                                 </Grid>
+                                <!-- census 6.36, wave 14 (schema v72): TCS Details (History), toggled by Ctrl+I on the
+                                     Alteration screen (help.tallysolutions.com/tcs-faq-tally/). Collapsed unless open.
+                                     Ctrl+A adds the entry row as a NEW dated line. -->
+                                <Border IsVisible="{Binding IsRateHistoryOpen}" BorderBrush="{StaticResource GridLine}"
+                                        BorderThickness="1" Padding="8">
+                                  <StackPanel Spacing="6">
+                                    <TextBlock Text="TCS Details (History)" FontWeight="Bold"
+                                               Foreground="{StaticResource BrandNavy}"/>
+                                    <Grid ColumnDefinitions="110,*,*,*">
+                                      <TextBlock Grid.Column="0" Text="Applicable from" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                      <TextBlock Grid.Column="1" Text="Rate % (PAN)" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                      <TextBlock Grid.Column="2" Text="Rate % (no PAN)" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                      <TextBlock Grid.Column="3" Text="Threshold ₹" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding RateHistoryRows}">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:NatureOfGoodsMasterViewModel+RateHistoryRow">
+                                          <Grid ColumnDefinitions="110,*,*,*">
+                                            <TextBlock Grid.Column="0" Text="{Binding ApplicableFrom}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding RateWithPan}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding RateWithoutPan}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="3" Text="{Binding Threshold}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                                          </Grid>
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <Grid ColumnDefinitions="110,*,*,*">
+                                      <TextBox Grid.Column="0" Text="{Binding NewLineFromText, Mode=TwoWay}" PlaceholderText="dd-mm-yyyy"/>
+                                      <TextBox Grid.Column="1" Text="{Binding NewLineRateWithPanText, Mode=TwoWay}" TextAlignment="Right"/>
+                                      <TextBox Grid.Column="2" Text="{Binding NewLineRateWithoutPanText, Mode=TwoWay}" TextAlignment="Right"/>
+                                      <TextBox Grid.Column="3" Text="{Binding NewLineThresholdText, Mode=TwoWay}" TextAlignment="Right" PlaceholderText="blank ⇒ none"/>
+                                    </Grid>
+                                  </StackPanel>
+                                </Border>
                                 <Grid ColumnDefinitions="*,Auto">
                                   <TextBlock Grid.Column="0" Text="{Binding Message}"
                                              IsVisible="{Binding Message, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"

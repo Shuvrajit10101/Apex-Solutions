@@ -75,7 +75,7 @@ public sealed class NatureOfRemittanceV71SchemaTests
             var tdsLinesBefore = ReadScalar(path, "SELECT COUNT(*) FROM tds_lines;");
             Assert.True(tdsLinesBefore >= 1);
 
-            using (var conn = Open(path)) { SchemaDowngrade.V71ToV70(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(70L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.DoesNotContain("nature_of_remittance", ColumnNames(path, "nature_of_payment"));
 
@@ -111,7 +111,7 @@ public sealed class NatureOfRemittanceV71SchemaTests
             using (var store = new SqliteCompanyStore(freshPath)) store.Save(Seed("Fresh Remittance Co").Company);
             using (var store = new SqliteCompanyStore(migratedPath)) store.Save(Seed("Migrated Remittance Co").Company);
 
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V71ToV70(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SqliteConnection.ClearPool(conn); }
             Assert.DoesNotContain("nature_of_remittance", ColumnNames(migratedPath, "nature_of_payment"));
 
             using (new SqliteCompanyStore(migratedPath)) { }
@@ -126,7 +126,7 @@ public sealed class NatureOfRemittanceV71SchemaTests
             Assert.Contains(declaration + "\n", Schema.CreateV1.Replace("\r\n", "\n"));
             Assert.Equal(new[] { "nature_of_remittance" }, Schema.V71NatureOfPaymentColumns);
             Assert.DoesNotContain("UPDATE ", Schema.MigrateV70ToV71);
-            Assert.Equal(71, Schema.CurrentVersion);
+            Assert.Equal(72, Schema.CurrentVersion);   // re-baselined 71 -> 72 (census 6.28 ii / 6.36, wave 14: dated TDS/TCS rate lines)
         }
         finally
         {
@@ -150,7 +150,7 @@ public sealed class NatureOfRemittanceV71SchemaTests
             using (var store = new SqliteCompanyStore(path)) store.Save(s.Company);
             var count = ReadScalar(path, "SELECT COUNT(*) FROM nature_of_payment;");
 
-            using (var conn = Open(path)) { SchemaDowngrade.V71ToV70(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SqliteConnection.ClearPool(conn); }
 
             Assert.Equal(new List<string> { "id" }, PrimaryKeyColumns(path, "nature_of_payment"));
             Assert.Single(Rows(path,

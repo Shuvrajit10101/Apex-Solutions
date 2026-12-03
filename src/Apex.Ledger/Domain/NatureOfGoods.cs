@@ -59,7 +59,8 @@ public sealed class NatureOfGoods
     public NatureOfGoods(
         Guid id, string collectionCode, string name, int rateWithPanBp, int rateWithoutPanBp, string fvuCode,
         Money? threshold = null, bool baseIncludesGst = true, DateOnly? effectiveFrom = null,
-        bool isPredefined = false, bool isLegacy = false, DateOnly? legacyCutoff = null)
+        bool isPredefined = false, bool isLegacy = false, DateOnly? legacyCutoff = null,
+        IEnumerable<NatureOfGoodsRateLine>? rateHistory = null)
     {
         if (string.IsNullOrWhiteSpace(collectionCode))
             throw new ArgumentException("Nature-of-Goods collection code is required.", nameof(collectionCode));
@@ -84,6 +85,37 @@ public sealed class NatureOfGoods
         IsPredefined = isPredefined;
         IsLegacy = isLegacy;
         LegacyCutoff = legacyCutoff;
+        RateHistory = RateLineHistory.Normalise(rateHistory, l => l.ApplicableFrom, $"Nature of Goods '{CollectionCode}'");
+    }
+
+    /// <summary>
+    /// Census 6.36 (wave 14, track jc, schema v72) — the <b>dated rate lines</b> after the first (<i>TCS Details
+    /// (History)</i>, Ctrl+I), ascending, no two on one date. The master's own <see cref="RateWithPanBp"/>,
+    /// <see cref="RateWithoutPanBp"/> and <see cref="Threshold"/> are the FIRST line and govern every date before the
+    /// earliest line here. Mirrors <see cref="NatureOfPayment.RateHistory"/>.
+    /// </summary>
+    public IReadOnlyList<NatureOfGoodsRateLine> RateHistory { get; }
+
+    /// <summary>The nature AS IT STANDS ON <paramref name="date"/> — the rates and threshold of the dated line in
+    /// force that day, or this instance when none is. The TCS engine calls it with the sale date before reading a
+    /// figure. See <see cref="NatureOfPayment.AsOf"/>.</summary>
+    public NatureOfGoods AsOf(DateOnly date)
+    {
+        if (RateLineHistory.InForceOn(RateHistory, l => l.ApplicableFrom, date) is not { } line) return this;
+        return new NatureOfGoods(Id, CollectionCode, Name, line.RateWithPanBp, line.RateWithoutPanBp, FvuCode,
+            line.Threshold, BaseIncludesGst, EffectiveFrom, IsPredefined, IsLegacy, LegacyCutoff, RateHistory);
+    }
+
+    /// <summary>The terms of the latest line — display only.</summary>
+    public NatureOfGoods LatestTerms => AsOf(DateOnly.MaxValue);
+
+    /// <summary>A copy of this master with <paramref name="line"/> ADDED to its history (vendor: <i>"Add a new line
+    /// below the existing one"</i>); refuses a second line on a date that already has one.</summary>
+    public NatureOfGoods WithRateLine(NatureOfGoodsRateLine line)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        return new NatureOfGoods(Id, CollectionCode, Name, RateWithPanBp, RateWithoutPanBp, FvuCode, Threshold,
+            BaseIncludesGst, EffectiveFrom, IsPredefined, IsLegacy, LegacyCutoff, RateHistory.Append(line));
     }
 
     /// <summary>
@@ -98,7 +130,7 @@ public sealed class NatureOfGoods
     public NatureOfGoods WithTerms(
         string collectionCode, string name, int rateWithPanBp, int rateWithoutPanBp, string fvuCode, Money? threshold) =>
         new(Id, collectionCode, name, rateWithPanBp, rateWithoutPanBp, fvuCode, threshold, BaseIncludesGst,
-            EffectiveFrom, IsPredefined, IsLegacy, LegacyCutoff);
+            EffectiveFrom, IsPredefined, IsLegacy, LegacyCutoff, RateHistory);   // 6.36: dated lines are kept
 
     /// <summary>The with-PAN rate as a percentage (e.g. 1.00 for 100 bp).</summary>
     public decimal RateWithPanPercent => RateWithPanBp / 100m;
