@@ -5734,7 +5734,7 @@ public static class Schema
     /// <summary>
     /// v72 → v73 (T2-188): three 0/1 columns, one per table — <c>nature_of_payment.allow_transporter_category</c> (the
     /// vendor's F12 <i>Allow transporter category</i> option), <c>ledgers.is_transporter</c> (the party is a declared
-    /// transporter; ours, IV-448) and <c>tds_lines.exempt_in_lieu_of_pan</c> (the posted line deducted nothing under the
+    /// transporter; ours, IV-443) and <c>tds_lines.exempt_in_lieu_of_pan</c> (the posted line deducted nothing under the
     /// carve-out and is reported under <i>Exempt in lieu of PAN</i> in Form 26Q).
     ///
     /// <para>🔴 <b>Fidelity (R7, ruling 14), opened BY CONTENT 2026-12-03.</b> help.tallysolutions.com/create-tds-masters/

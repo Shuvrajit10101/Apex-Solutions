@@ -127,7 +127,7 @@ public sealed class TdsService
         // furnishes a declaration to that effect along with his Permanent Account Number"), and for a voucher dated
         // from 01-04-2026 the Income-tax Act, 2025 §393(4) Table Sl. No. 8(a), whose four conditions are the same.
         // It needs all three things this book can see: the nature's F12 option (vendor: create-tds-masters), the
-        // party marked as a declared transporter (ours, IV-448) and a VALID PAN — without a PAN the declaration is not
+        // party marked as a declared transporter (ours, IV-443) and a VALID PAN — without a PAN the declaration is not
         // "along with his Permanent Account Number", so the ordinary §206AA rate applies below. It is checked before
         // the grandfathering pins on purpose: the statute exempts the payment, so an alteration re-computes to the
         // exemption and the re-carve's applies/not-applies guard decides whether that may restate a posted figure.

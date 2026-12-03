@@ -778,16 +778,6 @@ public static class SchemaDowngrade
     }
 
     /// <summary>
-    /// Reverses <see cref="Schema.MigrateV71ToV72"/> (census rows <b>6.28</b> clause ii and <b>6.36</b>): drops
-    /// <see cref="Schema.V72Indexes"/> and <see cref="Schema.V72Tables"/> and stamps <c>schema_version</c> back to
-    /// <b>71</b>. Manufacturing an older book out of a CURRENT one starts here, then <see cref="V71ToV70"/>.
-    ///
-    /// <para>No table references the two dropped ones, so nothing dangles and no other table is rebuilt.</para>
-    ///
-    /// <para><b>WHAT IS LOST:</b> every dated rate line after the first. The master row (the first line) is untouched,
-    /// so a v71 reader computes every voucher at the first line's figures — which is what v71 did.</para>
-    /// </summary>
-    /// <summary>
     /// Reverses <see cref="Schema.MigrateV72ToV73Steps"/> (T2-188): removes <see cref="Schema.V73NatureOfPaymentColumns"/>,
     /// <see cref="Schema.V73LedgerColumns"/> and <see cref="Schema.V73TdsLineColumns"/> and stamps <c>schema_version</c>
     /// back to <b>72</b>. ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
@@ -839,6 +829,16 @@ public static class SchemaDowngrade
         Exec(connection, "UPDATE schema_version SET version = 72;");
     }
 
+    /// <summary>
+    /// Reverses <see cref="Schema.MigrateV71ToV72"/> (census rows <b>6.28</b> clause ii and <b>6.36</b>): drops
+    /// <see cref="Schema.V72Indexes"/> and <see cref="Schema.V72Tables"/> and stamps <c>schema_version</c> back to
+    /// <b>71</b>. Manufacturing an older book out of a CURRENT one starts here, then <see cref="V71ToV70"/>.
+    ///
+    /// <para>No table references the two dropped ones, so nothing dangles and no other table is rebuilt.</para>
+    ///
+    /// <para><b>WHAT IS LOST:</b> every dated rate line after the first. The master row (the first line) is untouched,
+    /// so a v71 reader computes every voucher at the first line's figures — which is what v71 did.</para>
+    /// </summary>
     public static void V72ToV71(SqliteConnection connection)
     {
         // ⚠️ Since v73 this is no longer the top rung — run V73ToV72 first.

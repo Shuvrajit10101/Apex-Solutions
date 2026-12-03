@@ -123,7 +123,7 @@ public sealed class NatureOfPayment
     /// (<c>incometaxindia.gov.in/w/section-393-6</c>, Year 2026) — the same four conditions, "during the tax year".
     /// The two Acts give the same answer, so the engine needs no date branch for it.</para>
     ///
-    /// <para>🔴 <b>OURS (IV-448):</b> the vendor page does not say how a party is marked as a transporter; the party
+    /// <para>🔴 <b>OURS (IV-443):</b> the vendor page does not say how a party is marked as a transporter; the party
     /// flag, and requiring it in addition to this option, are ours — so turning this option on can never exempt a
     /// contractor who furnished no declaration.</para>
     /// </summary>
