@@ -3254,3 +3254,31 @@ until #219 lands.
 **▶ NEXT.** Fix #219's F2 and land it (row 5.7 residual). Put `T2-183` to the user as a design decision (refuse a
 Stock-in-Hand ledger on accounting-only vouchers + legacy-book policy, or a charge rule) — it is what holds 11.2.
 **v72 is the next free migration.** Census PR and evidence: `Apex-Review-Artifacts/w13land/census.md`.
+
+## 2026-12-03 — PLAN WAVE 14 (A12): FOUR TRACKS LANDED (PRs #221-#224), CENSUS GRADED — `C=87` → **`C=88`**, SCHEMA **v72**
+
+**▶ WHAT LANDED** (all merged before this census; `origin/main` `f731a56`). `jb` (Optional sweep II: 26Q/27EQ,
+challan liveness, reconciliations, threshold walks, advance picker, ISD keep-blocking; `IV-408`..`IV-415`) **PR #221**,
+merge `ffec40a`. `ja` (PMT-06 challan liveness, `T2-185` (2)-(5), `T2-166` sales limb proved; `IV-398`..`IV-402`)
+**PR #222**, merge `7f902e4`. `jd` (Convert Memorandum chooser, any active accounting type + amount; reviewer HIGH fixed
+`96f689d`; 2.10 re-proof; `IV-428`..`IV-435`) **PR #223**, merge `26ab93f`. `jc` (dated TDS/TCS rate history, Ctrl+I
+*TDS/TCS Details (History)*, **schema v72**; `IV-418`..`IV-427`) **PR #224**, merge `f731a56`. Verdicts READY
+(`Apex-Review-Artifacts/w14-verify-jb.json`, `w14-review-ja.json`, `w14-verify-jd.json`, `w14-review-jc.json`).
+Gates per track: jb 874/3254/470/5621, ja 874/3254/479/5608, jd 874/3266/470/5612, jc 877/3264/474/5608.
+
+**▶ GRADES (A12's, on `main` `f731a56`).** Awk before **`TOTAL rows=219 C=87 P=127 A=5 U=0 sum=219`**; after
+**`TOTAL rows=219 C=88 P=126 A=5 U=0 sum=219`**. **6.28 PROMOTED `PARTIAL` → `COMPLETE`** (piece (ii) dated history
+built; checked first-hand on `NatureOfPayment.AsOf` + the engine's dated read). **HELD `PARTIAL`:** 4.17 (clause (1)
+closed; clause (2) restated — the vendor `memorandum-voucher` page now names a route: month layer → voucher → change the
+type), 2.10 (old clauses proven built; held on the `IV-303` decision + unlabelled Exclude superset, `T2-190`), 5.7, 6.35,
+6.36 (§206C(1G) only now), 6.12 (`T2-166` purchase limb, 9C 5R −37,035 paisa).
+
+**▶ T2 REGISTER.** **Closed:** `T2-185` (2)-(5); `T2-186` (1) (entry stays OPEN); `T2-166` sales limb (purchase limb
+OPEN, also named on `T2-179`). **Narrowed:** `T2-174` (payroll + register sites remain; jb F2/F3/NIT recorded there).
+**Filed:** `T2-187` LOW (alteration form edits FIRST history line; Ctrl+I focus NIT), `T2-188` MEDIUM (vendor F12 *Allow
+transporter category* on Nature of Payment — absent, in no census cell), `T2-189` LOW (jd F3 dead guard / F4 chooser
+scroll CONFIRMED / F6 hint), `T2-190` decision (2.10 / `IV-303`), `T2-191` probe (does `IV-399`'s demotion demote an
+inward RCM purchase in Accounting-Invoice mode — unmeasured).
+
+**▶ NEXT.** Put `T2-190` (`IV-303`) and `T2-183` to the user as decisions; probe `T2-191`; `T2-188` is a possible
+denominator move. **v73 is the next free migration.** Evidence: `Apex-Review-Artifacts/w14land/census.md`.
