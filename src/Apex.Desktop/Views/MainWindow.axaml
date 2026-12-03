@@ -2886,6 +2886,15 @@
                                             VerticalAlignment="Center">
                                       <TextBlock Text="Provisional — off books" Foreground="#EAF1FF" FontSize="10"/>
                                     </Border>
+                                    <!-- Census 4.17 clause (2), wave 15 track kc: on a memorandum's alteration screen a
+                                         voucher-type key CHANGES THE VOUCHER TYPE the memo will be recorded as; this
+                                         badge names the new type and the key that converts (IV-458). -->
+                                    <Border Name="MemorandumConvertBadge" IsVisible="{Binding IsConvertingMemorandum}"
+                                            Background="#8A5300" CornerRadius="3" Padding="6,1"
+                                            VerticalAlignment="Center">
+                                      <TextBlock Text="{Binding MemorandumConvertCaption}" Foreground="White"
+                                                 FontSize="10" FontWeight="SemiBold"/>
+                                    </Border>
                                     <!-- 🔴 census 6.23 / T2-121(i): WHICH GST registration this voucher will be
                                          recorded under, shown on the document the operator is keying rather than
                                          left to be inferred — the GSTIN decides which return the invoice lands
@@ -24029,7 +24038,7 @@
                                            TextWrapping="Wrap" Text="{Binding MemoLabel}"/>
                                 <TextBlock Grid.Row="2" Margin="10,6,10,2" FontSize="11" Foreground="#6A6A6A"
                                            Text="Convert into voucher type:"/>
-                                <ScrollViewer Grid.Row="3" Margin="10,0" MaxHeight="260">
+                                <ScrollViewer Grid.Row="3" Name="ConvertMemoTargetsScroller" Margin="10,0" MaxHeight="260">
                                     <ItemsControl Name="ConvertMemoTargets" ItemsSource="{Binding Targets}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:ConvertMemorandumTarget">
@@ -24059,7 +24068,8 @@
                                                Text="{Binding Error}"
                                                IsVisible="{Binding Error,
                                                            Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                    <TextBlock Text="↑ ↓ to choose the type · Enter to convert · Esc to close"
+                                    <TextBlock Name="ConvertMemoHint"
+                                               Text="↑ ↓ to choose the type · Enter to confirm (Y/N) · Esc to close"
                                                FontSize="10.5" Foreground="#6A6A6A"/>
                                 </StackPanel>
                             </Grid>

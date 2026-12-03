@@ -3433,6 +3433,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // ---- W2-12 (census 11.6 / 11.7) ----
         reports.DrillToRegisterMonthRequested += (kind, from, to) => OpenRegisterMonth(kind, from, to);
+        // Census 4.17 clause (2), wave 15 track kc — a memorandum on the register's voucher-wise level opens in
+        // alteration, where a type key converts it.
+        reports.AlterVoucherRequested += id => OpenMemorandumForAlteration(id);
         reports.DrillToGroupSummaryRequested += groupId => OpenGroupReport(ReportKind.GroupSummary, groupId);
         reports.DrillToLedgerMonthlyRequested += (ledgerId, from, to) => OpenLedgerMonthlySummary(ledgerId, from, to);
     }
@@ -11903,9 +11906,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// written here rather than on the button's <c>IsEnabled</c> so that it holds for EVERY overlay that can sit
     /// over a voucher, present and future, and so that it is testable without a click.</para>
     /// </summary>
-    public bool AcceptVoucherEntryOrAlteration() =>
-        CurrentScreen == Screen.VoucherEntry
-        && VoucherEntry is { } entry && (entry.IsAltering ? entry.AcceptAlteration() : entry.Accept());
+    public bool AcceptVoucherEntryOrAlteration()
+    {
+        if (CurrentScreen != Screen.VoucherEntry || VoucherEntry is not { } entry) return false;
+
+        // Census 4.17 clause (2), wave 15 track kc — a memorandum whose voucher type was changed on this screen is
+        // CONVERTED, not altered: Ctrl+A asks the conversion's Y/N question, and "Y" runs ConvertToRegular.
+        if (entry.IsAltering && entry.MemorandumConvertTarget is not null)
+            return RequestConvertMemorandumFromAlteration(entry);
+
+        return entry.IsAltering ? entry.AcceptAlteration() : entry.Accept();
+    }
 
     // =============================================================== WI-11: the Accept? (Y/N) confirmation
 
@@ -12374,13 +12385,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return false;
         }
 
-        // Re-checked at Enter, not only at open: the chooser is a snapshot, and the type could have been
-        // deactivated behind it. The engine refuses it a third time on Y.
-        if (!choice.Type.IsActive)
-        {
-            chooser.Error = $"'{choice.Name}' is inactive; choose another voucher type.";
-            return false;
-        }
+        // T2-189 F3 (wave 15, kc) — an `IsActive` re-check used to sit here, commented as catching a type
+        // "deactivated behind" the chooser. It was DEAD: any screen change closes the chooser
+        // (OnCurrentScreenChanged), so no keyboard route can deactivate a type while it is up, and the wave-14
+        // review's mutation disabling it survived every Memorandum test. Deleted rather than kept as a guard no test
+        // can fail. The LIVE guard is the engine: ConvertToRegular refuses an inactive target by name (IV-432,
+        // MemorandumConvertTargetTests.An_inactive_target_type_is_refused_by_the_engine_and_the_memo_survives).
 
         if (!chooser.TryReadAmount(out var amount, out var error))
         {
@@ -12395,10 +12405,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertTargetTypeId = choice.Type.Id;
         _pendingConvertAmount = amount;
         // 🔴 THE WORDING IS OURS AND IT MUST TELL THE TRUTH ABOUT THE BOOKS — see the note at the original raise.
-        AcceptPromptText = $"Convert {VoucherLabel(memo)} to {choice.Name} for "
-                           + $"{amount.Amount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("en-IN"))}? "
-                           + "The memorandum counts for nothing today — the converted voucher will move every "
-                           + "balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)";
+        AcceptPromptText = ConvertPromptText(memo, choice.Name, amount);
         IsAcceptPromptOpen = true;
         return true;
     }
@@ -12460,7 +12467,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // stale notice would paint underneath the confirmation. Same reason as the cancellation door.
         Notice = string.Empty;
 
-        if (Reports.SelectedRow is not { DrillVoucherId: var id }) return false;
+        if (Reports.SelectedRow is not { DrillVoucherId: var id } selected) return false;
+
+        // Wave 15 (kc) — the register's top level is now one row per MONTH. C on a month row names no memo; say
+        // where the memo is rather than doing nothing.
+        if (id == Guid.Empty && selected.DrillPeriod is not null)
+        {
+            RaiseLifecycleNotice("Press Enter on the month to list its memoranda, then press C on the memorandum.");
+            return false;
+        }
+
         if (Company.FindVoucher(id) is not { } voucher) return false;
 
         // Not a memorandum. Unreachable through the register's own rows (it lists memoranda only) but this door is
@@ -12513,6 +12529,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else
             Message = "Cannot convert: the chosen voucher type no longer exists.";
 
+        // Census 4.17 clause (2), wave 15 track kc — when the question was asked FROM THE MEMO'S ALTERATION SCREEN
+        // (the vendor route), a successful conversion pops that screen first: it is altering a voucher that no
+        // longer exists, and a Ctrl+A left on it would refuse with "no longer in this company's books". The pop
+        // is a screen change, which clears the notice bar (OnCurrentScreenChanged), so it runs BEFORE the outcome
+        // is raised below, never after it.
+        if (converted is not null
+            && CurrentScreen == Screen.VoucherEntry
+            && VoucherEntry is { IsAltering: true } altering
+            && altering.AlteringVoucherId == memorandumVoucherId)
+        {
+            BackFromPage();
+        }
+
         // ConvertMemorandum has already put the outcome — the named refusal, or the "Memorandum converted to …"
         // confirmation — on `Message`. It is re-raised as a lifecycle NOTICE because the report page's
         // DataTemplate is typed `x:DataType="vm:ReportsViewModel"` and has no `Message` property at all, so an
@@ -12524,8 +12553,115 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Rebuilt ONLY on success. MemorandumRegister.Build lists memoranda only, so a converted memo must leave
         // the register; a refused conversion changed nothing, and re-running the report would merely throw away
         // the operator's highlight for no reason.
-        if (converted is not null) Reports?.Show(Reports.Kind);
+        //
+        // Wave 15 (kc): the register is now TWO levels (month → list), each its own cascade column, so every
+        // surviving Memorandum Register pane is rebuilt — the month row's count and total move too.
+        if (converted is not null)
+        {
+            Reports?.Show(Reports.Kind);
+            foreach (var column in Columns)
+                if (column.Page is ReportsViewModel { Kind: ReportKind.MemorandumRegister } register
+                    && !ReferenceEquals(register, Reports))
+                    register.Show(register.Kind);
+        }
     }
+
+    // ===================== census 4.17 clause (2), wave 15 track kc: THE VENDOR ROUTE — change the memo's type
+
+    /// <summary>
+    /// Enter on a memorandum of the Memorandum Register's voucher-wise level: opens the memo on the accounting
+    /// alteration screen (the same door Ctrl+Enter uses, <see cref="ShowVoucherAlteration"/>), where a voucher-type
+    /// key converts it. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>, last updated
+    /// October 22, 2026): <i>"You can drill down to individual vouchers and record the actual transaction by
+    /// changing the voucher type and entering the required amount."</i> That the drill lands on the alteration
+    /// screen rather than the read-only detail is ours (IV-459).
+    /// </summary>
+    public VoucherAlterationRequest OpenMemorandumForAlteration(Guid voucherId)
+    {
+        if (Company is null) return VoucherAlterationRequest.NoVoucherHere;
+        if (IsAcceptPromptOpen)
+        {
+            RaiseLifecycleNotice("Answer the question on screen first (Y or N) — Enter does nothing while it is up.");
+            return VoucherAlterationRequest.Refused;
+        }
+
+        if (Company.FindVoucher(voucherId) is not { } voucher) return VoucherAlterationRequest.NoVoucherHere;
+        return ShowVoucherAlteration(voucher);
+    }
+
+    /// <summary>True while the live screen is the alteration of a posted MEMORANDUM — the one screen on which a
+    /// voucher-type key converts rather than opens a fresh voucher (census 4.17 clause (2)).</summary>
+    public bool IsAlteringMemorandum =>
+        CurrentScreen == Screen.VoucherEntry
+        && VoucherEntry is { IsAltering: true } entry
+        && entry.Type.BaseType == VoucherBaseType.Memorandum;
+
+    /// <summary>
+    /// A voucher-type key (F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sales, F9 Purchase, Alt+F5 Debit
+    /// Note, Alt+F6 Credit Note) pressed on a memorandum's alteration screen: CHANGES THE VOUCHER TYPE the memo
+    /// will be recorded as. Nothing is posted here — the header shows the new type and Ctrl+A raises the Y/N
+    /// question (<see cref="RequestConvertMemorandumFromAlteration"/>). The key resolves the company's own active
+    /// series for that kind by rule (<see cref="VoucherTypeResolver.ResolveForEntry"/>), exactly as the same key
+    /// does on a fresh entry. Returns true when the key was consumed (converted or refused by name).
+    /// <para>The keys are OURS (IV-458): the vendor page says "changing the voucher type" and names no key; these
+    /// are this build's own voucher-type keys, reused rather than invented.</para>
+    /// </summary>
+    public bool ChooseMemorandumConvertTarget(VoucherBaseType baseType)
+    {
+        if (Company is null || !IsAlteringMemorandum) return false;
+        var entry = VoucherEntry!;
+
+        var target = VoucherTypeResolver.ResolveForEntry(Company, baseType);
+        if (target is null)
+        {
+            RaiseLifecycleNotice(VoucherTypeResolver.NoActiveTypeMessage(Company, baseType));
+            return true;
+        }
+
+        if (entry.SetMemorandumConvertTarget(target) is { } refusal)
+        {
+            RaiseLifecycleNotice(refusal);
+            return true;
+        }
+
+        ScreenTitle = $"Accounting Voucher Alteration — Memorandum → {target.Name}";
+        return true;
+    }
+
+    /// <summary>
+    /// Ctrl+A on a memorandum's alteration screen after a type key: reads what the screen asks for (the memo's
+    /// own figures, or a re-entered amount on a plain two-line memo — <see cref="VoucherEntryViewModel.TryReadMemorandumConversion"/>)
+    /// and raises the SAME Y/N question the chooser raises, on the same armed slot. "Y" then runs
+    /// <see cref="ConvertPendingMemorandum"/> → <see cref="ConvertMemorandum"/> → <c>LedgerService.ConvertToRegular</c>,
+    /// so the edit log records <see cref="VoucherEditVerb.ConvertMemorandum"/> exactly as on the chooser route.
+    /// </summary>
+    public bool RequestConvertMemorandumFromAlteration(VoucherEntryViewModel entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (Company is null) return false;
+
+        if (!entry.TryReadMemorandumConversion(out var target, out var amount, out var refusal))
+        {
+            entry.Message = refusal;
+            RaiseLifecycleNotice(refusal ?? string.Empty);
+            return false;
+        }
+
+        var memo = Company.FindVoucher(entry.AlteringVoucherId)!;   // TryRead refuses a vanished memo by name
+        _pendingConvertMemorandumId = memo.Id;
+        _pendingConvertTargetTypeId = target!.Id;
+        _pendingConvertAmount = amount;
+        AcceptPromptText = ConvertPromptText(memo, target.Name, amount ?? memo.TotalDebit);
+        IsAcceptPromptOpen = true;
+        return true;
+    }
+
+    /// <summary>The conversion question, worded once for both routes (IV-434: the wording is ours).</summary>
+    private string ConvertPromptText(Voucher memo, string targetName, Apex.Ledger.Money amount) =>
+        $"Convert {VoucherLabel(memo)} to {targetName} for "
+        + $"{amount.Amount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("en-IN"))}? "
+        + "The memorandum counts for nothing today — the converted voucher will move every "
+        + "balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)";
 
     /// <summary>
     /// Alt+C: create the master appropriate to the active screen. On the stock-only Manufacturing Journal and
@@ -15597,6 +15733,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     private void OpenVoucherFromTypeKey(VoucherBaseType baseType)
     {
+        // Census 4.17 clause (2), wave 15 track kc — on a MEMORANDUM's alteration screen the type key CHANGES THE
+        // VOUCHER TYPE (the vendor's "record the actual transaction by changing the voucher type") instead of
+        // refusing as unsaved work. Every other alteration keeps the refusal below.
+        if (ChooseMemorandumConvertTarget(baseType)) return;
+
         if (CurrentScreen == Screen.VoucherEntry && VoucherEntry is { HasUnsavedWork: true } entry)
         {
             RaiseLifecycleNotice(entry.IsAltering

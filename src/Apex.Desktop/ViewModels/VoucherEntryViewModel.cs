@@ -3465,6 +3465,141 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// <summary>The posted voucher being altered, or <see cref="Guid.Empty"/> for a fresh entry.</summary>
     public Guid AlteringVoucherId => _alteringVoucherId;
 
+    // ====================== census 4.17 clause (2), wave 15 track kc — a memorandum's voucher type is CHANGED here
+
+    private VoucherType? _memorandumConvertTarget;
+
+    /// <summary>
+    /// The voucher type a MEMORANDUM being altered on this screen will be recorded as, once the operator changed
+    /// its type with a voucher-type key; null otherwise. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>,
+    /// last updated October 22, 2026): <i>"record the actual transaction by changing the voucher type and entering
+    /// the required amount"</i>. Set by <see cref="SetMemorandumConvertTarget"/>; read by the shell's Ctrl+A, which
+    /// converts through <c>LedgerService.ConvertToRegular</c> rather than altering.
+    /// </summary>
+    public VoucherType? MemorandumConvertTarget => _memorandumConvertTarget;
+
+    /// <summary>True once a memorandum's type was changed on this alteration screen (drives the header badge).</summary>
+    public bool IsConvertingMemorandum => _memorandumConvertTarget is not null;
+
+    /// <summary>The header badge: the type the memorandum becomes, and the key that does it.</summary>
+    public string MemorandumConvertCaption => _memorandumConvertTarget is { } t
+        ? $"→ {t.Name} (Ctrl+A converts)"
+        : string.Empty;
+
+    /// <summary>
+    /// Changes the voucher type this memorandum will be recorded as. Refuses by name (returns the sentence) on a
+    /// screen that is not altering a posted memorandum, and on a target the engine would refuse (inactive, or not
+    /// an accounting kind — <see cref="LedgerService.IsConvertibleTargetBaseType"/>). Nothing is posted here.
+    /// </summary>
+    public string? SetMemorandumConvertTarget(VoucherType target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (!IsAltering || _type.BaseType != VoucherBaseType.Memorandum)
+            return "Only a memorandum being altered can have its voucher type changed.";
+        if (!target.IsActive)
+            return $"'{target.Name}' is inactive; activate it before converting a memorandum into it.";
+        if (!LedgerService.IsConvertibleTargetBaseType(target.BaseType) || VoucherTypeResolver.IsSpecialisedVariant(target))
+            return $"A memorandum cannot be converted into '{target.Name}'; choose an accounting voucher type.";
+
+        _memorandumConvertTarget = target;
+        Message = $"Voucher type changed to {target.Name}. Re-enter the amount if it differs, then press Ctrl+A to "
+                + "convert the memorandum (you will be asked Y/N).";
+        OnPropertyChanged(nameof(MemorandumConvertTarget));
+        OnPropertyChanged(nameof(IsConvertingMemorandum));
+        OnPropertyChanged(nameof(MemorandumConvertCaption));
+        return null;
+    }
+
+    /// <summary>
+    /// Reads what this screen asks the conversion to post. The memorandum's ledgers are carried as posted; what the
+    /// screen may change is <b>the amount</b>:
+    /// <list type="bullet">
+    ///   <item>lines identical to the posted memo (ledger, side, amount, in order) → <paramref name="amount"/> null,
+    ///         converted at the memo's own figures (any memo shape);</item>
+    ///   <item>a plain two-line memo (<see cref="LedgerService.AdmitsAmountChange"/>) whose two lines keep their
+    ///         ledgers and sides and now both carry the SAME new amount → that amount (both legs take it);</item>
+    ///   <item>anything else — a ledger, a side, a line count, the date or the narration changed — is refused by
+    ///         name, so a conversion never silently drops an edit the operator made (IV-460).</item>
+    /// </list>
+    /// </summary>
+    public bool TryReadMemorandumConversion(out VoucherType? target, out Money? amount, out string? refusal)
+    {
+        target = _memorandumConvertTarget;
+        amount = null;
+        refusal = null;
+
+        if (target is null || !IsAltering)
+        {
+            refusal = "The voucher type has not been changed on this screen; nothing to convert.";
+            return false;
+        }
+
+        if (_company.FindVoucher(_alteringVoucherId) is not { } memo)
+        {
+            refusal = "The memorandum being converted is no longer in this company's books — it may have been "
+                    + "deleted meanwhile. Nothing was changed.";
+            return false;
+        }
+
+        if (!IsAsVoucherMode || IsSingleEntry)
+        {
+            refusal = "Switch back to the Dr/Cr grid before converting — the memorandum was not entered in this view.";
+            return false;
+        }
+
+        var keepOthers = "A memorandum is converted with its own ledgers, date and narration; only the amount can be "
+                       + "re-entered here. Press Esc to leave this screen, alter the memorandum and save it (Ctrl+A) "
+                       + "first, then change its voucher type.";
+
+        if (Date != memo.Date)
+        {
+            refusal = "The date was changed. " + keepOthers;
+            return false;
+        }
+
+        var narration = string.IsNullOrWhiteSpace(Narration) ? null : Narration.Trim();
+        if (!string.Equals(narration, memo.Narration?.Trim() is { Length: > 0 } n ? n : null, StringComparison.Ordinal))
+        {
+            refusal = "The narration was changed. " + keepOthers;
+            return false;
+        }
+
+        var keyed = BuildPlainEntryLines();
+        var posted = memo.Lines;
+        var sameShape = keyed.Count == posted.Count
+                        && keyed.Zip(posted).All(p => p.First.LedgerId == p.Second.LedgerId && p.First.Side == p.Second.Side);
+        if (!sameShape)
+        {
+            refusal = "A ledger, a side or a line was changed. " + keepOthers;
+            return false;
+        }
+
+        if (keyed.Zip(posted).All(p => p.First.Amount == p.Second.Amount))
+            return true;   // the memo's own figures
+
+        if (!LedgerService.AdmitsAmountChange(memo))
+        {
+            refusal = "The amount can be re-entered only on a two-line memorandum with no allocations; this one is "
+                    + "converted at its own figures. Press Esc and alter the memorandum first, or put its amounts back.";
+            return false;
+        }
+
+        if (keyed[0].Amount != keyed[1].Amount)
+        {
+            refusal = $"The two lines must carry the same amount (Dr {TotalDebitText} ≠ Cr {TotalCreditText}).";
+            return false;
+        }
+
+        if (keyed[0].Amount <= Money.Zero || !keyed[0].Amount.IsPaisaExact)
+        {
+            refusal = "The converted amount must be greater than zero and exact to the paisa.";
+            return false;
+        }
+
+        amount = keyed[0].Amount;
+        return true;
+    }
+
     // =============================================================== F3 — Company/Tax Registration (census 6.23)
 
     private Guid _gstRegistrationId = GstRegistration.PrimaryId;
