@@ -191,6 +191,9 @@ public sealed class GstIsdCreditService
             // A CANCELLED receipt claims no credit and files no figure, so it must not block a re-entry of the
             // same ISD invoice — otherwise cancelling a mis-keyed receipt would permanently lock its number out.
             if (v.Cancelled) continue;
+            // T2-174 sweep II (IV-413) — KEPT ON PURPOSE: an OPTIONAL receipt still blocks a re-entry of its number.
+            // It claims no credit while Optional, but Ctrl+L can make it Regular at any time; a second Regular
+            // receipt for the same ISD document would then claim that credit twice. Regularise the Optional one.
             var type = _company.FindVoucherType(v.TypeId);
             if (type is null || !type.IsGstStatAdjustmentType) continue;
             return v;

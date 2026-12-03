@@ -119,7 +119,7 @@ internal static class TdsCoverage
     internal static bool ChallanIsLive(Company company, Guid challanId)
     {
         foreach (var voucherId in company.VouchersLinkedToChallan(challanId))
-            if (company.FindVoucher(voucherId) is { Cancelled: false })
+            if (company.FindVoucher(voucherId) is { Cancelled: false, Optional: false })   // T2-174 sweep II (IV-409)
                 return true;
         return false;
     }
