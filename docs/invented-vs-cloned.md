@@ -4757,6 +4757,74 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Unchanged code. `ScenarioMasterReloadedBookTests` creates a scenario with Payment excluded, alters it (rename, un-exclude) and deletes it, each by real keys in a shell that opened the book from disk, each read back off a fresh store. It also checks the effect on a figure: the excluded real Payment of 1,234.57 is out of the scenario-aware closing balance and back in after the alteration. Keys for alter and delete stay ours (IV-302). The Exclude switches recorded in `ScenarioMasterViewModel` against the November 2025 archived page (IV-303) are still not on the live page. |
 | **Tests** | `ScenarioMasterReloadedBookTests.Exclusion_alter_and_delete_by_keys_each_survive_a_fresh_shell_and_move_the_scenario_figure` (mutations S1-S3 each redden it). |
 
+## 2AS. ADDED 2026-12-03 — WAVE 15 TRACK `kd`: LEDGER AND GROUP OUTSTANDINGS (census 11.9), AND THE 11.13 F6-WINDOWS REGRADE PROOF (IV-453..IV-457)
+
+> **This track's block is IV-453..IV-457**, pre-assigned by the wave plan. No schema change.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-03:
+> - `help.tallysolutions.com/manage-receivables-outstanding-tally/` (last updated November 23, 2026): the routes
+>   **"Gateway of Tally > Display More Reports > Statements of Accounts > Outstandings > Ledger"** and **"... >
+>   Outstandings > Group"**; "Select the required customer/supplier ledger from the List of Ledgers."; on the group
+>   view the amounts in the **Credit column represent payables** and those in the **Debit column receivables**;
+>   **"Press F5 (Ledger-wise) to view the outstanding amount for each customer/supplier."**; **"Press Enter on a ledger
+>   to drill down and view the list of outstanding transactions."**; and **"Press F6 (Ageing Method) to configure the
+>   report view as per ageing by bill dates or by due dates"** and set the ageing windows.
+> - `help.tallysolutions.com/tally-prime/analysis-verification/outstandings-tally/` (last updated December 14, 2022):
+>   **"The Ledger Outstandings report displays the details of the Bill-wise and On Account transactions"**, with
+>   Date, Ref No./On Account, Opening Amount, Pending Amount, Due On and Overdue by days; Receivables - Age Wise:
+>   **"Specify the required ageing criteria and press Enter."** This page has no section on Group Outstandings.
+>
+> **What is cloned:** both report kinds (`ReportKind.LedgerOutstandings`, `ReportKind.GroupOutstandings`), the two
+> routes, the List of Ledgers, the Debit = receivable / Credit = payable reading, Enter from a group's ledger to that
+> ledger's outstanding transactions and on to the voucher, F6 basis and windows, F2 / Alt+F2, Ctrl+P, Ctrl+E and the
+> Alt+K token. `PartyOutstandings` (Apex.Ledger) is a view over the one `Outstandings` bill engine and the one
+> `LedgerBalances` closing rule, so no second netting exists.
+
+### IV-453 · **Census 11.13 and 11.9: what was re-proved, and which 11.9 clauses are stale** (wave 15, track kd)
+
+| | |
+|---|---|
+| **Severity** | **None (proof and record). Area: RPT.** |
+| **What TallyPrime does** | The F6 sentence and the ageing-criteria step quoted above. |
+| **What we ship** | **11.13:** unchanged code (wave-10 `gc`, IV-305..IV-309). `OutstandingsAgeingWindowsRegradeTests` saves a book in one shell, opens it in a second shell over a fresh store, reaches Bills Receivable and Overdue Payables with the arrow and Enter keys, types the F6 windows into the criteria boxes, and reads the re-aged figures off the report. **11.9, re-checked on 9837f81:** the "dedicated page Screen / null report context" clause is **stale**. W-V2 re-homed Receivables / Payables onto `ReportKind`s with a live report context (`RehomedReportSurfaceTests`), and both new kinds are report contexts too (asserted in the group test). Ctrl+P, Ctrl+E, F2/Alt+F2 and Alt+K work on them. F12 has its period half only, and Alt+F12 says it cannot act (W-V2's own count). The "no reminder letter / no confirmation of accounts" clause is **stale as an absence**: both are shipped by the multi-account print (`MultiAccountDocumentKind.ReminderLetter`, `ConfirmationOfAccounts`, census 12.7). Their wording is ours under ruling 9. Neither is reached from the Outstandings report itself. |
+| **Tests** | `OutstandingsAgeingWindowsRegradeTests.Bills_receivable_F6_due_date_windows_typed_by_keyboard_re_age_the_reloaded_book`, `Overdue_payables_F6_bill_date_windows_typed_by_keyboard_put_a_bill_on_its_edge` (mutations M1, M2 each redden one). |
+
+### IV-454 · **The Ledger Outstandings total is the ledger's own closing; On Account is the remainder** (wave 15, track kd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: RPT.** |
+| **What TallyPrime does** | Lists the Bill-wise and On Account transactions. The page does not say how On Account is computed. |
+| **What we ship** | `LedgerOutstandings.SignedTotal` = `LedgerBalances.SignedClosing` as of the report date. **On Account** = that closing minus the open bills' pending, shown on its own side. The report can never total to a figure the ledger does not hold. Opening balances, lines posted without allocations and explicit On Account allocations all land in that one row. A ledger that does not keep bill-by-bill shows its whole closing On Account and no bills, the same selection Bills Receivable / Payable make. |
+| **Tests** | `LedgerGroupOutstandingsTests.Ledger_outstandings_lists_each_open_bill_and_the_on_account_money_and_totals_to_the_ledger_closing`, `A_ledger_without_bill_by_bill_is_wholly_on_account` (mutation M3 reddens six tests). |
+
+### IV-455 · **Group Outstandings opens straight on the ledger-wise level; there is no F5 toggle** (wave 15, track kd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: partial clone. Area: RPT.** |
+| **What TallyPrime does** | The group view has an **F5 (Ledger-wise)** toggle to show the amount per customer or supplier, then Enter on a ledger drills to its transactions. |
+| **What we ship** | The group view always shows the ledger-wise level: every ledger under the group, at any depth, whose closing is non-zero or which still has an open bill, in name order. Each row shows the closing in Debit or Credit, the open-bill count and the overdue part. Below the total is the ageing of all those bills, with receivables in Debit and payables in Credit. **F5 is not bound** on this view. Enter on a ledger opens its Ledger Outstandings as a drill column, carrying the group view's as-of date and F6 basis and windows, so the ledger total matches the row. Esc returns to the group. |
+| **Tests** | `Group_outstandings_lists_every_ledger_under_the_group_with_its_debit_or_credit_closing_and_ageing` (M7), `Outstandings_Group_then_Enter_on_a_ledger_then_Enter_on_a_bill_by_keyboard_on_a_fresh_store` (M4, M6c), `A_group_drill_carries_the_F2_as_of_and_the_F6_windows_into_the_ledger_view_on_a_fresh_store` (M8). |
+
+### IV-456 · **The six bill facts sit in one label plus a Dr/Cr column, not six grid columns** (wave 15, track kd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: layout. Area: RPT.** |
+| **What TallyPrime does** | Date, Ref No./On Account, Opening Amount, Pending Amount, Due On, Overdue by days. |
+| **What we ship** | Each bill row is "date  reference" with a secondary line "Opening …  ·  Due …  ·  N days overdue / not overdue  ·  ageing window". The pending amount sits in the ledger's natural Debit or Credit column. The CSV writes the same text, so the egress columns are Particulars, Debit and Credit. The ageing heading row adds "(windows set on F6)" when the operator set windows, because the CSV has no subtitle. |
+| **Tests** | `Csv_bytes_carry_the_ledger_and_group_figures_in_their_debit_and_credit_columns`, `The_printed_page_draws_the_ledger_figures`, `Outstandings_Ledger_picker_then_F6_criteria_re_age_and_Ctrl_E_writes_the_csv_on_a_fresh_store`. |
+
+### IV-457 · **Which ledgers the List of Ledgers offers, and what a saved view does not keep** (wave 15, track kd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent, plus one known gap. Area: RPT.** |
+| **What TallyPrime does** | "Select the required customer/supplier ledger from the List of Ledgers." |
+| **What we ship** | The picker lists the ledgers under Sundry Debtors or Sundry Creditors at any depth, plus any other ledger that keeps bill-by-bill. A bare letter filters it, as on the Account Books pickers. The Group picker lists every group. The picker column titles are "Ledger Outstandings" and "Group Outstandings", because "Ledger" already names the Account Books picker. **Known gap:** like Group Summary, an Alt+K saved view stores the kind token but not the ledger or group. Re-applying it opens the kind with a "Choose a ledger / group" line, so the operator must go through the picker again. Fixing this needs a master field on `SavedReportView`, which was out of scope here. |
+| **Tests** | `Outstandings_Ledger_picker_then_F6_criteria_re_age_and_Ctrl_E_writes_the_csv_on_a_fresh_store` (asserts the Sales ledger is not offered; mutation M9 reddens it). |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where
