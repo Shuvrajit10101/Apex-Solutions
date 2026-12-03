@@ -23935,6 +23935,68 @@
                        Text="{Binding AcceptPromptText}"/>
         </Border>
 
+        <!-- ============ Memorandum Register: Convert Memorandum chooser (census 4.17 clause 1) ============
+             Opened by bare C on the Memorandum Register. The vendor converts a memo by "changing the voucher type
+             and entering the required amount" (help.tallysolutions.com/memorandum-voucher/); this overlay is
+             where the operator chooses the type and confirms or re-enters the amount. Keyboard-only: Up/Down move
+             the type highlight, the amount box holds the caret, Enter raises the Y/N confirmation, Esc closes.
+             Declared BEFORE Go To so an Alt+G raised over it paints on top. The overlay itself is OURS (IV-428). -->
+        <Grid Grid.Row="0" Grid.RowSpan="4" IsVisible="{Binding IsConvertMemorandumOpen}" Background="#66000000">
+            <Border Width="560" MaxHeight="480" VerticalAlignment="Top" Margin="0,90,0,0"
+                    Background="White" BorderBrush="{StaticResource BrandNavy}" BorderThickness="2"
+                    BoxShadow="0 6 18 0 #40000000">
+                <ContentControl Content="{Binding ConvertMemo}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:ConvertMemorandumViewModel">
+                            <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto">
+                                <Border Grid.Row="0" Background="{StaticResource BrandNavy}" Padding="12,7">
+                                    <TextBlock Text="Convert Memorandum" Foreground="White" FontWeight="Bold"
+                                               FontSize="14"/>
+                                </Border>
+                                <TextBlock Grid.Row="1" Margin="10,8,10,2" FontSize="12" FontWeight="SemiBold"
+                                           TextWrapping="Wrap" Text="{Binding MemoLabel}"/>
+                                <TextBlock Grid.Row="2" Margin="10,6,10,2" FontSize="11" Foreground="#6A6A6A"
+                                           Text="Convert into voucher type:"/>
+                                <ScrollViewer Grid.Row="3" Margin="10,0" MaxHeight="260">
+                                    <ItemsControl Name="ConvertMemoTargets" ItemsSource="{Binding Targets}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ConvertMemorandumTarget">
+                                                <Border Padding="8,3"
+                                                        Background="{Binding IsSelected,
+                                                                    Converter={StaticResource SelBrush}}">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12.5"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <Grid Grid.Row="4" Margin="10,8,10,2" ColumnDefinitions="Auto,*">
+                                    <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12"
+                                               Margin="0,0,8,0" Text="Amount:"/>
+                                    <TextBox Grid.Column="1" Name="ConvertMemoAmountBox"
+                                             Text="{Binding AmountText, Mode=TwoWay}"
+                                             IsReadOnly="{Binding !CanEditAmount}"
+                                             AttachedToVisualTree="OnConvertMemoAmountAttached"/>
+                                </Grid>
+                                <TextBlock Grid.Row="5" Margin="10,2,10,2" FontSize="10.5" Foreground="#6A6A6A"
+                                           TextWrapping="Wrap" Text="{Binding AmountNote}"/>
+                                <StackPanel Grid.Row="6" Margin="10,4,10,10" Spacing="2">
+                                    <TextBlock FontSize="11" FontStyle="Italic" TextWrapping="Wrap"
+                                               Foreground="{StaticResource AlertRed}"
+                                               Text="{Binding Error}"
+                                               IsVisible="{Binding Error,
+                                                           Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                    <TextBlock Text="↑ ↓ to choose the type · Enter to convert · Esc to close"
+                                               FontSize="10.5" Foreground="#6A6A6A"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+            </Border>
+        </Grid>
+
         <!-- ============ W2-14 (census 14.1): Go To (Alt+G) ============
              Spans every row and is declared LAST so it floats OVER whatever is on screen — the vendor's framing
              is "without having to move out of the screen you have already opened", so the screen underneath is

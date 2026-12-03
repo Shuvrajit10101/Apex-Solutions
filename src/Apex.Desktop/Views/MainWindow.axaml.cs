@@ -226,6 +226,22 @@ public partial class MainWindow : Window
             }
         }
 
+        // Census 4.17 clause (1) — the CONVERT MEMORANDUM chooser owns Up / Down / Enter / Escape while it is up,
+        // for Go To's reason above: without it Down would arrow the register hidden behind the overlay and Enter
+        // would drill it. Every other key reaches the focused amount box. Sits AFTER the Go To block so an Alt+G
+        // raised over the chooser owns the keys until it closes. The overlay and these keys are OURS (IV-428): the
+        // vendor names no key for the conversion.
+        if (vm.IsConvertMemorandumOpen && !vm.IsGoToOpen)
+        {
+            switch (e.Key)
+            {
+                case Key.Down: vm.ConvertMemo!.MoveDown(); e.Handled = true; return;
+                case Key.Up: vm.ConvertMemo!.MoveUp(); e.Handled = true; return;
+                case Key.Enter: vm.ConfirmConvertMemorandumChoice(); e.Handled = true; return;
+                case Key.Escape: vm.CloseConvertMemorandum(); e.Handled = true; return;
+            }
+        }
+
         // WI-3: Ctrl+Enter on a master LIST row opens that master for ALTERATION. This must sit ahead of every
         // other Enter arm below — the plain-Enter drill immediately after ignores modifiers, and the
         // IsMasterAcceptScreen arm in the switch would otherwise raise "Accept Stock Item? (Y/N)" instead. The VM
@@ -2580,6 +2596,17 @@ public partial class MainWindow : Window
     private void OnGoToSearchBoxAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
         if (sender is TextBox box) box.Focus();
+    }
+
+    /// <summary>Census 4.17 clause (1) — the caret goes to the convert chooser's amount box as it opens, so the
+    /// operator can re-enter the amount at once (Up/Down still move the type highlight; see OnKeyDown).</summary>
+    private void OnConvertMemoAmountAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is TextBox box)
+        {
+            box.Focus();
+            box.SelectAll();
+        }
     }
 
     /// <summary>
