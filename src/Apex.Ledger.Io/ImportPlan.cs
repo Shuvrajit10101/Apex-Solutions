@@ -1082,6 +1082,9 @@ internal sealed class ImportPlan
             t.AddEWayBillRecord(record);
             journal.RecordEWayBillRecord(record);
         }
+        // 🔴 T2-179 (wave 15, IV-438): a CREDIT note linked to a PURCHASE original never reaches this loop — the
+        // pre-flight (CompanyImportService.ValidateCreditDebitNoteLinks) refuses the whole batch by name first, the
+        // import twin of the screen's T2-164 refusal. Every link registered here has passed that direction check.
         foreach (var l in _model.Payload.CreditDebitNoteLinks)
         {
             if (MapVoucher(l.CdnVoucherId) is not { } cdnv) continue; // orphan — CDN voucher not imported
