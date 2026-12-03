@@ -164,7 +164,9 @@ public sealed class TcsService
         var sum = 0m;
         foreach (var v in _company.Vouchers)
         {
-            if (v.Cancelled) continue;
+            // T2-174 sweep II (IV-411): an Optional voucher is not on the books until Ctrl+L, so it does not count toward a
+            // later posting's threshold. Regularising it does NOT re-carve vouchers posted meanwhile (see IV-411).
+            if (v.Cancelled || v.Optional) continue;
             if (v.Date < fyStart || v.Date > date) continue;
             foreach (var line in v.Lines)
             {

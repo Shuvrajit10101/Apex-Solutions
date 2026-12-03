@@ -3240,7 +3240,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // effect. Filtering on the RECEIPT VOUCHER rather than on the record, because the record has no flag.
         foreach (var a in _company.AdvanceReceipts
                      .Where(a => a.AdjustedAgainstInvoiceVoucherId is null && a.RefundVoucherId is null
-                         && _company.FindVoucher(a.ReceiptVoucherId) is { Cancelled: false }))
+                         // T2-174 sweep II (IV-412): an Optional receipt booked no advance tax until Ctrl+L.
+                         && _company.FindVoucher(a.ReceiptVoucherId) is { Cancelled: false, Optional: false }))
             OutstandingAdvances.Add(new AdvanceReceiptOption { Receipt = a, Display = AdvanceDisplay(a) });
         SelectedOutstandingAdvance = OutstandingAdvances.FirstOrDefault();
 
@@ -5171,7 +5172,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return $"This voucher withheld {pin.PostedTdsAmount} of {pin.SectionCode} TDS. Nothing on this grid has "
                  + $"moved the party's gross of {pin.RestoredGross}, and yet the same section now computes "
                  + $"{carve.TdsAmount} — a voucher cancelled, deleted or re-dated since posting has changed the "
-                 + "year's aggregate for this deductee, the section's threshold has been altered on its Nature of "
+                 // IV-415 (wave 14 jb review): an Optional voucher no longer counts toward the aggregate (IV-411),
+                 // so making a sibling Regular with Ctrl+L, or Optional, moves it too — and that must be named here.
+                 + "year's aggregate for this deductee, a voucher for this deductee made Regular (Ctrl+L) or made "
+                 + "Optional (an Optional voucher does not count toward it) has changed it, the section's threshold "
+                 + "has been altered on its Nature of "
                  + "Payment master, or a master edit has moved the assessable base. "
                  + "Re-computing would restate a deduction that has already been reported, so it is refused. Amend "
                  + "the gross if the supply itself changed.";
