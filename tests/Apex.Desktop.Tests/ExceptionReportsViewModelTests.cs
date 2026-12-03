@@ -194,10 +194,21 @@ public sealed class ExceptionReportsViewModelTests : IDisposable
                 new EntryLine(cash.Id, Money.FromRupees(1000m), DrCr.Credit),
             }));
 
-        var vm = new ReportsViewModel(c, ReportKind.MemorandumRegister);
+        var top = new ReportsViewModel(c, ReportKind.MemorandumRegister);
 
-        Assert.Equal("Memorandum Register", vm.Title);
-        Assert.True(vm.IsAccountingReport);
+        Assert.Equal("Memorandum Register", top.Title);
+        Assert.True(top.IsAccountingReport);
+        // Wave 15 (kc, census 4.17 clause 2): the top level is MONTH-WISE — April carries the one memo, and the
+        // journal is not counted.
+        var april = top.Rows.Single(r => r.DrillPeriod is { } p && p.From.Month == 4 && p.From.Year == 2024);
+        Assert.Equal("1 memorandum", april.Secondary);
+        Assert.Equal(IndianFormat.Amount(Money.FromRupees(2500m)), april.Amount);
+        Assert.Equal(Guid.Empty, april.DrillVoucherId);
+
+        // The voucher-wise level (what the month drills to) lists the memo itself.
+        var vm = new ReportsViewModel(c, ReportKind.MemorandumRegister,
+            period: new PeriodRange(april.DrillPeriod!.Value.From, april.DrillPeriod!.Value.To), registerVoucherLevel: true);
+        Assert.Equal("Memorandum Register — Apr-2024", vm.Title);
 
         var row = vm.Rows.Single(r => r.Particulars.Contains("Memo No. 7"));
         Assert.Contains("12-Apr-2024", row.Particulars);

@@ -170,15 +170,18 @@ public sealed class ReportBatchW46Tests : IDisposable
     /// <para>Fails on main: <c>Drill</c> has no arm for either kind, so Enter leaves the report where it is and
     /// <c>vm.VoucherDetail</c> stays null.</para>
     /// </summary>
+    /// <para>Wave 15 (kc, census 4.17 clause 2): the Memorandum Register is now month-wise and its memo rows open
+    /// the memo in ALTERATION (the vendor's "drill down to individual vouchers and record the actual transaction by
+    /// changing the voucher type"), so the memorandum half of this theory moved to
+    /// <see cref="Enter_on_a_memorandum_register_month_then_memo_opens_the_memo_in_alteration"/>.</para>
     [AvaloniaTheory]
-    [InlineData(ReportKind.MemorandumRegister)]
     [InlineData(ReportKind.ReversingJournalRegister)]
     public void Enter_on_a_provisional_register_row_opens_the_voucher_that_row_names(ReportKind kind)
     {
         var vm = NewCompany("Provisional Drill");
         var c = vm.Company!;
-        var (memo, reversing) = PostProvisionalPair(c);
-        var expected = kind == ReportKind.MemorandumRegister ? memo : reversing;
+        var (_, reversing) = PostProvisionalPair(c);
+        var expected = reversing;
 
         var window = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
         window.Show();
@@ -211,6 +214,51 @@ public sealed class ReportBatchW46Tests : IDisposable
     }
 
     /// <summary>
+    /// Wave 15 (kc, census 4.17 clause 2) — the memorandum half: Enter on the MONTH opens the month's list as a new
+    /// column, and Enter on the memo opens it on the alteration screen (a further column), the books unmoved.
+    /// <para>Mutation K2 (the Drill arm raises DrillToVoucherRequested for a memo row, as before) reddens this:
+    /// the screen is VoucherDetail, not VoucherEntry.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void Enter_on_a_memorandum_register_month_then_memo_opens_the_memo_in_alteration()
+    {
+        var vm = NewCompany("Memo Drill Alter");
+        var c = vm.Company!;
+        var (memo, _) = PostProvisionalPair(c);
+
+        var window = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
+        window.Show();
+        Pump(window);
+
+        vm.OpenReport(ReportKind.MemorandumRegister);
+        Pump(window);
+        Assert.DoesNotContain(vm.Reports!.Rows, r => r.DrillVoucherId != Guid.Empty);   // month rows only
+        var month = vm.Reports!.Rows.Single(r => r.DrillPeriod is { } p && p.From <= memo.Date && memo.Date <= p.To);
+        vm.Reports!.SelectedRow = month;
+        Pump(window);
+        var before = vm.Columns.Count;
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Pump(window);
+        Assert.Equal(Screen.Report, vm.CurrentScreen);
+        Assert.Equal(before + 1, vm.Columns.Count);
+        var row = Assert.Single(vm.Reports!.Rows.Where(r => r.DrillVoucherId != Guid.Empty));
+        Assert.Equal(memo.Id, row.DrillVoucherId);
+
+        vm.Reports!.SelectedRow = row;
+        Pump(window);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Pump(window);
+
+        Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+        Assert.True(vm.VoucherEntry!.IsAltering);
+        Assert.Equal(memo.Id, vm.VoucherEntry!.AlteringVoucherId);
+        Assert.Equal(before + 2, vm.Columns.Count);
+
+        window.Close();
+    }
+
+    /// <summary>
     /// The drill must not have been bought by turning either register into a book entry. A memorandum and a
     /// reversing journal are PROVISIONAL (<c>LedgerBalances.IsProvisionalBaseType</c>): drilling into one and
     /// coming back must leave the Trial Balance exactly where it was, or the "fix" has changed the books.
@@ -229,20 +277,29 @@ public sealed class ReportBatchW46Tests : IDisposable
         window.Show();
         Pump(window);
 
-        foreach (var kind in new[] { ReportKind.MemorandumRegister, ReportKind.ReversingJournalRegister })
-        {
-            vm.OpenReport(kind);
-            Pump(window);
-            vm.Reports!.SelectedRow = vm.Reports!.Rows.First(r => r.DrillVoucherId != Guid.Empty);
-            Pump(window);
-            window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
-            Pump(window);
-            Assert.Equal(Screen.VoucherDetail, vm.CurrentScreen);
-            vm.Back();
-            Pump(window);
-            vm.Back();
-            Pump(window);
-        }
+        // The reversing journal drills to its read-only detail.
+        vm.OpenReport(ReportKind.ReversingJournalRegister);
+        Pump(window);
+        vm.Reports!.SelectedRow = vm.Reports!.Rows.First(r => r.DrillVoucherId != Guid.Empty);
+        Pump(window);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Pump(window);
+        Assert.Equal(Screen.VoucherDetail, vm.CurrentScreen);
+        vm.Back();
+        Pump(window);
+        vm.Back();
+        Pump(window);
+
+        // Wave 15 (kc): the memorandum drills month → list → the memo in alteration; leaving it with Esc (no
+        // type key, no Ctrl+A) must leave the books exactly where they were.
+        Fixtures.MemorandumRegisterNav.OpenOnMonthList(vm, window, c.BooksBeginFrom);
+        vm.Reports!.SelectedRow = vm.Reports!.Rows.First(r => r.DrillVoucherId != Guid.Empty);
+        Pump(window);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Pump(window);
+        Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+        vm.Back();
+        Pump(window);
 
         var after = TrialBalance.Build(c, new ReportOptions());
         Assert.Equal(before.TotalDebit, after.TotalDebit);
