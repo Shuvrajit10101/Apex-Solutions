@@ -269,6 +269,12 @@ public sealed class MemorandumVendorRouteTests
             Assert.Equal(Screen.Report, vm.CurrentScreen);                  // the alteration column was popped
             Assert.Contains("converted to Payment", vm.Notice);
             Assert.DoesNotContain(vm.Reports!.Rows, r => r.DrillVoucherId == memoId);
+            // The month-level pane to the left is rebuilt too: the memo's month now counts none (mutation K17, the
+            // surviving-pane rebuild loop in ConvertPendingMemorandum deleted, leaves it at "1 memorandum").
+            var monthPane = vm.Columns.Select(c => c.Page).OfType<ReportsViewModel>()
+                .Single(p => p.Kind == ReportKind.MemorandumRegister && p.Title == "Memorandum Register");
+            Assert.Equal("0 memoranda",
+                monthPane.Rows.Single(r => r.DrillPeriod is { } p && p.From <= memoDate && memoDate <= p.To).Secondary);
             window.Close();
             window = null;
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
