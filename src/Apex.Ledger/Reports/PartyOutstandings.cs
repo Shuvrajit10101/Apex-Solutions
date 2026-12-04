@@ -217,11 +217,13 @@ public static class PartyOutstandings
                     closing[line.LedgerId] = running + line.Signed;
         }
 
-        // Census 11.9 review F1 (IV-454): ONE voucher pass for EVERY open bill of the bill-wise members, the
-        // opposite-side ones (named Advances, over-settled bills) included — the same bills Ledger Outstandings lists
-        // for each party, so the count here is the count of bill rows there. The bill-wise selection is the one
-        // Outstandings.Build makes.
-        var billWise = members.Where(m => m.MaintainBillByBill).ToList();
+        // Census 11.9 review F1 (IV-454): ONE voucher pass for EVERY open bill, the opposite-side ones (named
+        // Advances, over-settled bills) included — the same bills Ledger Outstandings lists for each party, so the
+        // count here is the count of bill rows there. The pass runs over EVERY bill-wise ledger of the company, the
+        // exact selection Outstandings.Build made here before, so a malformed book (a bill-wise party whose group is
+        // gone) still refuses the view through the scoped guard rather than being silently passed over
+        // (ScopedOutstandingsGuardTests); rows are then taken for the members only.
+        var billWise = company.Ledgers.Where(m => m.MaintainBillByBill).ToList();
         var billsByLedger = billWise.Count == 0
             ? new Dictionary<Guid, IReadOnlyList<OutstandingBill>>()
             : Outstandings.AllOpenBillsFor(company, billWise, asOf);
