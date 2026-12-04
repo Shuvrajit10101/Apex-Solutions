@@ -365,7 +365,7 @@ public sealed partial class NatureOfPaymentMasterViewModel : ViewModelBase, IMas
         if (posted > 0)
             Message += $" {(posted == 1 ? "1 voucher" : $"{posted} vouchers")} already posted under this section "
                      + $"{(posted == 1 ? "keeps" : "keep")} the figures {(posted == 1 ? "it was" : "they were")} "
-                     + "withheld at, and the new rate or threshold would change "
+                     + "withheld at, and the new rate, threshold or transporter option would change "
                      + $"{(posted == 1 ? "its" : "their")} deduction. Every alteration re-computes a voucher's TDS, "
                      + $"so altering {(posted == 1 ? "that voucher" : "any of them")} is now refused.";
         _onChanged();

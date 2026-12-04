@@ -98,13 +98,18 @@ public static class NatureOfPaymentRules
                 // count must too. Old-vs-new alone also counted a voucher a RESTORING alteration (back to the rate it
                 // was posted at) makes alterable again, and the save then told the operator that altering it "is now
                 // refused" (NatureOfPaymentMovedByGrandfatheringTests.Restoring_the_rate_..._does_not_count_it).
-                var refusedAfter = after.RateBasisPoints != t.RateBasisPoints || after.TdsAmount != t.TdsAmount;
+                // T2-188 (wave 15 kb review): ApplyReCarve also refuses a change of the Exempt-in-lieu-of-PAN stamp
+                // (TdsPin.PostedExemptInLieuOfPan), so flipping F12 Allow transporter category moves a below-threshold
+                // transporter voucher (TDS 0 both ways) into the refused set — counted here so the count matches.
+                var refusedAfter = after.RateBasisPoints != t.RateBasisPoints || after.TdsAmount != t.TdsAmount
+                                   || after.ExemptInLieuOfPan != t.ExemptInLieuOfPan;
                 // 🔴 T2-186 (2) (wave 15, track kb, IV-446): count only a voucher this alteration NEWLY refuses. One
                 // that drift had already made unalterable (its old-terms outcome already differs from what it was
                 // posted at) is refused before the save and after it, so "is now refused" would blame this save for
                 // it — whether or not the new terms move its outcome again. Given !refusedBefore, `before` equals the
                 // posted figures, so refusedAfter already implies before != after (the T2-186 (1) condition).
-                var refusedBefore = before.RateBasisPoints != t.RateBasisPoints || before.TdsAmount != t.TdsAmount;
+                var refusedBefore = before.RateBasisPoints != t.RateBasisPoints || before.TdsAmount != t.TdsAmount
+                                    || before.ExemptInLieuOfPan != t.ExemptInLieuOfPan;
                 if (refusedAfter && !refusedBefore)
                 {
                     moved.Add(v);
