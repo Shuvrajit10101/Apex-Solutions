@@ -4757,6 +4757,70 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Unchanged code. `ScenarioMasterReloadedBookTests` creates a scenario with Payment excluded, alters it (rename, un-exclude) and deletes it, each by real keys in a shell that opened the book from disk, each read back off a fresh store. It also checks the effect on a figure: the excluded real Payment of 1,234.57 is out of the scenario-aware closing balance and back in after the alteration. Keys for alter and delete stay ours (IV-302). The Exclude switches recorded in `ScenarioMasterViewModel` against the November 2025 archived page (IV-303) are still not on the live page. |
 | **Tests** | `ScenarioMasterReloadedBookTests.Exclusion_alter_and_delete_by_keys_each_survive_a_fresh_shell_and_move_the_scenario_figure` (mutations S1-S3 each redden it). |
 
+## 2AP. ADDED 2026-12-03 — WAVE 15 TRACK `ka`: GST LEGACY NOTE DIRECTION — THE IMPORT REFUSAL, THE CREDIT-NOTES-AGAINST-PURCHASES FINDER, THE T2-191 PROBE AND THE O1-O4 GROUNDING NOTE (census 6.12; T2-166 purchase limb, T2-179, T2-191; IV-438..IV-442)
+
+> **This track's block is IV-438..IV-442.** The section letter `2AP` is the wave plan's pre-assignment. IV-436 and
+> IV-437 (reserved by wave-14 track `jd`) stay unused.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-03:
+> - `help.tallysolutions.com/tally-prime/gst-purchase/record-a-debit-note-under-gst/` (last updated November 25, 2026):
+>   *"When you have to return goods to the supplier, you can record such returns using a Debit Note in TallyPrime."*
+>   It also says to enter the supplier's credit note number on that Debit Note. It does not describe recording a purchase
+>   adjustment on a Credit Note voucher.
+> - `help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/` (last updated April 15, 2026), for O1-O4
+>   (IV-442). It names Ctrl+J (Exception Reports) as the place to "view such vouchers and take action".
+> - `help.tallysolutions.com/tally-prime/gstr-9-9c/file-gstr-9-tally/` (last updated November 18, 2026), the page the brief
+>   named, read by content. It is about the portal filing steps. It does not cover the drill-down, F5, the Registration
+>   Period View or the rate cell.
+>
+> **No schema change.**
+
+### IV-438 · **The import refuses a Credit Note linked to a Purchase, by name, all-or-nothing** (wave 15, track ka — T2-179)
+
+| | |
+|---|---|
+| **Severity** | **LOW (legacy / hand-built files only). Class: cloned rule, our wording. Area: IMP / GST.** |
+| **What TallyPrime does** | A purchase return, or a supplier's credit note against a purchase, is recorded on a **Debit Note** (page above). The vendor's screen gives no route to a Credit Note against a purchase. |
+| **What we shipped** | Since T2-164 (wave 11) the voucher screen offers a Credit Note sales originals only. The canonical import still registered every `CreditDebitNoteLink` with no direction check (`ImportPlan.cs` ~1085). A file exported before wave 11, or written by hand, therefore brought the refused shape back. |
+| **What we ship now** | `CompanyImportService.ValidateCreditDebitNoteLinks` refuses, as a pre-flight error, any CREDIT note whose original resolves (batch voucher, a batch type re-used by name, or a voucher already in the target) to a PURCHASE. The error names the note and the purchase (type, number, date), gives the remedy (cancel it, re-enter it as a Debit Note, export again) and points to the finder (IV-439). Nothing is imported. A Debit Note linked to the same purchase still imports. The wording is ours. |
+| **Tests** | `CreditNoteOnPurchaseImportRefusalTests` (Io): the refusal by name in XML and JSON with the target untouched; a Debit Note on the same purchase imports; a purchase already in the target is resolved and refused. Mutation M1 (`false &&` on the guard) reddens 3 of 4. |
+
+### IV-439 · **Legacy credit notes on purchases are kept as posted, and a finder explains them** (wave 15, track ka — T2-166 purchase limb, T2-179)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (the figure is a 9C 5R difference). Class: OURS — a decision where the vendor is silent, because its screen cannot key the shape. Area: GST / RPT.** |
+| **What TallyPrime does** | Cannot create the shape (IV-438), so it has no report for it. |
+| **What we ship** | **The return engines are NOT changed.** An exempt legacy Credit Note with no Output-tax leg linked to a purchase is still read as the supplier's document and skipped in 3.1(c) and GSTR-1 (`Gstr3b.cs` ~722, comment now says "DECIDED, NOT FIXED"). If it posted to a Sales ledger, the books still move, so GSTR-9C 5R carries **−37,035 paisa** on the T2-166 fixture. That is a genuine books-vs-returns difference, not an engine error. Re-filing history through a changed predicate was rejected: a book's figures would change after the fact. A TAXED legacy twin posts Output tax and is filed as our outward note (3.1(a) −37,035 taxable, −3,333 / −3,333 CGST / SGST, one GSTR-1 cdnr row, 5R 0). **New report: Gateway > Exception Reports > Credit Notes against Purchases** (Regular dealers only; also reachable by Alt+G). It lists each such note in the annual-return window: date, number, party, the original purchase, how the returns read it, its 3.1(a) taxable / tax, 3.1(c), books turnover and 9C 5R effect, plus a Total row and a footnote giving the remedy. The 5R column uses the engines' own predicates (`IsInwardLinkedCreditDebitNote`, `InvoiceTaxableValue`, `Gstr3b.ExemptValueOf`, the P&L income rule), so Σ 5R effect equals the filed 5R. The report name, the columns and the menu placement are ours. |
+| **Tests** | `CreditNotesAgainstPurchasesReloadTests` (Persistence, reloaded through a fresh `SqliteCompanyStore`, figures read off the 3B / GSTR-1 / 9C JSON bytes): the exempt note's row 5R == filed 5R == −37,035; the taxed twin's 3.1(a) columns == filed 3.1(a); a cancelled note is not listed; the controls (a Debit Note on the purchase, a Credit Note on a sale) are not listed. `CreditNotesAgainstPurchasesMixedNoteTests` (Persistence, same method): a mixed note (one taxed and one exempt line) files 3.1(a) −37,035 and 3.1(c) −37,035, and the row's 3.1(c) and 5R (0) columns equal the filed figures. Without it, dropping the 3.1(c) term from the 5R formula survived every test (mutation K4-M1); with it, the same mutation reddens the test (K4-M1b). `CreditNotesAgainstPurchasesFinderTests` (Desktop): reached by arrow keys and Enter through Exception Reports and by Alt+G; the exported row carries the 5R; a GST-off company is not offered the row. Mutations M2-M7b and M8b-M11b redden them (`Apex-Review-Artifacts/w15/ka-mutations.log`). `CreditNotesAgainstPurchasesWindowTests` (Persistence, added at review): the next year's finder does not list the note and that year's filed 9C 5R is 0. Dropping the finder's lower date bound survived every other test (reviewer mutation R-M4) and reddens this one (R-M4b, `Apex-Review-Artifacts/w15/rka/rka-mutations.log`). Its second test (added at verification) pins the upper bound: the previous year's finder does not list the note and that year's filed 9C 5R is 0. Widening the finder's `to` to the end of time survived every other test (verifier mutation V-M3) and reddens it (V-M3b, `Apex-Review-Artifacts/w15/vka/vka-mutations.log`). The finder's registration, outward reverse-charge and Stock-in-Hand filters copy the engines' own and are still unpinned (R-M3, R-M5, R-M6 survived). |
+
+### IV-440 · **The finder sits under Exception Reports; the vendor's Ctrl+J Exception Reports set does not include it** (wave 15, track ka)
+
+| | |
+|---|---|
+| **Severity** | **None (placement). Class: route divergence. Area: RPT.** |
+| **What TallyPrime does** | The annual computation page sends the operator to "Ctrl+J (Exception Reports) to view such vouchers and take action" for vouchers the return cannot read. It names no Credit-Notes-against-Purchases report. |
+| **What we ship** | The row is added to the Gateway "Exception Reports" column (`BuildExceptionReportsColumn`), gated `ReportFeatureGate.RegularGstDealer`, next to Overdue Receivables / Payables. It is not added to the Day Book Ctrl+J picker or the GST-return Ctrl+J panels. The vendor's direction ("view such vouchers and take action") is cloned; the location is ours. |
+| **Tests** | `CreditNotesAgainstPurchasesFinderTests.The_exception_reports_menu_reaches_the_finder_by_keyboard`, `A_company_without_gst_is_not_offered_the_row` (mutations M8b, M9b). |
+
+### IV-441 · **T2-191 measured: IV-399's demotion does not reach an inward reverse-charge purchase's return** (wave 15, track ka)
+
+| | |
+|---|---|
+| **Severity** | **None for the return (measured). Area: GST.** |
+| **What TallyPrime does** | Not stated for this combination. |
+| **What we measured** | A reverse-charge Legal Fees purchase of ₹4,321.07 from an unregistered intra-state advocate, keyed on the real Purchase screen in **Accounting Invoice** and **As Voucher** modes. The ledger shapes were an explicit 18% block, a rate-less block under a group declaring 18%, and a rate-less block with an unresolved walk. On the book reloaded through a fresh `CompanyStorage`, GSTR-3B **3.1(d)** and **4(A)(3)** file **38,890 / 38,889** paisa (CGST / SGST) in all six cases. The domestic reverse-charge rate comes from the notified category (`RcmService.Resolve`), not the walk, so an unresolved walk still self-accounts. **Two observations, measured and NOT pinned:** (a) the reloaded voucher prints as the plain voucher, not the recorded service invoice, on all three shapes. The explicit-18% control is included, so this predates IV-399 and IV-399 changed nothing here. (b) **On the Accounting Invoice screen, the Rule 47A self-invoice box is ignored on every shape.** The RCM panel shows and Accept succeeds, but no self-invoice document is created and no message is given. `AcceptAccountingInvoice` never calls `GenerateRcmDocuments`, while the As Voucher path does. This is a defect, reported for filing. It is not fixed here because `VoucherEntryViewModel.cs` is outside this track's files. |
+| **Tests** | `InwardReverseChargeDemotionFilingTests` (Desktop, 6 cases). Mutations: M12 (the RCM sweep skips a demoted document) reddens 6/6; M13 (an unresolved walk refuses reverse charge) reddens the two unresolved cases; M14 (the accounting-invoice RCM shape detector returns null) reddens the three Accounting Invoice cases. |
+
+### IV-442 · **O1-O4 grounding note (read-only, no build)** (wave 15, track ka — census 6.12)
+
+| | |
+|---|---|
+| **Severity** | **Process (grounding for wave 16).** |
+| **What TallyPrime does** | From `help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/` (April 15, 2026), opened by content: **O1 drill-down:** "You can drill down from any section to view the overall summary, monthly-summary, voucher register, and vouchers", and from a category to a "month-wise summary", a "place of supply or supply-type breakup" and "voucher-level transactions". **O2 / O3:** "Press F5 to switch between Summary View and Registration Period View." In Summary View the HSN/SAC summary drills to transactions. The Registration Period View is "a period-wise view"; you drill from Outward or Inward Supplies and select the GST registration. **O4 rate cell:** "In case a HSN/SAC has multiple tax rates, each rate is shown separately." The page also names Alt+J (Stat Adjustment) and Ctrl+J (Exception Reports). It names no F2 / Alt+F2 / F12 for this report. These features are attested on the **GST Annual Computation** report that feeds GSTR-9. The `file-gstr-9-tally` page (November 18, 2026) says nothing about any of the four. Wave 16 must therefore build O1-O4 on the annual computation surface, or relabel our GSTR-9 screen against it. |
+| **What we ship** | Unchanged. O1-O4 stay open on row 6.12. |
+| **Tests** | n/a. |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where

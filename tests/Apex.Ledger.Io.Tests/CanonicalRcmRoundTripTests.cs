@@ -54,7 +54,7 @@ public sealed class CanonicalRcmRoundTripTests
         var v = new LedgerService(c).Post(new Voucher(Guid.NewGuid(), c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Purchase).Id, D1, lines));
 
         rcm.GenerateSelfInvoice(v.Id, D1, D1.AddDays(3), supplierIsRegistered: false, supplierLedgerId: party.Id);
-        c.AddCreditDebitNoteLink(new GstCreditDebitNoteLink(Guid.NewGuid(), v.Id, CdnType.Credit, v.Id, "INV-1", D1, "01 sales return"));
+        c.AddCreditDebitNoteLink(new GstCreditDebitNoteLink(Guid.NewGuid(), v.Id, CdnType.Debit, v.Id, "INV-1", D1, "01 Sales return"));
         c.AddAdvanceReceipt(new GstAdvanceReceipt(Guid.NewGuid(), v.Id, isService: true, Money.FromRupees(5000m), 1800, interState: true, "24", Money.FromRupees(900m)));
         return c;
     }
@@ -124,7 +124,9 @@ public sealed class CanonicalRcmRoundTripTests
             Assert.Equal(RcmDocumentKind.SelfInvoice, doc.Kind);
             Assert.Equal(v.Id, doc.SourceVoucherId);
             var link = Assert.Single(fresh.CreditDebitNoteLinks);
-            Assert.Equal(CdnType.Credit, link.CdnType);
+            // Wave 15 (IV-438): a CREDIT link on a purchase is refused at import, so the fixture carries the
+            // vendor's purchase-side shape, a DEBIT link; what is proved (the link round-trips) is unchanged.
+            Assert.Equal(CdnType.Debit, link.CdnType);
             var adv = Assert.Single(fresh.AdvanceReceipts);
             Assert.Equal(Money.FromRupees(900m), adv.AdvanceTax);
         }

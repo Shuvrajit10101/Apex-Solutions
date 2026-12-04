@@ -460,6 +460,14 @@ public enum ReportKind
     /// </summary>
     Gstr9cReconciliation,
 
+    /// <summary>
+    /// <b>Credit Notes against Purchases</b> (census 6.12, T2-179 / T2-166 purchase limb; wave 15, track ka, IV-439) —
+    /// OURS: the one-time finder for LEGACY §34 credit notes linked to a purchase original, each with its GSTR-3B
+    /// 3.1(a) / 3.1(c), books-turnover and GSTR-9C 5R effect over the annual-return window, so the 5R such a note
+    /// leaves is explained note by note. Projects <c>Apex.Ledger.Reports.CreditNotesAgainstPurchases</c>.
+    /// </summary>
+    CreditNotesAgainstPurchases,
+
     // ---- W-BJ2 (census 11.16 / 12.1): THE REST OF THE FINANCIAL-YEAR-COMBOBOX FAMILY. Three more advanced-GST
     // report pages that, exactly like the two annual returns above, replaced the vendor's report period control
     // with a financial-year ComboBox of their own — and so had F2 as-of, Alt+F2 period, the F12 configuration
@@ -726,6 +734,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // list both egress projectors read, so screen, spreadsheet and printed page cannot disagree about a
         // statutory table's caption.
         or ReportKind.Gstr9AnnualReturn or ReportKind.Gstr9cReconciliation
+        // Wave 15 (ka, IV-439) — the legacy credit-note finder beside the 9C it explains, for the same reason.
+        or ReportKind.CreditNotesAgainstPurchases
         // W-BJ2 — the rest of the financial-year-ComboBox family, for the same reason again: the matrix's live
         // column band is the ONE list both egress projectors read, so a kind added here gets a correct screen, a
         // correct exported header row and a correct printed header band from one declaration.
@@ -2138,6 +2148,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // turns it back into a shell crash.
             case ReportKind.Gstr9AnnualReturn: RunStatutoryForm(BuildGstr9AnnualReturn); break;
             case ReportKind.Gstr9cReconciliation: RunStatutoryForm(BuildGstr9cReconciliation); break;
+            case ReportKind.CreditNotesAgainstPurchases: RunStatutoryForm(BuildCreditNotesAgainstPurchases); break;
 
             // W-BJ2 — the rest of the financial-year-ComboBox family. Through RunStatutoryForm for the identical
             // reason: each page's own Rebuild() catches the multi-registration refusal GSTR-3B throws and shows
@@ -2653,6 +2664,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // KeyNotFoundException on the very gesture the re-home delivers. Frozen strings.
         [ReportKind.Gstr9AnnualReturn] = "Gstr9AnnualReturn",
         [ReportKind.Gstr9cReconciliation] = "Gstr9cReconciliation",
+        [ReportKind.CreditNotesAgainstPurchases] = "CreditNotesAgainstPurchases",
         // W-BJ2 — the rest of the financial-year-ComboBox family. Same rule, same reason. Frozen strings.
         [ReportKind.ItcSetOffProjection] = "ItcSetOffProjection",
         [ReportKind.QrmpIffCadence] = "QrmpIffCadence",
@@ -9271,6 +9283,59 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
         MarkStatutoryFormEmpty(PayrollRows.Count == 0,
             "No reconciliation figures for this financial year.");
+    }
+
+    /// <summary>
+    /// <b>Credit Notes against Purchases</b> (census 6.12, T2-179 / T2-166 purchase limb; IV-439). One row per LEGACY
+    /// §34 credit note linked to a purchase original, over the SAME financial-year window GSTR-9C uses
+    /// (<see cref="GstAnnualReturnWindow"/>), so the Total row's 5R effect is the share of the filed 9C Table 5R these
+    /// notes account for. The screen (T2-164) and the import (IV-438) can no longer create such a note; the books are
+    /// kept as posted and this report is how the operator finds what to re-key as a Debit Note.
+    /// </summary>
+    private void BuildCreditNotesAgainstPurchases()
+    {
+        var (from, to) = GstAnnualReturnWindow();
+        Title = "Credit Notes against Purchases";
+        IsTwoColumn = false;
+        Subtitle = $"{CompanyName}  —  FY {FormatDate(from)} to {FormatDate(to)}";
+
+        WideCol("Date", 92, false);
+        WideCol("Note No.", 80, false);
+        WideCol("Party", WideNameWidth, false);
+        WideCol("Original Invoice", 220, false);
+        WideCol("Returns Read It As", 150, false);
+        WideCol("3.1(a) Taxable", WideMoneyWidth, true);
+        WideCol("3.1(a) Tax", WideMoneyWidth, true);
+        WideCol("3.1(c) Exempt", WideMoneyWidth, true);
+        WideCol("Books Turnover", WideMoneyWidth, true);
+        WideCol("9C 5R Effect", WideMoneyWidth, true);
+
+        if (GstRegistrationScopeNote is { } scopeNote) Footnote(scopeNote);
+
+        var rows = Apex.Ledger.Reports.CreditNotesAgainstPurchases.Build(_company, from, to, GstScopedRegistrationId);
+        foreach (var r in rows)
+            PayrollRows.Add(WideRow(false,
+                FormatDate(r.Date), r.NoteNumber, r.Party, r.Original,
+                r.FiledAsOutwardNote ? "Our outward note" : "Supplier's document",
+                IndianFormat.AmountAlways(r.Outward31aTaxable), IndianFormat.AmountAlways(r.Outward31aTax),
+                IndianFormat.AmountAlways(r.Exempt31c), IndianFormat.AmountAlways(r.BooksTurnover),
+                IndianFormat.AmountAlways(r.Gstr9c5REffect)));
+
+        if (rows.Count > 0)
+        {
+            Money Sum(Func<Apex.Ledger.Reports.CreditNoteAgainstPurchaseRow, Money> f)
+                => new(rows.Sum(r => f(r).Amount));
+            PayrollRows.Add(WideRow(true, "Total", "", "", "", "",
+                IndianFormat.AmountAlways(Sum(r => r.Outward31aTaxable)), IndianFormat.AmountAlways(Sum(r => r.Outward31aTax)),
+                IndianFormat.AmountAlways(Sum(r => r.Exempt31c)), IndianFormat.AmountAlways(Sum(r => r.BooksTurnover)),
+                IndianFormat.AmountAlways(Sum(r => r.Gstr9c5REffect))));
+            Footnote("A credit note is our note to a customer; a supplier's credit note against a purchase is recorded "
+                   + "on a Debit Note. These notes were posted before that rule and are kept as posted. To correct "
+                   + "one, cancel it and enter it as a Debit Note against the purchase.");
+        }
+
+        MarkStatutoryFormEmpty(rows.Count == 0,
+            "No credit note in this financial year is linked to a purchase.");
     }
 
     /// <summary>
