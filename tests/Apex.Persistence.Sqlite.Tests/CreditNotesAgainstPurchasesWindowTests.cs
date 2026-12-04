@@ -37,6 +37,24 @@ public sealed class CreditNotesAgainstPurchasesWindowTests
         Assert.Equal(-37_035L, (long)(row.Gstr9c5REffect.Amount * 100m));
     }
 
+    /// <summary>The mirror of the test above, for the UPPER bound (verifier, w15 ka). The finder's <c>to</c> reaches it
+    /// only through <c>LedgerBalances.CountsAsOf(note, to, …)</c>; replacing that <c>to</c> with
+    /// <see cref="DateOnly.MaxValue"/> (verifier mutation V-M3) listed the 10-Jun-2024 note in the PREVIOUS year's
+    /// finder with a −37,035 paisa 5R that year's 9C does not file, and survived every other finder test.</summary>
+    [Fact]
+    public void A_legacy_note_from_a_later_year_is_not_listed_in_an_earlier_years_finder()
+    {
+        var c = Reload(CreditNotesAgainstPurchasesReloadTests.Book(taxed: false));
+
+        var (from, to) = (new DateOnly(2023, 4, 1), new DateOnly(2024, 3, 31));
+        Assert.Empty(CreditNotesAgainstPurchases.Build(c, from, to));
+        using (var g9c = JsonDocument.Parse(GstReturnJson.Gstr9c(c, from, to)))
+            Assert.Equal(0L, g9c.RootElement.GetProperty("tbl5r_unreconciled_turnover_paisa").GetInt64());
+
+        // Control: the note is in the book and its own year lists it.
+        Assert.Single(CreditNotesAgainstPurchases.Build(c, new DateOnly(2024, 4, 1), new DateOnly(2025, 3, 31)));
+    }
+
     private static Company Reload(Company original)
     {
         var dbPath = Path.Combine(Path.GetTempPath(), $"apex-cn-window-{Guid.NewGuid():N}.db");
