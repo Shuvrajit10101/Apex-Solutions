@@ -718,7 +718,11 @@ public sealed class MemorandumVendorRouteTests
 
         var one = new ReportsViewModel(c, ReportKind.MemorandumRegister);
         var months = one.Rows.Where(r => r.DrillPeriod is not null).ToList();
-        Assert.Equal(12, months.Count);
+        // The default window runs from the books' start to the as-of date (the last voucher, 7 May), so the month
+        // layer is April and May: April holds nothing and is STILL listed, May holds the one memo.
+        Assert.Equal(2, months.Count);
+        Assert.Equal(new DateOnly(2025, 4, 1), months[0].DrillPeriod!.Value.From);
+        Assert.Equal(new DateOnly(2025, 5, 1), months[1].DrillPeriod!.Value.From);
         Assert.Equal("0 memoranda", months[0].Secondary);                   // April, empty, still listed
         Assert.Equal("1 memorandum", months[1].Secondary);
         Assert.Equal("10.01", months[1].Amount);
