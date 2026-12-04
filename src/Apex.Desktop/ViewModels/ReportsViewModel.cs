@@ -324,6 +324,16 @@ public enum ReportKind
     /// <see cref="ReceivablesOutstanding"/>, over the same projection with the party nature flipped.</summary>
     PayablesOutstanding,
 
+    /// <summary>Census 11.9 — <b>Ledger Outstandings</b>: one party ledger's open bills and On Account money, aged on
+    /// F6. Scoped by the shell's ledger id. Vendor route: "Gateway of Tally &gt; Display More Reports &gt; Statements of
+    /// Accounts &gt; Outstandings &gt; Ledger" (help.tallysolutions.com/manage-receivables-outstanding-tally/).</summary>
+    LedgerOutstandings,
+
+    /// <summary>Census 11.9 — <b>Group Outstandings</b>: every ledger under one group with its Debit / Credit
+    /// closing, open-bill count and overdue part, plus the ageing. Scoped by the shell's group id. Vendor route:
+    /// "... &gt; Statements of Accounts &gt; Outstandings &gt; Group" (the same page).</summary>
+    GroupOutstandings,
+
     /// <summary>Census 11.10 — <b>Category Summary</b>: the total allocated amount per cost category.</summary>
     CostCategorySummary,
 
@@ -763,7 +773,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// (help.tallysolutions.com/manage-receivables-outstanding-tally/, by content 2026-10-29).
     /// </summary>
     public bool SupportsAgeingMethod => IsOutstandingsReport
-        || Kind is ReportKind.OverdueReceivables or ReportKind.OverduePayables;
+        || Kind is ReportKind.OverdueReceivables or ReportKind.OverduePayables
+        // Census 11.9 (wave 15, track kd): the vendor gives the Ledger and Group outstandings the same F6 sentence.
+        || Kind is ReportKind.LedgerOutstandings or ReportKind.GroupOutstandings;
 
     /// <summary>The F6 ageing basis in force.</summary>
     public AgeingMethod AgeingMethod => _ageingMethod;
@@ -1211,6 +1223,13 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// the shell opens its own Group Summary one column to the right.
     /// </summary>
     public event Action<Guid>? DrillToGroupSummaryRequested;
+
+    /// <summary>
+    /// Census 11.9 (wave 15, track kd). Raised when a Group Outstandings LEDGER row is drilled: carries the ledger id
+    /// so the shell opens that ledger's Ledger Outstandings one column to the right (vendor: Enter on a ledger drills
+    /// down to its outstanding transactions — help.tallysolutions.com/manage-receivables-outstanding-tally/).
+    /// </summary>
+    public event Action<Guid>? DrillToLedgerOutstandingsRequested;
 
     /// <summary>
     /// W2-12 (census 11.7 / T1-32). Raised when a Group-Summary LEDGER row is drilled: carries the ledger and
@@ -2114,6 +2133,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // here takes the whole shell down rather than showing a message in the pane.
             case ReportKind.ReceivablesOutstanding: RunStatutoryForm(() => BuildOutstandingsReport(OutstandingsKind.Receivables)); break;
             case ReportKind.PayablesOutstanding: RunStatutoryForm(() => BuildOutstandingsReport(OutstandingsKind.Payables)); break;
+            case ReportKind.LedgerOutstandings: RunScopedOutstandings(BuildLedgerOutstandings); break;
+            case ReportKind.GroupOutstandings: RunScopedOutstandings(BuildGroupOutstandings); break;
             case ReportKind.CostCategorySummary: RunStatutoryForm(BuildCostCategorySummary); break;
             case ReportKind.CostCentreBreakup: RunStatutoryForm(BuildCostCentreBreakupReport); break;
             case ReportKind.CostCentreLedgerBreakup: RunStatutoryForm(BuildCostCentreLedgerBreakup); break;
@@ -2644,6 +2665,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // member must never change what is written here.
         [ReportKind.ReceivablesOutstanding] = "ReceivablesOutstanding",
         [ReportKind.PayablesOutstanding] = "PayablesOutstanding",
+        [ReportKind.LedgerOutstandings] = "LedgerOutstandings",
+        [ReportKind.GroupOutstandings] = "GroupOutstandings",
         [ReportKind.CostCategorySummary] = "CostCategorySummary",
         [ReportKind.CostCentreBreakup] = "CostCentreBreakup",
         [ReportKind.CostCentreLedgerBreakup] = "CostCentreLedgerBreakup",
@@ -3024,6 +3047,22 @@ public sealed partial class ReportsViewModel : ViewModelBase
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
                 else if (row.DrillLedgerId != Guid.Empty)
                     DrillToLedgerRequested?.Invoke(row.DrillLedgerId, _company.BooksBeginFrom, DrillTo, false);
+                break;
+
+            // ---- Census 11.9 (wave 15, track kd) — LEDGER / GROUP OUTSTANDINGS. A bill row opens the voucher that
+            // raised the bill; the On Account row opens the ledger's vouchers from books-begin (the report is as-at,
+            // so a narrower window could omit the entry behind the money); a Group Outstandings ledger row opens
+            // that ledger's Ledger Outstandings — the vendor's next level down. ----
+            case ReportKind.LedgerOutstandings:
+                if (row.DrillVoucherId != Guid.Empty)
+                    DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillLedgerId != Guid.Empty)
+                    DrillToLedgerRequested?.Invoke(row.DrillLedgerId, _company.BooksBeginFrom, DrillTo, false);
+                break;
+
+            case ReportKind.GroupOutstandings:
+                if (row.DrillLedgerId != Guid.Empty)
+                    DrillToLedgerOutstandingsRequested?.Invoke(row.DrillLedgerId);
                 break;
 
             // ---- Census 15.6 — THE TWO CST DECLARATION-FORMS REPORTS, the last two kinds in the tree with the
@@ -8255,6 +8294,203 @@ public sealed partial class ReportsViewModel : ViewModelBase
               + "period, else the bill date. Press F6 for Ageing by Bill Date.")
             // IV-305: say when the windows are the operator's, so a printed page is not read as the default set.
             + (_ageingPeriods is null ? string.Empty : " The ageing windows were set on F6 (ageing criteria)."));
+    }
+
+    // --------------------------------------------------------------- 11.9 Ledger / Group Outstandings (wave 15, kd)
+
+    /// <summary>The ageing heading row of the two scoped outstandings views: the basis in the vendor's words, and a
+    /// note when the windows are the operator's F6 criteria — the CSV carries no subtitle, so the row says it.</summary>
+    private ReportRow AgeingHeading(AgeingMethod method) => new()
+    {
+        Particulars = AgeingMethodLabel(method)
+            + (_ageingPeriods is null ? string.Empty : "  (windows set on F6)"),
+        IsHeader = true,
+        IsTwoColumn = true,
+    };
+
+    /// <summary>
+    /// The guard the two scoped outstandings views run under. The bill engine throws on a malformed book (a party
+    /// ledger whose group is gone, refused ageing windows), and Show() has no handler of its own, so an exception
+    /// escaping here would take the shell down; Receivables / Payables are guarded by <see cref="RunStatutoryForm"/>
+    /// for the same reason. That guard's note lives in the payroll matrix panel, which a two-column report does not
+    /// show, so the failure is written as a row of THIS report instead — never mistakable for "nothing outstanding".
+    /// </summary>
+    private void RunScopedOutstandings(Action build)
+    {
+        try
+        {
+            build();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Rows.Add(new ReportRow { Particulars = "This report could not be built: " + ex.Message, IsHeader = true });
+        }
+    }
+
+    /// <summary>
+    /// Census 11.9 — <b>Ledger Outstandings</b> of the scoped ledger (<see cref="PartyOutstandings.BuildLedger"/>).
+    /// One row per open bill (bill date and reference; opening amount, due date, overdue days and the bill's ageing
+    /// window beside it; the pending amount in the ledger's natural Debit / Credit column), an <b>On Account</b> row
+    /// for the closing money no bill carries, the total — which IS the ledger's closing balance — and the ageing of
+    /// the bills under the F6 basis and windows.
+    ///
+    /// <para>Vendor (TallyPrime, help.tallysolutions.com/tally-prime/analysis-verification/outstandings-tally/, by
+    /// content 2026-12-03): the report <i>"displays the details of the Bill-wise and On Account transactions"</i>
+    /// and lists Date, Ref No./On Account, Opening Amount, Pending Amount, Due On and Overdue by days. Those six facts
+    /// are on every bill row; laying them out as one label plus a Dr/Cr money column, rather than six grid columns,
+    /// is ours (IV-456).</para>
+    /// </summary>
+    private void BuildLedgerOutstandings()
+    {
+        IsTwoColumn = true;
+        if (_company.FindLedger(_scopeMasterId) is null)
+        {
+            Title = "Ledger Outstandings";
+            Subtitle = CompanyName;
+            Rows.Add(new ReportRow { Particulars = "Choose a ledger to view its outstandings.", IsHeader = true });
+            return;
+        }
+
+        var asOf = _asOf;
+        var method = _ageingMethod;
+        var lo = PartyOutstandings.BuildLedger(_company, _scopeMasterId, asOf, method, _ageingPeriods);
+        var debitSide = lo.Kind == OutstandingKind.Receivable;
+        // RULING 18: the heading carries a ledger name the user typed — print it verbatim.
+        Title = $"Ledger Outstandings — {lo.LedgerName}";
+        TitleCarriesMasterName = true;
+        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}";
+
+        foreach (var b in lo.Bills)
+        {
+            var days = b.OverdueDays(asOf);
+            var pending = IndianFormat.Amount(b.Pending);
+            Rows.Add(new ReportRow
+            {
+                Particulars = $"{FormatDate(b.Date)}  {Or(b.Reference)}",
+                Secondary = $"Opening {IndianFormat.AmountAlways(b.Original)}  ·  Due {FormatDate(b.DueDate)}  ·  "
+                          + (days > 0
+                              ? $"{days.ToString(CultureInfo.InvariantCulture)} {(days == 1 ? "day" : "days")} overdue"
+                              : "not overdue")
+                          + "  ·  " + Outstandings.BucketLabel(b, asOf, method, lo.Windows),
+                // Each bill on the side its OWN money sits on: a debtor's named Advance (or an over-settled bill)
+                // is a credit row beside the debit invoices (census 11.9 review F1, IV-454).
+                Debit = b.Side == DrCr.Debit ? pending : string.Empty,
+                Credit = b.Side == DrCr.Credit ? pending : string.Empty,
+                IsTwoColumn = true,
+                Indent = 18,
+                DrillVoucherId = b.OpeningVoucherId,
+            });
+        }
+
+        if (lo.SignedOnAccount != 0m)
+        {
+            var onAccount = lo.OnAccount;
+            Rows.Add(new ReportRow
+            {
+                Particulars = "On Account",
+                Secondary = "money no open bill carries",
+                Debit = onAccount.Side == DrCr.Debit ? IndianFormat.Amount(onAccount.Amount) : string.Empty,
+                Credit = onAccount.Side == DrCr.Credit ? IndianFormat.Amount(onAccount.Amount) : string.Empty,
+                IsTwoColumn = true,
+                Indent = 18,
+                DrillLedgerId = lo.LedgerId,
+            });
+        }
+
+        if (lo.Bills.Count == 0 && lo.SignedOnAccount == 0m)
+        {
+            Rows.Add(new ReportRow { Particulars = "Nothing outstanding on this ledger as at this date.", IsHeader = true });
+            return;
+        }
+
+        var total = lo.Total;
+        Rows.Add(ReportRow.DrCrTotal("Total",
+            total.Side == DrCr.Debit ? total.Amount : Money.Zero,
+            total.Side == DrCr.Credit ? total.Amount : Money.Zero));
+
+        Rows.Add(AgeingHeading(method));
+        // The natural-side bills age in the ledger's own column; when any bill sits on the OPPOSITE side (a named
+        // Advance, an over-settled bill) the other column carries their ageing, bucket for bucket (IV-454).
+        var anyOpposite = lo.Bills.Any(b => b.OppositeSide);
+        for (var i = 0; i < lo.Ageing.Count; i++)
+        {
+            var amount = IndianFormat.AmountAlways(lo.Ageing[i].Pending);
+            var other = anyOpposite ? IndianFormat.AmountAlways(lo.OppositeAgeing[i].Pending) : string.Empty;
+            Rows.Add(new ReportRow
+            {
+                Particulars = lo.Ageing[i].Label,
+                Debit = debitSide ? amount : other,
+                Credit = debitSide ? other : amount,
+                IsTwoColumn = true,
+                Indent = 18,
+            });
+        }
+    }
+
+    /// <summary>
+    /// Census 11.9 — <b>Group Outstandings</b> of the scoped group (<see cref="PartyOutstandings.BuildGroup"/>): one
+    /// row per ledger under it with its closing in the Debit (receivable) or Credit (payable) column — the vendor's
+    /// own reading of the two columns — its open-bill count and overdue part; the total; and the ageing of every
+    /// open bill under the group by the side its money sits on (receivable bills in Debit, payable bills and a
+    /// debtor's advance in Credit — IV-454). Enter on a ledger opens its Ledger
+    /// Outstandings.
+    /// </summary>
+    private void BuildGroupOutstandings()
+    {
+        IsTwoColumn = true;
+        if (_company.FindGroup(_scopeMasterId) is null)
+        {
+            Title = "Group Outstandings";
+            Subtitle = CompanyName;
+            Rows.Add(new ReportRow { Particulars = "Choose a group to view its outstandings.", IsHeader = true });
+            return;
+        }
+
+        var asOf = _asOf;
+        var method = _ageingMethod;
+        var go = PartyOutstandings.BuildGroup(_company, _scopeMasterId, asOf, method, _ageingPeriods);
+        Title = $"Group Outstandings — {go.GroupName}";
+        TitleCarriesMasterName = true;
+        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}";
+
+        foreach (var r in go.Rows)
+        {
+            var closing = r.Closing;
+            var bills = r.OpenBillCount == 0
+                ? "no pending bills"
+                : (r.OpenBillCount == 1 ? "1 pending bill" : $"{r.OpenBillCount.ToString(CultureInfo.InvariantCulture)} pending bills")
+                  + (r.OverduePending.Amount > 0m ? $", {IndianFormat.AmountAlways(r.OverduePending)} overdue" : string.Empty);
+            Rows.Add(new ReportRow
+            {
+                Particulars = r.LedgerName,
+                Secondary = bills,
+                Debit = closing.Side == DrCr.Debit ? IndianFormat.Amount(closing.Amount) : string.Empty,
+                Credit = closing.Side == DrCr.Credit ? IndianFormat.Amount(closing.Amount) : string.Empty,
+                IsTwoColumn = true,
+                DrillLedgerId = r.LedgerId,
+            });
+        }
+
+        if (go.Rows.Count == 0)
+        {
+            Rows.Add(new ReportRow { Particulars = "Nothing outstanding under this group as at this date.", IsHeader = true });
+            return;
+        }
+
+        Rows.Add(ReportRow.DrCrTotal("Total", go.DebitTotal, go.CreditTotal));
+
+        Rows.Add(AgeingHeading(method));
+        // Debit = the bills whose money sits on the debit side, Credit = the credit side (a debtor's advance lands in
+        // Credit, beside the creditors' bills) — IV-454.
+        for (var i = 0; i < go.DebitAgeing.Count; i++)
+            Rows.Add(new ReportRow
+            {
+                Particulars = go.DebitAgeing[i].Label,
+                Debit = IndianFormat.AmountAlways(go.DebitAgeing[i].Pending),
+                Credit = IndianFormat.AmountAlways(go.CreditAgeing[i].Pending),
+                IsTwoColumn = true,
+                Indent = 18,
+            });
     }
 
     // --------------------------------------------------------------- 11.10 Cost Centre reports (three)

@@ -390,6 +390,10 @@ public enum GatewayMenu
     Vouchers,
     Create,
     Outstandings,
+    // Census 11.9 (wave 15, track kd): Outstandings → Ledger / Group each open a DATA-DRIVEN picker of the company's
+    // own ledgers / groups (a bare letter filters it, as on the Account Books pickers).
+    OutstandingsLedgerPicker,
+    OutstandingsGroupPicker,
     StatementsOfAccounts,
     CostCentres,
     Budgets,
@@ -2242,7 +2246,57 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         col.Add(MenuItemViewModel.Header("Outstandings"));
         col.Add(new MenuItemViewModel("Receivables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         col.Add(new MenuItemViewModel("Payables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
+        // Census 11.9 (wave 15, track kd) — the vendor's other two rows under Outstandings, verbatim:
+        // "Gateway of Tally > Display More Reports > Statements of Accounts > Outstandings > Ledger" and "... >
+        // Outstandings > Group" (help.tallysolutions.com/manage-receivables-outstanding-tally/, by content
+        // 2026-12-03). Each is a Group row that opens a picker; see SubmenuFor.
+        col.Add(new MenuItemViewModel("Ledger", () => { }, "▸", isSubItem: true, kind: MenuItemKind.Group));
+        col.Add(new MenuItemViewModel("Group", () => { }, "▸", isSubItem: true, kind: MenuItemKind.Group));
         return col;
+    }
+
+    /// <summary>The picker column title of Outstandings → Ledger. NOT "Ledger": that title already names the Account
+    /// Books ledger picker in <see cref="RightmostMenuKind"/>.</summary>
+    internal const string OutstandingsLedgerPickerTitle = "Ledger Outstandings";
+
+    /// <summary>The picker column title of Outstandings → Group.</summary>
+    internal const string OutstandingsGroupPickerTitle = "Group Outstandings";
+
+    /// <summary>
+    /// Census 11.9 — the "List of Ledgers" behind Outstandings → Ledger (vendor: "Select the required customer/supplier
+    /// ledger from the List of Ledgers."). Lists the ledgers under Sundry Debtors or Sundry Creditors and any other
+    /// ledger that maintains bill-by-bill — the parties that can carry an outstanding (the selection is ours, IV-457).
+    /// </summary>
+    private GatewayColumn BuildOutstandingsLedgerPickerColumn()
+        => BuildLedgerBookPickerColumn(OutstandingsLedgerPickerTitle, l =>
+            l.MaintainBillByBill
+            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Debtors", Company!)
+            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Creditors", Company!));
+
+    /// <summary>Opens a census-11.9 scoped outstandings report (Ledger / Group Outstandings) as a page column.</summary>
+    public void OpenScopedOutstandings(ReportKind kind, Guid masterId)
+    {
+        if (Company is null || masterId == Guid.Empty) return;
+        var vm = new ReportsViewModel(Company, kind, scopeMasterId: masterId);
+        WireReportDrills(vm);
+        OpenPageColumn(new GatewayColumn(vm.Title, vm), Screen.Report, vm.Title, () => Reports = vm);
+    }
+
+    /// <summary>Opens a Group Outstandings ledger row's Ledger Outstandings as a DRILL column to its right, so the
+    /// group view persists beneath and Esc returns to it. The drilled view inherits the group view's as-of date and
+    /// F6 basis / windows, so the ledger's figures foot to the row the operator pressed Enter on.</summary>
+    public void OpenLedgerOutstandingsDrill(Guid ledgerId, ReportsViewModel? from = null)
+    {
+        if (Company is null || ledgerId == Guid.Empty) return;
+        var vm = new ReportsViewModel(Company, ReportKind.LedgerOutstandings, scopeMasterId: ledgerId);
+        if (from is not null)
+        {
+            if (from.AsOf != vm.AsOf) vm.SetAsOf(from.AsOf);
+            if (from.AgeingMethod != vm.AgeingMethod || from.AgeingPeriods is not null)
+                vm.SetAgeingCriteria(from.AgeingMethod, from.AgeingPeriods);
+        }
+        WireReportDrills(vm);
+        OpenDrillColumn(new GatewayColumn(vm.Title, vm), Screen.Report, vm.Title, () => Reports = vm);
     }
 
     /// <summary>
@@ -3439,6 +3493,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         reports.DrillToRegisterMonthRequested += (kind, from, to) => OpenRegisterMonth(kind, from, to);
         reports.DrillToGroupSummaryRequested += groupId => OpenGroupReport(ReportKind.GroupSummary, groupId);
         reports.DrillToLedgerMonthlyRequested += (ledgerId, from, to) => OpenLedgerMonthlySummary(ledgerId, from, to);
+        // Census 11.9 (wave 15, track kd): a Group Outstandings ledger row opens that ledger's Ledger Outstandings.
+        reports.DrillToLedgerOutstandingsRequested += ledgerId => OpenLedgerOutstandingsDrill(ledgerId, reports);
     }
 
     /// <summary>
@@ -14398,6 +14454,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             "Ledger" when parentMenu == GatewayMenu.AccountBooks => (
                 BuildLedgerBookPickerColumn("Ledger", _ => true),
                 GatewayMenu.LedgerBooks, "Gateway of Apex Solutions — Ledger"),
+            // Census 11.9 (wave 15, track kd): under Outstandings, "Ledger" and "Group" are Groups too — each opens a
+            // picker whose rows open Ledger / Group Outstandings for that master.
+            "Ledger" when parentMenu == GatewayMenu.Outstandings => (
+                BuildOutstandingsLedgerPickerColumn(), GatewayMenu.OutstandingsLedgerPicker,
+                "Gateway of Apex Solutions — Ledger Outstandings"),
+            "Group" when parentMenu == GatewayMenu.Outstandings => (
+                BuildGroupPickerColumn(OutstandingsGroupPickerTitle), GatewayMenu.OutstandingsGroupPicker,
+                "Gateway of Apex Solutions — Group Outstandings"),
             // W2-12 (census 11.7): the two group reports each open a picker of the company's own groups.
             "Group Summary" => (BuildGroupPickerColumn("Group Summary"), GatewayMenu.GroupSummaryPicker,
                 "Gateway of Apex Solutions — Group Summary"),
@@ -14650,6 +14714,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (CurrentGatewayMenu is GatewayMenu.GroupVouchersPicker)
         {
             OpenGroupReportByName(ReportKind.GroupVouchers, item.Label);
+            return;
+        }
+
+        // Census 11.9 (wave 15, track kd): inside the Outstandings pickers every Page row is a LEDGER / GROUP name.
+        if (CurrentGatewayMenu is GatewayMenu.OutstandingsLedgerPicker)
+        {
+            if (Company?.FindLedgerByName(item.Label) is { } ledger)
+                OpenScopedOutstandings(ReportKind.LedgerOutstandings, ledger.Id);
+            return;
+        }
+
+        if (CurrentGatewayMenu is GatewayMenu.OutstandingsGroupPicker)
+        {
+            if (Company?.FindGroupByName(item.Label) is { } group)
+                OpenScopedOutstandings(ReportKind.GroupOutstandings, group.Id);
             return;
         }
 
@@ -15331,6 +15410,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                     "Bank Book" => GatewayMenu.BankBook,
                     "Ledger" => GatewayMenu.LedgerBooks,
                     "Outstandings" => GatewayMenu.Outstandings,
+                    OutstandingsLedgerPickerTitle => GatewayMenu.OutstandingsLedgerPicker,
+                    OutstandingsGroupPickerTitle => GatewayMenu.OutstandingsGroupPicker,
                     "Cost Centres" => GatewayMenu.CostCentres,
                     "Budgets" => GatewayMenu.Budgets,
                     "Backup / Restore" => GatewayMenu.Data,
