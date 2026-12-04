@@ -3518,7 +3518,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     ///         converted at the memo's own figures (any memo shape);</item>
     ///   <item>a plain two-line memo (<see cref="LedgerService.AdmitsAmountChange"/>) whose two lines keep their
     ///         ledgers and sides and now both carry the SAME new amount → that amount (both legs take it);</item>
-    ///   <item>anything else — a ledger, a side, a line count, the date, the narration, a line narration or a
+    ///   <item>anything else — a ledger, a side, a line count, the date, the narration, the post-dated mark
+    ///         (Ctrl+T; wave 15 kc verifier), a line narration or a
     ///         bill / cost / bank / forex detail changed (wave 15 kc review R1) — is refused by
     ///         name, so a conversion never silently drops an edit the operator made (IV-452).</item>
     /// </list>
@@ -3562,6 +3563,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!string.Equals(narration, memo.Narration?.Trim() is { Length: > 0 } n ? n : null, StringComparison.Ordinal))
         {
             refusal = "The narration was changed. " + keepOthers;
+            return false;
+        }
+
+        // Wave 15 kc verifier: the HEADER sibling of review R1. Ctrl+T is live on this screen (an ordinary alteration
+        // carries it through LedgerService.SetPostDated), but ConvertToRegular always posts postDated: false — so a
+        // mark pressed here before the type key would vanish without a word. Refused by name instead.
+        if (IsPostDated != memo.PostDated)
+        {
+            refusal = "The post-dated mark (Ctrl+T) was changed. A memorandum is converted as a regular voucher, so "
+                    + "the mark would be lost: press Ctrl+T again to put it back, convert, then open the converted "
+                    + "voucher and press Ctrl+T there.";
             return false;
         }
 
