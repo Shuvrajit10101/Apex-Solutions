@@ -235,8 +235,11 @@ public partial class MainWindow : Window
         {
             switch (e.Key)
             {
-                case Key.Down: vm.ConvertMemo!.MoveDown(); e.Handled = true; return;
-                case Key.Up: vm.ConvertMemo!.MoveUp(); e.Handled = true; return;
+                // T2-189 F4 (wave 15, kc): the type list sits in a 260px ScrollViewer and its rows are never
+                // focused (the caret stays in the amount box), so nothing brought the highlight into view — with 20
+                // targets Down x30 left it at y=383 in a 260px viewport. Go To's twin fix, for Go To's reason.
+                case Key.Down: vm.ConvertMemo!.MoveDown(); ScrollConvertMemoSelectionIntoView(); e.Handled = true; return;
+                case Key.Up: vm.ConvertMemo!.MoveUp(); ScrollConvertMemoSelectionIntoView(); e.Handled = true; return;
                 case Key.Enter: vm.ConfirmConvertMemorandumChoice(); e.Handled = true; return;
                 case Key.Escape: vm.CloseConvertMemorandum(); e.Handled = true; return;
             }
@@ -886,7 +889,10 @@ public partial class MainWindow : Window
         if (e.Key == Key.C && e.KeyModifiers == KeyModifiers.None
             && vm.IsMemorandumRegisterReport && !IsTyping(e) && !IsPickerOpen(e))
         {
-            vm.RequestConvertHighlightedMemorandum();
+            // T2-189 F4: the chooser opens with the highlight on the Journal series, which on a book with many
+            // series can sit below the 260px fold — posted, because the rows have no containers until layout.
+            if (vm.RequestConvertHighlightedMemorandum())
+                Dispatcher.UIThread.Post(ScrollConvertMemoSelectionIntoView, DispatcherPriority.Loaded);
             e.Handled = true;
             return;
         }
@@ -2010,6 +2016,12 @@ public partial class MainWindow : Window
                 // The §34 CN/DN entry screens are fully implemented but had no key route; these bind the advertised
                 // accelerators to the existing accounting voucher entry. Checked before the inventory Alt+F kinds and
                 // after the report-context Alt+F block above so a report page's Alt+F1/F2/F12 still win.
+                // Census 4.17 clause (2), wave 15 track kc — on a memorandum's alteration screen the two note keys
+                // CHANGE THE MEMO'S VOUCHER TYPE, like F4-F9 do there (IV-450), instead of opening a fresh note.
+                case Key.F5 when vm.IsAlteringMemorandum:
+                    vm.ChooseMemorandumConvertTarget(Apex.Ledger.Domain.VoucherBaseType.DebitNote); e.Handled = true; return;
+                case Key.F6 when vm.IsAlteringMemorandum:
+                    vm.ChooseMemorandumConvertTarget(Apex.Ledger.Domain.VoucherBaseType.CreditNote); e.Handled = true; return;
                 case Key.F5: vm.OpenVoucher(Apex.Ledger.Domain.VoucherBaseType.DebitNote); e.Handled = true; return;
                 case Key.F6: vm.OpenVoucher(Apex.Ledger.Domain.VoucherBaseType.CreditNote); e.Handled = true; return;
                 case Key.F9: vm.OpenInventoryVoucher(Apex.Ledger.Domain.VoucherBaseType.ReceiptNote); e.Handled = true; return;
@@ -2715,6 +2727,21 @@ public partial class MainWindow : Window
         // The overlay lives inside a DataTemplate, so it is not a named field on this window.
         var list = this.GetVisualDescendants().OfType<ItemsControl>()
             .FirstOrDefault(c => c.Name == "GoToResults");
+        if (list?.ContainerFromIndex(index) is Control row) row.BringIntoView();
+    }
+
+    /// <summary>
+    /// T2-189 F4 (wave 15, track kc) — drags the Convert Memorandum chooser's type list to the highlighted row,
+    /// the twin of <see cref="ScrollGoToSelectionIntoView"/> and for its reason: the caret stays in the amount box,
+    /// so the type rows are never focused and the 260px <c>ScrollViewer</c> never follows the highlight by itself.
+    /// </summary>
+    private void ScrollConvertMemoSelectionIntoView()
+    {
+        var index = Vm?.ConvertMemo?.SelectedIndex ?? -1;
+        if (index < 0) return;
+
+        var list = this.GetVisualDescendants().OfType<ItemsControl>()
+            .FirstOrDefault(c => c.Name == "ConvertMemoTargets");
         if (list?.ContainerFromIndex(index) is Control row) row.BringIntoView();
     }
 

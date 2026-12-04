@@ -84,8 +84,7 @@ public sealed class MemorandumConvertChooserPromptCollisionTests
             Pump(window);
             vm.Menu.Single(m => m.Label == name).Activate();
             Pump(window);
-            vm.OpenReport(ReportKind.MemorandumRegister);
-            Pump(window);
+            Fixtures.MemorandumRegisterNav.OpenOnMonthList(vm, window, vm.Company!.BooksBeginFrom);
             vm.Reports!.SelectedRow = vm.Reports.Rows.Single(r => r.DrillVoucherId == memoId);
             Pump(window);
 

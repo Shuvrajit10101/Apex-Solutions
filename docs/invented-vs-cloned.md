@@ -4821,6 +4821,65 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Unchanged. O1-O4 stay open on row 6.12. |
 | **Tests** | n/a. |
 
+## 2AR. ADDED 2026-12-03 — WAVE 15 TRACK `kc`: THE MEMORANDUM REGISTER IS MONTH-WISE, AND A MEMO IS CONVERTED BY CHANGING ITS VOUCHER TYPE IN ALTERATION (census 4.17 clause 2; T2-189 F3/F4/F6; IV-448..IV-452)
+
+> **This track's block is IV-448..IV-452** (wave-15 plan pre-assignment).
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-03: `help.tallysolutions.com/memorandum-voucher/` (last
+> updated October 22, 2026): *"The Memorandum Register in TallyPrime provides a month-wise view of all recorded
+> memorandum vouchers."*; open it with *"Press Alt+G (Go To) > type or select Memorandum Register > press Enter."*;
+> *"Drill down from a particular month to view the list of Memorandum Vouchers."*; and from the list one can *"drill
+> down to individual vouchers and record the actual transaction by changing the voucher type"* and entering the
+> required amount. The page names **no key** for changing the type and does not use the word "convert".
+>
+> **No schema change.** The vendor route reuses `LedgerService.ConvertToRegular(memoId, targetTypeId, amount)` (wave
+> 14, IV-428..IV-434) and the existing Y/N slot, so the edit log still records `VoucherEditVerb.ConvertMemorandum`.
+
+### IV-448 · **The register's month layer is cloned; its empty months and captions are ours** (wave 15, track kc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: cloned shape, our detail. Area: RPT.** |
+| **What TallyPrime does** | A month-wise view; drill from a month to the list of memoranda (page above). |
+| **What we ship** | `ReportsViewModel.BuildMemorandumRegister` now draws one row per calendar month of the window (`MonthAxis`, the buckets every register uses) with "N memoranda" and the month's value, and a Total. Enter on a month opens the voucher-wise list as its own cascade column (`OpenRegisterMonth`, `registerVoucherLevel: true`), titled "Memorandum Register — <month>". **Ours:** an EMPTY month is listed and drills to "No memorandum vouchers in this period." rather than being hidden, provided the window holds at least one memorandum; a window with NONE shows that sentence once, as a structural header row, instead of twelve "0 memoranda" months (so the empty state stays distinguishable from content); the count wording; the list title. After a conversion every open Memorandum Register pane (month and list) is rebuilt. |
+| **Tests** | `MemorandumVendorRouteTests.A_memo_is_converted_to_a_Payment_by_changing_its_voucher_type_in_alteration_on_a_reloaded_book` (month row "1 memorandum / 2,500.01", then "0 memoranda" on the reloaded book and on the live month pane); `ReportBatchW46Tests.Enter_on_a_memorandum_register_month_then_memo_opens_the_memo_in_alteration`. `MemorandumVendorRouteTests.An_empty_window_shows_one_header_row_and_a_single_memo_brings_every_month_back`; `ReportEmptyStateShapeTests.An_empty_company_produces_no_data_row_in_any_guarded_report(MemorandumRegister)`. Mutations K14 (flat register), K17 (no month-pane rebuild) and K18 (no empty-window header) each redden. |
+
+### IV-449 · **Enter on a memo opens it in ALTERATION, not the read-only detail** (wave 15, track kc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: route divergence. Area: ENT/RPT.** |
+| **What TallyPrime does** | "drill down to individual vouchers and record the actual transaction by changing the voucher type" — the drilled voucher is the one the type is changed on. The page does not say which screen opens. |
+| **What we ship** | On the register's voucher-wise level Enter raises `ReportsViewModel.AlterVoucherRequested`, and the shell opens the memo on the accounting alteration screen through the same door Ctrl+Enter uses (`MainWindowViewModel.OpenMemorandumForAlteration` → `ShowVoucherAlteration`). The Reversing Journal Register keeps its read-only drill. Leaving the screen with Esc and no type key changes nothing. |
+| **Tests** | `ReportBatchW46Tests.Enter_on_a_memorandum_register_month_then_memo_opens_the_memo_in_alteration`, `Drilling_a_provisional_register_leaves_the_books_untouched`. Mutation K2 (memo row raises the old read-only drill) reddens both and seven vendor-route tests. |
+
+### IV-450 · **The keys that change a memo's voucher type, the badge and Ctrl+A → Y/N are ours** (wave 15, track kc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: unspecified by vendor (no key named). Area: ENT.** |
+| **What TallyPrime does** | "changing the voucher type" on the drilled voucher; no key named. |
+| **What we ship** | On a memorandum's alteration screen this build's own voucher-type keys — **F4** Contra, **F5** Payment, **F6** Receipt, **F7** Journal, **F8** Sales, **F9** Purchase, **Alt+F5** Debit Note, **Alt+F6** Credit Note — CHANGE THE TYPE the memo will be recorded as instead of refusing as unsaved work or opening a fresh voucher (`MainWindowViewModel.ChooseMemorandumConvertTarget`, resolving the company's active series by rule as the same key does on a fresh entry). Nothing is posted by the key: a header badge "→ Payment (Ctrl+A converts)" (`MemorandumConvertBadge`) and the screen title name the new type. **Ctrl+A** raises the same Y/N question the chooser raises (IV-434 wording); **Y** converts through `ConvertToRegular` and pops the alteration screen; **N** leaves the memo a memo. A kind with no active series is refused by name at the key. The screen-level refusals of an inactive, non-accounting or POS-till target cannot be reached by keys (the resolver filters them) and are pinned by API test rather than left as dead guards. |
+| **Tests** | `MemorandumVendorRouteTests`: the headline test (F5, re-keyed 2,499.99, Y; Day Book, ledger closings ±2,499.99 and the `ConvertMemorandum` edit-log line read off a FRESH store), `A_three_line_memo_changed_to_Journal_converts_at_its_own_figures`, `N_then_Escape_after_changing_the_type_converts_nothing`, `A_type_key_whose_kind_has_no_active_series_is_refused_by_name`, `Alt_F6_on_the_memo_alteration_changes_its_type_to_Credit_Note`, `The_screen_refuses_an_inactive_a_non_accounting_and_a_POS_target_by_name`. Mutations K1, K3, K10, K11, K12, K13, K15 each redden. |
+
+### IV-451 · **Up/Down move the highlight on the Memorandum Register only; the same gap on every other report is NOT fixed** (wave 15, track kc)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (the residual). Class: keyboard reachability. Area: RPT.** |
+| **What TallyPrime does** | Report rows are walked with the arrow keys (the register drill above presumes it). |
+| **What we ship** | Measured on 9837f81: on a report page the window's key tunnel sends Up/Down to `MainWindowViewModel.StepActive`, which has no report arm, so the row highlight cannot be moved by keyboard at all (probe: Trial Balance, three Down presses, `SelectedRow` stayed null). This track adds a `StepActive` arm scoped to `IsMemorandumRegisterReport` (`ReportsViewModel.MoveMemorandumRegisterHighlight`: from no highlight Down takes the first drillable row, Up the last; steps over the total and the empty-state note; clamps, no wrap). **Every other report keeps the gap** — fixing it globally touches every report's key behaviour and is left for a reviewed slice of its own. |
+| **Tests** | `MemorandumVendorRouteTests.Up_and_Down_move_the_register_highlight_on_both_levels`; every vendor-route test now reaches the month and the memo by real Down presses only. Mutation K9 reddens nine tests. |
+
+### IV-452 · **Only the amount may be changed on the conversion screen; the chooser stays; T2-189 F3/F4/F6** (wave 15, track kc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
+| **What TallyPrime does** | "entering the required amount" after changing the type. Nothing about other fields. |
+| **What we ship** | `VoucherEntryViewModel.TryReadMemorandumConversion`: the memo converts with its own ledgers, date and narration. Lines identical to the posted memo → its own figures (any shape); a plain two-line memo whose two legs carry the same new amount → that amount (IV-430 rule); a changed date, narration, ledger, side or line count is **refused by name** so a conversion never silently drops an edit (alter and save first, then change the type). **Wave 15 kc review R1:** a changed **line narration or bill / cost-centre / bank / forex detail** is refused by name too — the builder's check compared only ledger, side and amount, so such an edit was silently dropped (the converted voucher carried the memo's own detail); each posted line is now rehydrated through the same row view model and compared, so an untouched line always matches. **Wave 15 kc verifier:** the header sibling — **Ctrl+T (post-dated) pressed on the memo's alteration screen** — was dropped the same way (`ConvertToRegular` always posts `postDated: false`); a changed post-dated mark is now refused by name too (press Ctrl+T again, convert, then mark the converted voucher). **The bare-C Convert Memorandum chooser (IV-428) is KEPT** as a second route; IV-428's sentence "this build has no voucher-type change inside alteration" is superseded by IV-450. T2-189: **F3** the dead `IsActive` re-check in `ConfirmConvertMemorandumChoice` is DELETED (any screen change closes the chooser; the engine refuses an inactive target, IV-432); **F4** Up/Down and the C-open now scroll the chooser's highlighted row into its 260px viewport (`ScrollConvertMemoSelectionIntoView`, twin of the Go To fix); **F6** the hint reads "Enter to confirm (Y/N)" instead of "Enter to convert". Bare C on a month row says to drill the month first. |
+| **Tests** | `MemorandumVendorRouteTests.An_edited_narration_is_refused_by_name_rather_than_dropped_by_the_conversion` (K5), `The_chooser_keeps_the_highlight_in_view_and_its_hint_says_Enter_asks` (rendered geometry after Down×30 / Up×30 with 20+ targets; K6, K8), `Bare_C_on_a_month_row_names_the_drill_instead_of_doing_nothing` (K16), `A_three_line_memo_changed_to_Journal_converts_at_its_own_figures` (K7); `MemorandumConversionEditGuardTests.P1_an_edited_line_narration_is_not_silently_dropped_by_the_conversion` (R1), `P3_an_untouched_memo_with_a_bill_allocation_still_converts_and_keeps_its_bill` (no false refusal), `P2_each_type_key_converts_and_the_balance_sheet_balances` (F4/F6/F8/F9/Alt+F5 by keys, Balance Sheet balanced on the reloaded book); `MemorandumConversionVerifierTests` — one refusal per fingerprint arm (`An_edited_bank_instrument_number_…`, `An_edited_cost_centre_…`, `An_edited_forex_rate_that_keeps_the_base_amount_…`, `An_edited_bill_reference_…`), `An_untouched_memo_of_each_detail_shape_converts_and_keeps_its_detail` (bank/cost/forex/bill, no false refusal), `A_reentered_amount_on_a_cost_applicable_plain_memo_converts_and_keeps_the_line_narration`, `Ctrl_T_on_the_memo_alteration_screen_is_refused_by_name_rather_than_dropped_by_the_conversion`, `Ctrl_T_pressed_twice_converts_normally`. |
+
 ## 2AS. ADDED 2026-12-03 — WAVE 15 TRACK `kd`: LEDGER AND GROUP OUTSTANDINGS (census 11.9), AND THE 11.13 F6-WINDOWS REGRADE PROOF (IV-453..IV-457)
 
 > **This track's block is IV-453..IV-457**, pre-assigned by the wave plan. No schema change.

@@ -112,8 +112,7 @@ public sealed class MemorandumConvertTargetShellTests
         Pump(window);
         Assert.NotNull(vm.Company);
 
-        vm.OpenReport(ReportKind.MemorandumRegister);
-        Pump(window);
+        Fixtures.MemorandumRegisterNav.OpenOnMonthList(vm, window, vm.Company!.BooksBeginFrom);
         vm.Reports!.SelectedRow = vm.Reports!.Rows.Single(r => r.DrillVoucherId == memoId);
         Pump(window);
         return (window, vm);

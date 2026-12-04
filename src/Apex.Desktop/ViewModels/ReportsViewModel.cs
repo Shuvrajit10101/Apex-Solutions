@@ -1219,6 +1219,13 @@ public sealed partial class ReportsViewModel : ViewModelBase
     public event Action<ReportKind, DateOnly, DateOnly>? DrillToRegisterMonthRequested;
 
     /// <summary>
+    /// Census 4.17 clause (2), wave 15 track kc. Raised when a MEMORANDUM row of the Memorandum Register's
+    /// voucher-wise level is drilled: the shell opens that memo on the accounting alteration screen, where a
+    /// type key converts it (IV-450).
+    /// </summary>
+    public event Action<Guid>? AlterVoucherRequested;
+
+    /// <summary>
     /// W2-12 (census 11.7). Raised when a Group-Summary SUB-GROUP row is drilled: carries that group's id so
     /// the shell opens its own Group Summary one column to the right.
     /// </summary>
@@ -3025,10 +3032,23 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // journal never touch the real books. The drill therefore opens the voucher DETAIL, exactly as the
             // Day Book arm does, and changes no balance: the register stays a read-only window onto an entry that
             // is outside the books, which is the whole point of listing it on an exception report. ----
-            case ReportKind.MemorandumRegister:
             case ReportKind.ReversingJournalRegister:
                 if (row.DrillVoucherId != Guid.Empty)
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                break;
+
+            // ---- Census 4.17 clause (2), wave 15 track kc — THE VENDOR'S MEMORANDUM ROUTE. A month row opens that
+            // month's list of memoranda; a memorandum row opens the memo IN ALTERATION, because the vendor's next
+            // step from the list is to "record the actual transaction by changing the voucher type and entering
+            // the required amount" (help.tallysolutions.com/memorandum-voucher/, by content) — a step the
+            // read-only detail column cannot take. The month-then-list shape is the vendor's; opening the
+            // alteration screen (rather than the read-only detail) on Enter is ours (IV-449). The total and the
+            // empty-state rows carry neither key, so Enter stays a safe no-op on them. ----
+            case ReportKind.MemorandumRegister:
+                if (row.DrillVoucherId != Guid.Empty)
+                    AlterVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillPeriod is { } memoMonth)
+                    DrillToRegisterMonthRequested?.Invoke(Kind, memoMonth.From, memoMonth.To);
                 break;
 
             // ---- Census 11.13 — OVERDUE RECEIVABLES / PAYABLES. A bill row opens the voucher that raised the bill;
@@ -5856,13 +5876,77 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
     // --------------------------------------------------------------- Memorandum Register  (Date | Vch No | Party | Amount)
 
+    /// <summary>
+    /// Census 4.17 clause (2), wave 15 track kc — <b>the Memorandum Register is MONTH-WISE, and a month drills to
+    /// its list of memoranda.</b> Vendor, read by content (<c>help.tallysolutions.com/memorandum-voucher/</c>, last
+    /// updated October 22, 2026): <i>"The Memorandum Register in TallyPrime provides a month-wise view of all
+    /// recorded memorandum vouchers."</i> and <i>"Drill down from a particular month to view the list of
+    /// Memorandum Vouchers."</i> Before this the register was one flat list (no month layer at all).
+    ///
+    /// <para>The top level is one row per calendar month of the window (<see cref="MonthAxis"/>, the same buckets
+    /// every other register uses), each carrying its <see cref="ReportRow.DrillPeriod"/>; Enter on it raises
+    /// <see cref="DrillToRegisterMonthRequested"/> and the shell opens the voucher-wise level
+    /// (<see cref="_registerVoucherLevel"/>) as its own cascade column. The voucher-wise level is the list this
+    /// builder used to draw, and each of its rows still carries the memo's id — the handle Enter (alteration),
+    /// bare C (the convert chooser, ours, IV-428) and Alt+X / Alt+D resolve.</para>
+    /// </summary>
     private void BuildMemorandumRegister()
     {
         var period = StatementPeriod;
         var report = MemorandumRegister.Build(_company, period.From, period.To);
-        Title = "Memorandum Register";
-        Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
         IsTwoColumn = false;
+
+        if (!_registerVoucherLevel)
+        {
+            Title = "Memorandum Register";
+            Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
+
+            // Wave 15 (kc, finish) — a window with NO memorandum at all says so in one structural (IsHeader) row
+            // rather than twelve "0 memoranda" month rows: twelve data rows on an empty book made the register's
+            // empty state indistinguishable from content (ReportEmptyStateShapeTests, ReportContentGuard). Empty
+            // months are still listed beside months that DO hold a memorandum (IV-448).
+            if (report.Rows.Count == 0)
+            {
+                Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
+                return;
+            }
+
+            var months = MonthAxis.Months(period.From, period.To);
+            foreach (var m in months)
+            {
+                var count = 0;
+                var value = Money.Zero;
+                foreach (var r in report.Rows)
+                {
+                    if (r.Date < m.From || r.Date > m.To) continue;
+                    count++;
+                    value += r.Amount;
+                }
+
+                Rows.Add(new ReportRow
+                {
+                    Particulars = m.Label,
+                    Secondary = count == 1 ? "1 memorandum" : $"{count} memoranda",
+                    Amount = IndianFormat.Amount(value),
+                    // The month IS the drill key, as on every other register: an empty month drills too and
+                    // shows "No memorandum vouchers in this period.", which is more honest than an inert row.
+                    DrillPeriod = new PeriodRange(m.From, m.To),
+                });
+            }
+
+            if (months.Count == 0)
+                Rows.Add(new ReportRow { Particulars = "No months in this period.", IsHeader = true });
+            else
+                Rows.Add(ReportRow.Total("Total", report.Total));
+            return;
+        }
+
+        var listMonths = MonthAxis.Months(period.From, period.To);
+        var listLabel = listMonths.Count == 1
+            ? listMonths[0].Label
+            : $"{FormatDate(period.From)} to {FormatDate(period.To)}";
+        Title = $"Memorandum Register — {listLabel}";
+        Subtitle = $"{CompanyName}  —  memorandum vouchers for {FormatDate(period.From)} to {FormatDate(period.To)}";
 
         foreach (var r in report.Rows)
             Rows.Add(new ReportRow
@@ -5885,6 +5969,29 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
         else
             Rows.Add(ReportRow.Total("Total", report.Total));
+    }
+
+    /// <summary>
+    /// Census 4.17 clause (2), wave 15 track kc — Up / Down on the Memorandum Register move the row highlight
+    /// Enter drills and bare C converts. <b>Measured before this:</b> on a report page the window's key tunnel sends
+    /// the arrows to <c>MainWindowViewModel.StepActive</c>, which has no report arm, so the highlight could not be
+    /// moved by keyboard at all (probe on main: Trial Balance, three Down presses, <c>SelectedRow</c> stayed null) —
+    /// the vendor route "drill down from a particular month" was mouse-only. Steps over the rows that carry no drill
+    /// key (the total, the empty-state note); from no highlight, Down takes the first drillable row and Up the last.
+    /// Clamps at either end rather than wrapping. Scoped to this register (IV-451): the same gap on every other
+    /// report is NOT fixed here.
+    /// </summary>
+    public void MoveMemorandumRegisterHighlight(int direction)
+    {
+        if (Kind != ReportKind.MemorandumRegister || direction == 0) return;
+        var drillable = Rows.Where(r => r.CanDrill).ToList();
+        if (drillable.Count == 0) return;
+
+        var at = SelectedRow is { } current ? drillable.IndexOf(current) : -1;
+        var next = at < 0
+            ? (direction > 0 ? 0 : drillable.Count - 1)
+            : Math.Clamp(at + Math.Sign(direction), 0, drillable.Count - 1);
+        SelectedRow = drillable[next];
     }
 
     // --------------------------------------------------------------- Reversing Journal Register
