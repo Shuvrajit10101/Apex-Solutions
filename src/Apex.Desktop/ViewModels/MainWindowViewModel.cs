@@ -2894,6 +2894,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // rows are what put both labels in the Alt+G list — no second table to keep in step.
         col.Add(new MenuItemViewModel("Overdue Receivables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         col.Add(new MenuItemViewModel("Overdue Payables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
+        // Wave 15 (ka, census 6.12, IV-439) — OURS: the legacy credit-note finder. Only a Regular dealer files the
+        // returns such a note moves (ReportFeatureGate.RegularGstDealer), so the row is conditional like its gate.
+        if (IsRegularGstDealer)
+            col.Add(new MenuItemViewModel("Credit Notes against Purchases", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         return col;
     }
 
@@ -14914,6 +14918,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case "Post-Dated Vouchers": OpenReport(ReportKind.PostDatedVouchersRegister); break;
             case "Overdue Receivables": OpenReport(ReportKind.OverdueReceivables); break;
             case "Overdue Payables": OpenReport(ReportKind.OverduePayables); break;
+            case "Credit Notes against Purchases": OpenReport(ReportKind.CreditNotesAgainstPurchases); break;
             // W2-12 (census 11.6) — Reports → Account Books → Registers. Each opens MONTH-WISE.
             // Census 14.3 — the three graphical dashboards, under Reports → Dashboard.
             case "Default Dashboard": OpenDashboard(DashboardKind.Default); break;

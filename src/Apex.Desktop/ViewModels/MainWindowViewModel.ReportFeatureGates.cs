@@ -276,6 +276,9 @@ public sealed partial class MainWindowViewModel
             // this company does not have.
             [ReportKind.Gstr9AnnualReturn] = ReportFeatureGate.RegularGstDealer,
             [ReportKind.Gstr9cReconciliation] = ReportFeatureGate.RegularGstDealer,
+            // Wave 15 (ka, IV-439): the Exception Reports row is a conditional col.Add on a Regular dealer — the
+            // legacy note it lists only moves the returns a Regular dealer files.
+            [ReportKind.CreditNotesAgainstPurchases] = ReportFeatureGate.RegularGstDealer,
 
             // ---- BuildGstAdvancedReturnsColumn (W-BJ2). The same gate and for the same reason: "GST Returns
             // (Advanced)" is a conditional col.Add on a Regular dealer and ShowGstAdvancedReturnsMenu refuses

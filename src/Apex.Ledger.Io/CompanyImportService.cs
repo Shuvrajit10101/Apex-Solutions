@@ -244,7 +244,75 @@ public sealed class CompanyImportService
                 errors.Add(
                     "A §34 credit/debit-note link references an original invoice that is neither imported nor present in "
                     + "the target, and carries no consolidated original-invoice number (ER-12).");
+
+            // 🔴 T2-179 (wave 15, track ka, IV-438) — THE IMPORT MIRROR OF THE T2-164 SCREEN REFUSAL. The voucher
+            // screen offers a CREDIT note SALES originals only (VoucherEntryViewModel.IsOfferableSection34Original):
+            // a credit note on our books is OUR note to a customer (§34(1), "the registered person, who has
+            // supplied"), and a supplier's credit note against one of our purchases is keyed as a Debit Note. This
+            // loop used to register every link in the payload with no direction check, so a book exported before
+            // wave 11 — or a hand-built file — re-introduced the very shape the screen refuses: a credit note that
+            // files a GSTR-1 cdnr row naming the supplier and reduces 3.1(a) (taxed), or one GSTR-9C 5R cannot
+            // reconcile (exempt, −37,035 paisa on the T2-166 fixture). The refusal is per note and NAMED, and it is
+            // pre-flight, so the batch is refused all-or-nothing with the target untouched.
+            if (string.Equals(link.CdnType, nameof(CdnType.Credit), StringComparison.Ordinal)
+                && link.OriginalInvoiceVoucherId is { } originalId
+                && ImportedVoucherBaseType(model, originalId) == VoucherBaseType.Purchase)
+                errors.Add(CreditNoteOnPurchaseImportRefusal(
+                    DescribeImportedVoucher(model, link.CdnVoucherId),
+                    DescribeImportedVoucher(model, originalId)));
         }
+    }
+
+    /// <summary>
+    /// The named pre-flight refusal for a §34 CREDIT note whose original invoice is a PURCHASE (T2-179, IV-438) —
+    /// the import twin of the screen's T2-164 refusal. <paramref name="note"/> and <paramref name="original"/> are
+    /// the one-line descriptions <see cref="DescribeImportedVoucher"/> builds.
+    /// </summary>
+    internal static string CreditNoteOnPurchaseImportRefusal(string note, string original) =>
+        $"{note} is linked to {original} as the original invoice it adjusts. A credit note is our note to a customer, "
+        + "so its original must be one of our sales; a credit note received from a supplier against a purchase is "
+        + "recorded on a Debit Note (purchase return). Nothing was imported. In the source company, cancel this note, "
+        + "enter it as a Debit Note against the purchase, and export again (Exception Reports > Credit Notes against "
+        + "Purchases lists every such note).";
+
+    /// <summary>The base type of a voucher the batch carries (resolved through its type DTO, or the target type it
+    /// re-uses by name) or that the target already holds; <c>null</c> when it resolves to neither.</summary>
+    private VoucherBaseType? ImportedVoucherBaseType(CanonicalModel model, Guid voucherId)
+    {
+        if (model.Payload.Vouchers.FirstOrDefault(v => v.Id == voucherId) is { } dto)
+            return ImportedVoucherTypeBase(model, dto.TypeId);
+        return _target.FindVoucher(voucherId) is { } existing
+            ? _target.FindVoucherType(existing.TypeId)?.BaseType
+            : null;
+    }
+
+    /// <summary>A voucher type's base type: a batch type that is a DUPLICATE by name resolves to the target's own type
+    /// (that is the type the imported voucher will carry), a new batch type to its DTO, else the target's type.</summary>
+    private VoucherBaseType? ImportedVoucherTypeBase(CanonicalModel model, Guid typeId)
+    {
+        if (model.Payload.VoucherTypes.FirstOrDefault(t => t.Id == typeId) is { } typeDto)
+            return _target.FindVoucherTypeByName(typeDto.Name) is { } reused
+                ? reused.BaseType
+                : Enum.TryParse<VoucherBaseType>(typeDto.BaseType, out var b) ? b : null;
+        return _target.FindVoucherType(typeId)?.BaseType;
+    }
+
+    /// <summary>"Credit Note No. 7 dated 10-Jun-2024" — the type name, number and date of a batch (or target) voucher,
+    /// so a refusal names the document the operator has to find.</summary>
+    private string DescribeImportedVoucher(CanonicalModel model, Guid voucherId)
+    {
+        if (model.Payload.Vouchers.FirstOrDefault(v => v.Id == voucherId) is { } dto)
+        {
+            var typeName = model.Payload.VoucherTypes.FirstOrDefault(t => t.Id == dto.TypeId)?.Name
+                ?? _target.FindVoucherType(dto.TypeId)?.Name ?? "Voucher";
+            var date = DateOnly.TryParseExact(dto.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+                ? d.ToString("dd-MMM-yyyy", CultureInfo.InvariantCulture) : dto.Date;
+            return $"{typeName} No. {dto.Number} dated {date}";
+        }
+        if (_target.FindVoucher(voucherId) is { } v)
+            return $"{_target.FindVoucherType(v.TypeId)?.Name ?? "Voucher"} No. {_target.FormatVoucherNumber(v)} dated "
+                + v.Date.ToString("dd-MMM-yyyy", CultureInfo.InvariantCulture);
+        return $"Voucher {voucherId}";
     }
 
     /// <summary>
