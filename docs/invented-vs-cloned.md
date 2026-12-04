@@ -4757,6 +4757,78 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Unchanged code. `ScenarioMasterReloadedBookTests` creates a scenario with Payment excluded, alters it (rename, un-exclude) and deletes it, each by real keys in a shell that opened the book from disk, each read back off a fresh store. It also checks the effect on a figure: the excluded real Payment of 1,234.57 is out of the scenario-aware closing balance and back in after the alteration. Keys for alter and delete stay ours (IV-302). The Exclude switches recorded in `ScenarioMasterViewModel` against the November 2025 archived page (IV-303) are still not on the live page. |
 | **Tests** | `ScenarioMasterReloadedBookTests.Exclusion_alter_and_delete_by_keys_each_survive_a_fresh_shell_and_move_the_scenario_figure` (mutations S1-S3 each redden it). |
 
+## 2AQ. ADDED 2026-12-04 — WAVE 15 TRACK `kb`: ALLOW TRANSPORTER CATEGORY ON NATURE OF PAYMENT (F12), SCHEMA v73, AND THE T2-187 / T2-186 (2)-(4) RESIDUALS (census row 6.28 gap entries; IV-443..IV-447)
+
+> **This track's block is IV-443..IV-447.** The section letter `2AQ` is the wave plan's pre-assignment.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT with WebFetch on 2026-12-03 and again on 2026-12-04:
+> - `help.tallysolutions.com/create-tds-masters/` (last updated November 18, 2026), Create TDS Nature of Payment:
+>   *"Press F12 (Configure)."* and *"Set Allow transporter category to Yes, to capture the value of transaction
+>   recorded with party having PAN, under Exempt in lieu of PAN available in Form 26Q."* The page also names Ctrl+I
+>   for the history of Rate and Exemption Limit Details. It says **nothing** about how a party is marked as a
+>   transporter, how the Form 26Q report lays the category out, or which history line an Alteration form shows.
+>
+> **Statutory ground: NOT VERIFIED.** The code cites Income-tax Act, 1961 §194C(6) (`incometaxindia.gov.in/w/section-194c`)
+> and, for vouchers dated from 01-04-2026, Income-tax Act, 2025 §393(4) Table Sl. No. 8(a)
+> (`incometaxindia.gov.in/w/section-393-6`). 🔴 **No builder on this track has opened either page by content.**
+> Both returned HTTP 403 to WebFetch and curl on 2026-12-03, and incometaxindia.gov.in and the India Code copy
+> returned 403 again on 2026-12-04. The sub-section text in the code comments was written by the first builder,
+> and none of its scratch shows the page was read (its saved copies are the 403 page). **Treat the statutory quote
+> as UNVERIFIED until a reviewer opens it.** The engine has no date branch, so if the 2025 Act's table differs,
+> only the citation moves.
+>
+> **Schema v72 → v73** (taken by this track only, as the wave plan assigned): `nature_of_payment.allow_transporter_category`,
+> `ledgers.is_transporter` and `tds_lines.exempt_in_lieu_of_pan`. Each is `INTEGER NOT NULL DEFAULT 0` and nothing is
+> back-filled. The pieces are `Schema.MigrateV72ToV73Steps`, the `SqliteCompanyStore` ladder step, and
+> `SchemaDowngrade.V73ToV72` as the new top rung. The downgrade rebuilds `tds_lines` by hand to keep its
+> `AUTOINCREMENT` key. Canonical JSON/XML carry all three fields and omit them when false (ER-13). Tests:
+> `TransporterCategoryV73SchemaTests` (a real v72 book climbs with its rows intact; CreateV1 equivalence; downgrade
+> and re-climb; fresh-store artefact) and `CanonicalTransporterCategoryRoundTripTests`.
+
+### IV-443 · **The party's Transporter flag, and requiring it alongside the F12 option, are ours** (wave 15, track kb)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: invented field. Area: TDS / MST.** |
+| **What TallyPrime does** | The vendor page names only the Nature of Payment option (see above). It does not say how a party is declared a transporter. |
+| **What we ship** | A **Transporter (declaration furnished with PAN)** check box in the Ledger master's TDS block (`LedgerIsTransporter`, `Ledger.IsTransporter`). `TdsService.ComputeWithholding` deducts **nothing** only when all three of these hold: the nature's `AllowTransporterCategory` is on, the party's `IsTransporter` is on, and the party has a valid PAN (`panApplied`). If any one is missing, the ordinary computation runs (threshold, §206AA rate). So switching the option on can never exempt a contractor who filed no declaration. The posted line is stamped `TdsLineTax.ExemptInLieuOfPan` (TDS 0, PAN applied). Every report reads the stamp, never the master or the party, so flipping either flag later does not rewrite a filed quarter. The entry screen's TDS panel says *"transporter with PAN — no TDS (Exempt in lieu of PAN)"* instead of "below threshold". The TDS Not Deducted report and the nature summary's below-threshold count both skip the stamped line. |
+| **Tests** | `TransporterCategoryTests` (Ledger, 9 cases) and `TransporterCategoryKeyboardTests.A_transporter_party_keyed_on_the_ledger_master_posts_exempt_and_form_26Q_shows_it_on_a_reloaded_book`. Mutations K1-K4, K8, K9, K27 and K28 each turn a test red (logs: `Apex-Review-Artifacts/w15/kb2/mutations.log`, `w15/kb4/mutations.log`). |
+
+### IV-444 · **Form 26Q shows Exempt-in-lieu-of-PAN rows in their own block, outside the deductee list, the challans and the FVU file** (wave 15, track kb)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: layout / filing divergence. Area: TDS returns.** |
+| **What TallyPrime does** | The value is captured *"under Exempt in lieu of PAN available in Form 26Q"*. The page does not describe how that appears in the report or in the e-return file. |
+| **What we ship** | `Form26Q.ExemptInLieuOfPan` holds one row per stamped line (value credited, TDS 0, limited to the quarter's dates), with `TotalExemptInLieuOfPan` as the total. The Form 26Q page shows the heading *"Exempt in lieu of PAN (transporter with PAN, no TDS): n transactions, ₹…"* and one line per row. These rows are **kept out of** `Deductees`, FIFO challan matching, the control totals, the FVU writer and Form 16A, so no nil-TDS row reaches the e-return file. **This is ours, and it is a known gap.** We have not confirmed from a statutory or FVU source how a §194C(6) transporter is reported in the 26Q deductee record. We emit no record for it, so a 26Q file from this build may leave out the transporter's payment. A quarter whose only activity is such a payment is no longer `IsEmpty`. |
+| **Tests** | `TransporterCategoryTests.Form_26Q_reports_the_transporter_under_exempt_in_lieu_of_pan_and_not_as_a_deductee` and `.A_quarter_with_only_an_exempt_transporter_payment_is_not_empty`, plus the keyboard test above (the realised block on a reloaded book). Mutations K5-K7 and K29 each turn a test red. |
+
+### IV-445 · **T2-187: the Alteration form says it edits the FIRST rate line; Ctrl+I puts the caret in Applicable-from** (wave 15, track kb)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: UX labelling (ours). Area: MST.** |
+| **What TallyPrime does** | The vendor's TCS FAQ warns not to alter an existing line (quoted in `T2-187`). No page says which line an Alteration form shows. |
+| **What we ship** | **Decision: label the line rather than move the form to the latest line.** Moving it would make a plain Ctrl+A alteration rewrite the line in force for recent vouchers, which is the riskier direction the vendor warns about. On a Nature of Payment or Nature of Goods with dated lines, the Alteration form says *"Rates and threshold(s) here are the FIRST line (Books start). The list shows the latest line, from dd-Mmm-yyyy. To change a rate from a date, press Ctrl+I and add a dated line."* (`EditingLineNote`; null when there is no dated line). The note updates when Ctrl+A adds a line. Ctrl+I now focuses `NopRateHistoryFrom` / `NogRateHistoryFrom` through the new `MainWindowViewModel.NamedFocusRequested` → `MainWindow.OnNamedFocusRequested`, so the date can be typed at once. |
+| **Tests** | `TransporterCategoryKeyboardTests.The_alteration_form_names_the_line_it_edits_and_ctrl_i_puts_the_caret_in_applicable_from` and `.Ctrl_i_on_a_nature_of_goods_alteration_puts_the_caret_in_applicable_from`. Mutations K30-K32 each turn a test red. |
+
+### IV-446 · **T2-186 (2), (3) and (4): the newly-refused count, the TCS restoring alteration, and the stale Alter Master picker** (wave 15, track kb)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Area: MST.** |
+| **What TallyPrime does** | Not stated. These are our own warning counts and our own Alter Master route (IV-379/380). |
+| **What we ship** | **(2)** `NatureOfPaymentRules.VouchersMovedBy` counts a voucher only if this alteration **newly** refuses it (`refusedAfter && !refusedBefore`). A voucher that drift had already made unalterable is no longer blamed on the save. When `!refusedBefore` holds, `before` equals the posted figures, so the T2-186 (1) old-vs-new condition is implied; jc's test still pins it. **(3)** `NatureOfGoodsRules.VouchersMovedBy` counts a voucher only when the new terms also differ from what it was **posted** at, so a restoring alteration no longer counts it. **(4)** Opening a nature from Alter Master now passes an `onChanged` that rebuilds the open picker column (`RefreshAlterPicker`) and puts the highlight on the nature's new label. After a rename and Esc, the picker shows the new label and Enter re-opens the nature. Both TDS and TCS are wired, but only the TDS route has a key test. **(5) is not done:** in a TDS/TCS company, the Alter Master root row still shifts the greedy root accelerators. |
+| **Tests** | `NatureAlterationCountResidualTests` for (2) and (3), and `TransporterCategoryKeyboardTests.After_a_rename_and_esc_the_alter_master_picker_shows_the_new_label_and_enter_opens_it` for (4). Mutations K21, K22 and K33 each turn a test red. |
+
+### IV-447 · **Census placement of the transporter category** (wave 15, track kb)
+
+| | |
+|---|---|
+| **Severity** | **None (bookkeeping). Area: census.** |
+| **What we ship** | T2-188 was filed as a gap entry on row 6.28 (Nature of Payment master), which is COMPLETE. The capability crosses three surfaces: the master option (6.28), the party flag, and the Form 26Q reporting (row 6.35). **Builder's proposal (A12 decides):** do not open a new census row. Close T2-188 against 6.28 for the option. Record the IV-444 e-return gap (no 26Q deductee record for the exempt transporter) on row 6.35, which is already PARTIAL for Form 27Q and other return work. |
+| **Tests** | — |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where
