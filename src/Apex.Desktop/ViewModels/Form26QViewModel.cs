@@ -253,11 +253,12 @@ public sealed partial class Form26QViewModel : ViewModelBase
         IsEmpty = q.IsEmpty;
 
         var problems = totals.Validate();
-        StatusText = q.IsEmpty
+        StatusText = (q.IsEmpty
             ? "Nothing to file this quarter — no TDS deducted and no challan attributed."
             : problems.Count == 0
                 ? "Control totals tally — the return is ready to export to FVU."
-                : string.Join("  ", problems);
+                : string.Join("  ", problems))
+            + FvuOmissionNote(q);   // T2-188 (wave 15 kb review): say what the FVU file leaves out (IV-444)
 
         HighlightedIndex = Deductees.Count > 0 ? 0 : -1;
         Message = null;
@@ -300,7 +301,7 @@ public sealed partial class Form26QViewModel : ViewModelBase
             if (writeBytes is not null) writeBytes(path, bytes);
             else File.WriteAllBytes(path, bytes);
 
-            ExportStatus = $"Exported {bytes.Length:#,0} bytes to {path}";
+            ExportStatus = $"Exported {bytes.Length:#,0} bytes to {path}" + FvuOmissionNote(Return);
             return true;
         }
         catch (Exception ex)
@@ -308,6 +309,21 @@ public sealed partial class Form26QViewModel : ViewModelBase
             ExportStatus = "Could not export FVU file: " + ex.Message;
             return false;
         }
+    }
+
+    /// <summary>
+    /// T2-188 (wave 15 kb review) — the sentence that tells the operator the FVU file does NOT carry the quarter's
+    /// Exempt-in-lieu-of-PAN transactions (IV-444: no e-return record is written for them), or empty when there are
+    /// none. Without it the page said "ready to export to FVU" and the export reported success over a file that
+    /// silently left the transporter payments out.
+    /// </summary>
+    internal static string FvuOmissionNote(Form26Q? q)
+    {
+        var n = q?.ExemptInLieuOfPan.Count ?? 0;
+        return n == 0
+            ? string.Empty
+            : $"  The FVU file does NOT include the {n} Exempt in lieu of PAN transaction{(n == 1 ? "" : "s")} "
+              + "listed below the deductees — no e-return record is written for them.";
     }
 
     private static string BuildResponsibleLine(Form26QDeductor d)
