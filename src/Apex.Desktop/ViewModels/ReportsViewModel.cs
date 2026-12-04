@@ -324,6 +324,16 @@ public enum ReportKind
     /// <see cref="ReceivablesOutstanding"/>, over the same projection with the party nature flipped.</summary>
     PayablesOutstanding,
 
+    /// <summary>Census 11.9 — <b>Ledger Outstandings</b>: one party ledger's open bills and On Account money, aged on
+    /// F6. Scoped by the shell's ledger id. Vendor route: "Gateway of Tally &gt; Display More Reports &gt; Statements of
+    /// Accounts &gt; Outstandings &gt; Ledger" (help.tallysolutions.com/manage-receivables-outstanding-tally/).</summary>
+    LedgerOutstandings,
+
+    /// <summary>Census 11.9 — <b>Group Outstandings</b>: every ledger under one group with its Debit / Credit
+    /// closing, open-bill count and overdue part, plus the ageing. Scoped by the shell's group id. Vendor route:
+    /// "... &gt; Statements of Accounts &gt; Outstandings &gt; Group" (the same page).</summary>
+    GroupOutstandings,
+
     /// <summary>Census 11.10 — <b>Category Summary</b>: the total allocated amount per cost category.</summary>
     CostCategorySummary,
 
@@ -459,6 +469,14 @@ public enum ReportKind
     /// when both sides failed to build, and a reviewer must be able to tell which.</para>
     /// </summary>
     Gstr9cReconciliation,
+
+    /// <summary>
+    /// <b>Credit Notes against Purchases</b> (census 6.12, T2-179 / T2-166 purchase limb; wave 15, track ka, IV-439) —
+    /// OURS: the one-time finder for LEGACY §34 credit notes linked to a purchase original, each with its GSTR-3B
+    /// 3.1(a) / 3.1(c), books-turnover and GSTR-9C 5R effect over the annual-return window, so the 5R such a note
+    /// leaves is explained note by note. Projects <c>Apex.Ledger.Reports.CreditNotesAgainstPurchases</c>.
+    /// </summary>
+    CreditNotesAgainstPurchases,
 
     // ---- W-BJ2 (census 11.16 / 12.1): THE REST OF THE FINANCIAL-YEAR-COMBOBOX FAMILY. Three more advanced-GST
     // report pages that, exactly like the two annual returns above, replaced the vendor's report period control
@@ -726,6 +744,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // list both egress projectors read, so screen, spreadsheet and printed page cannot disagree about a
         // statutory table's caption.
         or ReportKind.Gstr9AnnualReturn or ReportKind.Gstr9cReconciliation
+        // Wave 15 (ka, IV-439) — the legacy credit-note finder beside the 9C it explains, for the same reason.
+        or ReportKind.CreditNotesAgainstPurchases
         // W-BJ2 — the rest of the financial-year-ComboBox family, for the same reason again: the matrix's live
         // column band is the ONE list both egress projectors read, so a kind added here gets a correct screen, a
         // correct exported header row and a correct printed header band from one declaration.
@@ -753,7 +773,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// (help.tallysolutions.com/manage-receivables-outstanding-tally/, by content 2026-10-29).
     /// </summary>
     public bool SupportsAgeingMethod => IsOutstandingsReport
-        || Kind is ReportKind.OverdueReceivables or ReportKind.OverduePayables;
+        || Kind is ReportKind.OverdueReceivables or ReportKind.OverduePayables
+        // Census 11.9 (wave 15, track kd): the vendor gives the Ledger and Group outstandings the same F6 sentence.
+        || Kind is ReportKind.LedgerOutstandings or ReportKind.GroupOutstandings;
 
     /// <summary>The F6 ageing basis in force.</summary>
     public AgeingMethod AgeingMethod => _ageingMethod;
@@ -1197,10 +1219,24 @@ public sealed partial class ReportsViewModel : ViewModelBase
     public event Action<ReportKind, DateOnly, DateOnly>? DrillToRegisterMonthRequested;
 
     /// <summary>
+    /// Census 4.17 clause (2), wave 15 track kc. Raised when a MEMORANDUM row of the Memorandum Register's
+    /// voucher-wise level is drilled: the shell opens that memo on the accounting alteration screen, where a
+    /// type key converts it (IV-450).
+    /// </summary>
+    public event Action<Guid>? AlterVoucherRequested;
+
+    /// <summary>
     /// W2-12 (census 11.7). Raised when a Group-Summary SUB-GROUP row is drilled: carries that group's id so
     /// the shell opens its own Group Summary one column to the right.
     /// </summary>
     public event Action<Guid>? DrillToGroupSummaryRequested;
+
+    /// <summary>
+    /// Census 11.9 (wave 15, track kd). Raised when a Group Outstandings LEDGER row is drilled: carries the ledger id
+    /// so the shell opens that ledger's Ledger Outstandings one column to the right (vendor: Enter on a ledger drills
+    /// down to its outstanding transactions — help.tallysolutions.com/manage-receivables-outstanding-tally/).
+    /// </summary>
+    public event Action<Guid>? DrillToLedgerOutstandingsRequested;
 
     /// <summary>
     /// W2-12 (census 11.7 / T1-32). Raised when a Group-Summary LEDGER row is drilled: carries the ledger and
@@ -2104,6 +2140,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // here takes the whole shell down rather than showing a message in the pane.
             case ReportKind.ReceivablesOutstanding: RunStatutoryForm(() => BuildOutstandingsReport(OutstandingsKind.Receivables)); break;
             case ReportKind.PayablesOutstanding: RunStatutoryForm(() => BuildOutstandingsReport(OutstandingsKind.Payables)); break;
+            case ReportKind.LedgerOutstandings: RunScopedOutstandings(BuildLedgerOutstandings); break;
+            case ReportKind.GroupOutstandings: RunScopedOutstandings(BuildGroupOutstandings); break;
             case ReportKind.CostCategorySummary: RunStatutoryForm(BuildCostCategorySummary); break;
             case ReportKind.CostCentreBreakup: RunStatutoryForm(BuildCostCentreBreakupReport); break;
             case ReportKind.CostCentreLedgerBreakup: RunStatutoryForm(BuildCostCentreLedgerBreakup); break;
@@ -2138,6 +2176,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // turns it back into a shell crash.
             case ReportKind.Gstr9AnnualReturn: RunStatutoryForm(BuildGstr9AnnualReturn); break;
             case ReportKind.Gstr9cReconciliation: RunStatutoryForm(BuildGstr9cReconciliation); break;
+            case ReportKind.CreditNotesAgainstPurchases: RunStatutoryForm(BuildCreditNotesAgainstPurchases); break;
 
             // W-BJ2 — the rest of the financial-year-ComboBox family. Through RunStatutoryForm for the identical
             // reason: each page's own Rebuild() catches the multi-registration refusal GSTR-3B throws and shows
@@ -2633,6 +2672,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // member must never change what is written here.
         [ReportKind.ReceivablesOutstanding] = "ReceivablesOutstanding",
         [ReportKind.PayablesOutstanding] = "PayablesOutstanding",
+        [ReportKind.LedgerOutstandings] = "LedgerOutstandings",
+        [ReportKind.GroupOutstandings] = "GroupOutstandings",
         [ReportKind.CostCategorySummary] = "CostCategorySummary",
         [ReportKind.CostCentreBreakup] = "CostCentreBreakup",
         [ReportKind.CostCentreLedgerBreakup] = "CostCentreLedgerBreakup",
@@ -2653,6 +2694,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // KeyNotFoundException on the very gesture the re-home delivers. Frozen strings.
         [ReportKind.Gstr9AnnualReturn] = "Gstr9AnnualReturn",
         [ReportKind.Gstr9cReconciliation] = "Gstr9cReconciliation",
+        [ReportKind.CreditNotesAgainstPurchases] = "CreditNotesAgainstPurchases",
         // W-BJ2 — the rest of the financial-year-ComboBox family. Same rule, same reason. Frozen strings.
         [ReportKind.ItcSetOffProjection] = "ItcSetOffProjection",
         [ReportKind.QrmpIffCadence] = "QrmpIffCadence",
@@ -2990,10 +3032,23 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // journal never touch the real books. The drill therefore opens the voucher DETAIL, exactly as the
             // Day Book arm does, and changes no balance: the register stays a read-only window onto an entry that
             // is outside the books, which is the whole point of listing it on an exception report. ----
-            case ReportKind.MemorandumRegister:
             case ReportKind.ReversingJournalRegister:
                 if (row.DrillVoucherId != Guid.Empty)
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                break;
+
+            // ---- Census 4.17 clause (2), wave 15 track kc — THE VENDOR'S MEMORANDUM ROUTE. A month row opens that
+            // month's list of memoranda; a memorandum row opens the memo IN ALTERATION, because the vendor's next
+            // step from the list is to "record the actual transaction by changing the voucher type and entering
+            // the required amount" (help.tallysolutions.com/memorandum-voucher/, by content) — a step the
+            // read-only detail column cannot take. The month-then-list shape is the vendor's; opening the
+            // alteration screen (rather than the read-only detail) on Enter is ours (IV-449). The total and the
+            // empty-state rows carry neither key, so Enter stays a safe no-op on them. ----
+            case ReportKind.MemorandumRegister:
+                if (row.DrillVoucherId != Guid.Empty)
+                    AlterVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillPeriod is { } memoMonth)
+                    DrillToRegisterMonthRequested?.Invoke(Kind, memoMonth.From, memoMonth.To);
                 break;
 
             // ---- Census 11.13 — OVERDUE RECEIVABLES / PAYABLES. A bill row opens the voucher that raised the bill;
@@ -3012,6 +3067,22 @@ public sealed partial class ReportsViewModel : ViewModelBase
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
                 else if (row.DrillLedgerId != Guid.Empty)
                     DrillToLedgerRequested?.Invoke(row.DrillLedgerId, _company.BooksBeginFrom, DrillTo, false);
+                break;
+
+            // ---- Census 11.9 (wave 15, track kd) — LEDGER / GROUP OUTSTANDINGS. A bill row opens the voucher that
+            // raised the bill; the On Account row opens the ledger's vouchers from books-begin (the report is as-at,
+            // so a narrower window could omit the entry behind the money); a Group Outstandings ledger row opens
+            // that ledger's Ledger Outstandings — the vendor's next level down. ----
+            case ReportKind.LedgerOutstandings:
+                if (row.DrillVoucherId != Guid.Empty)
+                    DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillLedgerId != Guid.Empty)
+                    DrillToLedgerRequested?.Invoke(row.DrillLedgerId, _company.BooksBeginFrom, DrillTo, false);
+                break;
+
+            case ReportKind.GroupOutstandings:
+                if (row.DrillLedgerId != Guid.Empty)
+                    DrillToLedgerOutstandingsRequested?.Invoke(row.DrillLedgerId);
                 break;
 
             // ---- Census 15.6 — THE TWO CST DECLARATION-FORMS REPORTS, the last two kinds in the tree with the
@@ -5805,13 +5876,77 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
     // --------------------------------------------------------------- Memorandum Register  (Date | Vch No | Party | Amount)
 
+    /// <summary>
+    /// Census 4.17 clause (2), wave 15 track kc — <b>the Memorandum Register is MONTH-WISE, and a month drills to
+    /// its list of memoranda.</b> Vendor, read by content (<c>help.tallysolutions.com/memorandum-voucher/</c>, last
+    /// updated October 22, 2026): <i>"The Memorandum Register in TallyPrime provides a month-wise view of all
+    /// recorded memorandum vouchers."</i> and <i>"Drill down from a particular month to view the list of
+    /// Memorandum Vouchers."</i> Before this the register was one flat list (no month layer at all).
+    ///
+    /// <para>The top level is one row per calendar month of the window (<see cref="MonthAxis"/>, the same buckets
+    /// every other register uses), each carrying its <see cref="ReportRow.DrillPeriod"/>; Enter on it raises
+    /// <see cref="DrillToRegisterMonthRequested"/> and the shell opens the voucher-wise level
+    /// (<see cref="_registerVoucherLevel"/>) as its own cascade column. The voucher-wise level is the list this
+    /// builder used to draw, and each of its rows still carries the memo's id — the handle Enter (alteration),
+    /// bare C (the convert chooser, ours, IV-428) and Alt+X / Alt+D resolve.</para>
+    /// </summary>
     private void BuildMemorandumRegister()
     {
         var period = StatementPeriod;
         var report = MemorandumRegister.Build(_company, period.From, period.To);
-        Title = "Memorandum Register";
-        Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
         IsTwoColumn = false;
+
+        if (!_registerVoucherLevel)
+        {
+            Title = "Memorandum Register";
+            Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
+
+            // Wave 15 (kc, finish) — a window with NO memorandum at all says so in one structural (IsHeader) row
+            // rather than twelve "0 memoranda" month rows: twelve data rows on an empty book made the register's
+            // empty state indistinguishable from content (ReportEmptyStateShapeTests, ReportContentGuard). Empty
+            // months are still listed beside months that DO hold a memorandum (IV-448).
+            if (report.Rows.Count == 0)
+            {
+                Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
+                return;
+            }
+
+            var months = MonthAxis.Months(period.From, period.To);
+            foreach (var m in months)
+            {
+                var count = 0;
+                var value = Money.Zero;
+                foreach (var r in report.Rows)
+                {
+                    if (r.Date < m.From || r.Date > m.To) continue;
+                    count++;
+                    value += r.Amount;
+                }
+
+                Rows.Add(new ReportRow
+                {
+                    Particulars = m.Label,
+                    Secondary = count == 1 ? "1 memorandum" : $"{count} memoranda",
+                    Amount = IndianFormat.Amount(value),
+                    // The month IS the drill key, as on every other register: an empty month drills too and
+                    // shows "No memorandum vouchers in this period.", which is more honest than an inert row.
+                    DrillPeriod = new PeriodRange(m.From, m.To),
+                });
+            }
+
+            if (months.Count == 0)
+                Rows.Add(new ReportRow { Particulars = "No months in this period.", IsHeader = true });
+            else
+                Rows.Add(ReportRow.Total("Total", report.Total));
+            return;
+        }
+
+        var listMonths = MonthAxis.Months(period.From, period.To);
+        var listLabel = listMonths.Count == 1
+            ? listMonths[0].Label
+            : $"{FormatDate(period.From)} to {FormatDate(period.To)}";
+        Title = $"Memorandum Register — {listLabel}";
+        Subtitle = $"{CompanyName}  —  memorandum vouchers for {FormatDate(period.From)} to {FormatDate(period.To)}";
 
         foreach (var r in report.Rows)
             Rows.Add(new ReportRow
@@ -5834,6 +5969,29 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
         else
             Rows.Add(ReportRow.Total("Total", report.Total));
+    }
+
+    /// <summary>
+    /// Census 4.17 clause (2), wave 15 track kc — Up / Down on the Memorandum Register move the row highlight
+    /// Enter drills and bare C converts. <b>Measured before this:</b> on a report page the window's key tunnel sends
+    /// the arrows to <c>MainWindowViewModel.StepActive</c>, which has no report arm, so the highlight could not be
+    /// moved by keyboard at all (probe on main: Trial Balance, three Down presses, <c>SelectedRow</c> stayed null) —
+    /// the vendor route "drill down from a particular month" was mouse-only. Steps over the rows that carry no drill
+    /// key (the total, the empty-state note); from no highlight, Down takes the first drillable row and Up the last.
+    /// Clamps at either end rather than wrapping. Scoped to this register (IV-451): the same gap on every other
+    /// report is NOT fixed here.
+    /// </summary>
+    public void MoveMemorandumRegisterHighlight(int direction)
+    {
+        if (Kind != ReportKind.MemorandumRegister || direction == 0) return;
+        var drillable = Rows.Where(r => r.CanDrill).ToList();
+        if (drillable.Count == 0) return;
+
+        var at = SelectedRow is { } current ? drillable.IndexOf(current) : -1;
+        var next = at < 0
+            ? (direction > 0 ? 0 : drillable.Count - 1)
+            : Math.Clamp(at + Math.Sign(direction), 0, drillable.Count - 1);
+        SelectedRow = drillable[next];
     }
 
     // --------------------------------------------------------------- Reversing Journal Register
@@ -8245,6 +8403,203 @@ public sealed partial class ReportsViewModel : ViewModelBase
             + (_ageingPeriods is null ? string.Empty : " The ageing windows were set on F6 (ageing criteria)."));
     }
 
+    // --------------------------------------------------------------- 11.9 Ledger / Group Outstandings (wave 15, kd)
+
+    /// <summary>The ageing heading row of the two scoped outstandings views: the basis in the vendor's words, and a
+    /// note when the windows are the operator's F6 criteria — the CSV carries no subtitle, so the row says it.</summary>
+    private ReportRow AgeingHeading(AgeingMethod method) => new()
+    {
+        Particulars = AgeingMethodLabel(method)
+            + (_ageingPeriods is null ? string.Empty : "  (windows set on F6)"),
+        IsHeader = true,
+        IsTwoColumn = true,
+    };
+
+    /// <summary>
+    /// The guard the two scoped outstandings views run under. The bill engine throws on a malformed book (a party
+    /// ledger whose group is gone, refused ageing windows), and Show() has no handler of its own, so an exception
+    /// escaping here would take the shell down; Receivables / Payables are guarded by <see cref="RunStatutoryForm"/>
+    /// for the same reason. That guard's note lives in the payroll matrix panel, which a two-column report does not
+    /// show, so the failure is written as a row of THIS report instead — never mistakable for "nothing outstanding".
+    /// </summary>
+    private void RunScopedOutstandings(Action build)
+    {
+        try
+        {
+            build();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            Rows.Add(new ReportRow { Particulars = "This report could not be built: " + ex.Message, IsHeader = true });
+        }
+    }
+
+    /// <summary>
+    /// Census 11.9 — <b>Ledger Outstandings</b> of the scoped ledger (<see cref="PartyOutstandings.BuildLedger"/>).
+    /// One row per open bill (bill date and reference; opening amount, due date, overdue days and the bill's ageing
+    /// window beside it; the pending amount in the ledger's natural Debit / Credit column), an <b>On Account</b> row
+    /// for the closing money no bill carries, the total — which IS the ledger's closing balance — and the ageing of
+    /// the bills under the F6 basis and windows.
+    ///
+    /// <para>Vendor (TallyPrime, help.tallysolutions.com/tally-prime/analysis-verification/outstandings-tally/, by
+    /// content 2026-12-03): the report <i>"displays the details of the Bill-wise and On Account transactions"</i>
+    /// and lists Date, Ref No./On Account, Opening Amount, Pending Amount, Due On and Overdue by days. Those six facts
+    /// are on every bill row; laying them out as one label plus a Dr/Cr money column, rather than six grid columns,
+    /// is ours (IV-456).</para>
+    /// </summary>
+    private void BuildLedgerOutstandings()
+    {
+        IsTwoColumn = true;
+        if (_company.FindLedger(_scopeMasterId) is null)
+        {
+            Title = "Ledger Outstandings";
+            Subtitle = CompanyName;
+            Rows.Add(new ReportRow { Particulars = "Choose a ledger to view its outstandings.", IsHeader = true });
+            return;
+        }
+
+        var asOf = _asOf;
+        var method = _ageingMethod;
+        var lo = PartyOutstandings.BuildLedger(_company, _scopeMasterId, asOf, method, _ageingPeriods);
+        var debitSide = lo.Kind == OutstandingKind.Receivable;
+        // RULING 18: the heading carries a ledger name the user typed — print it verbatim.
+        Title = $"Ledger Outstandings — {lo.LedgerName}";
+        TitleCarriesMasterName = true;
+        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}";
+
+        foreach (var b in lo.Bills)
+        {
+            var days = b.OverdueDays(asOf);
+            var pending = IndianFormat.Amount(b.Pending);
+            Rows.Add(new ReportRow
+            {
+                Particulars = $"{FormatDate(b.Date)}  {Or(b.Reference)}",
+                Secondary = $"Opening {IndianFormat.AmountAlways(b.Original)}  ·  Due {FormatDate(b.DueDate)}  ·  "
+                          + (days > 0
+                              ? $"{days.ToString(CultureInfo.InvariantCulture)} {(days == 1 ? "day" : "days")} overdue"
+                              : "not overdue")
+                          + "  ·  " + Outstandings.BucketLabel(b, asOf, method, lo.Windows),
+                // Each bill on the side its OWN money sits on: a debtor's named Advance (or an over-settled bill)
+                // is a credit row beside the debit invoices (census 11.9 review F1, IV-454).
+                Debit = b.Side == DrCr.Debit ? pending : string.Empty,
+                Credit = b.Side == DrCr.Credit ? pending : string.Empty,
+                IsTwoColumn = true,
+                Indent = 18,
+                DrillVoucherId = b.OpeningVoucherId,
+            });
+        }
+
+        if (lo.SignedOnAccount != 0m)
+        {
+            var onAccount = lo.OnAccount;
+            Rows.Add(new ReportRow
+            {
+                Particulars = "On Account",
+                Secondary = "money no open bill carries",
+                Debit = onAccount.Side == DrCr.Debit ? IndianFormat.Amount(onAccount.Amount) : string.Empty,
+                Credit = onAccount.Side == DrCr.Credit ? IndianFormat.Amount(onAccount.Amount) : string.Empty,
+                IsTwoColumn = true,
+                Indent = 18,
+                DrillLedgerId = lo.LedgerId,
+            });
+        }
+
+        if (lo.Bills.Count == 0 && lo.SignedOnAccount == 0m)
+        {
+            Rows.Add(new ReportRow { Particulars = "Nothing outstanding on this ledger as at this date.", IsHeader = true });
+            return;
+        }
+
+        var total = lo.Total;
+        Rows.Add(ReportRow.DrCrTotal("Total",
+            total.Side == DrCr.Debit ? total.Amount : Money.Zero,
+            total.Side == DrCr.Credit ? total.Amount : Money.Zero));
+
+        Rows.Add(AgeingHeading(method));
+        // The natural-side bills age in the ledger's own column; when any bill sits on the OPPOSITE side (a named
+        // Advance, an over-settled bill) the other column carries their ageing, bucket for bucket (IV-454).
+        var anyOpposite = lo.Bills.Any(b => b.OppositeSide);
+        for (var i = 0; i < lo.Ageing.Count; i++)
+        {
+            var amount = IndianFormat.AmountAlways(lo.Ageing[i].Pending);
+            var other = anyOpposite ? IndianFormat.AmountAlways(lo.OppositeAgeing[i].Pending) : string.Empty;
+            Rows.Add(new ReportRow
+            {
+                Particulars = lo.Ageing[i].Label,
+                Debit = debitSide ? amount : other,
+                Credit = debitSide ? other : amount,
+                IsTwoColumn = true,
+                Indent = 18,
+            });
+        }
+    }
+
+    /// <summary>
+    /// Census 11.9 — <b>Group Outstandings</b> of the scoped group (<see cref="PartyOutstandings.BuildGroup"/>): one
+    /// row per ledger under it with its closing in the Debit (receivable) or Credit (payable) column — the vendor's
+    /// own reading of the two columns — its open-bill count and overdue part; the total; and the ageing of every
+    /// open bill under the group by the side its money sits on (receivable bills in Debit, payable bills and a
+    /// debtor's advance in Credit — IV-454). Enter on a ledger opens its Ledger
+    /// Outstandings.
+    /// </summary>
+    private void BuildGroupOutstandings()
+    {
+        IsTwoColumn = true;
+        if (_company.FindGroup(_scopeMasterId) is null)
+        {
+            Title = "Group Outstandings";
+            Subtitle = CompanyName;
+            Rows.Add(new ReportRow { Particulars = "Choose a group to view its outstandings.", IsHeader = true });
+            return;
+        }
+
+        var asOf = _asOf;
+        var method = _ageingMethod;
+        var go = PartyOutstandings.BuildGroup(_company, _scopeMasterId, asOf, method, _ageingPeriods);
+        Title = $"Group Outstandings — {go.GroupName}";
+        TitleCarriesMasterName = true;
+        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}";
+
+        foreach (var r in go.Rows)
+        {
+            var closing = r.Closing;
+            var bills = r.OpenBillCount == 0
+                ? "no pending bills"
+                : (r.OpenBillCount == 1 ? "1 pending bill" : $"{r.OpenBillCount.ToString(CultureInfo.InvariantCulture)} pending bills")
+                  + (r.OverduePending.Amount > 0m ? $", {IndianFormat.AmountAlways(r.OverduePending)} overdue" : string.Empty);
+            Rows.Add(new ReportRow
+            {
+                Particulars = r.LedgerName,
+                Secondary = bills,
+                Debit = closing.Side == DrCr.Debit ? IndianFormat.Amount(closing.Amount) : string.Empty,
+                Credit = closing.Side == DrCr.Credit ? IndianFormat.Amount(closing.Amount) : string.Empty,
+                IsTwoColumn = true,
+                DrillLedgerId = r.LedgerId,
+            });
+        }
+
+        if (go.Rows.Count == 0)
+        {
+            Rows.Add(new ReportRow { Particulars = "Nothing outstanding under this group as at this date.", IsHeader = true });
+            return;
+        }
+
+        Rows.Add(ReportRow.DrCrTotal("Total", go.DebitTotal, go.CreditTotal));
+
+        Rows.Add(AgeingHeading(method));
+        // Debit = the bills whose money sits on the debit side, Credit = the credit side (a debtor's advance lands in
+        // Credit, beside the creditors' bills) — IV-454.
+        for (var i = 0; i < go.DebitAgeing.Count; i++)
+            Rows.Add(new ReportRow
+            {
+                Particulars = go.DebitAgeing[i].Label,
+                Debit = IndianFormat.AmountAlways(go.DebitAgeing[i].Pending),
+                Credit = IndianFormat.AmountAlways(go.CreditAgeing[i].Pending),
+                IsTwoColumn = true,
+                Indent = 18,
+            });
+    }
+
     // --------------------------------------------------------------- 11.10 Cost Centre reports (three)
 
     /// <summary>Census 11.10 — <b>Category Summary</b>: the total allocated per cost category.</summary>
@@ -9271,6 +9626,59 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
         MarkStatutoryFormEmpty(PayrollRows.Count == 0,
             "No reconciliation figures for this financial year.");
+    }
+
+    /// <summary>
+    /// <b>Credit Notes against Purchases</b> (census 6.12, T2-179 / T2-166 purchase limb; IV-439). One row per LEGACY
+    /// §34 credit note linked to a purchase original, over the SAME financial-year window GSTR-9C uses
+    /// (<see cref="GstAnnualReturnWindow"/>), so the Total row's 5R effect is the share of the filed 9C Table 5R these
+    /// notes account for. The screen (T2-164) and the import (IV-438) can no longer create such a note; the books are
+    /// kept as posted and this report is how the operator finds what to re-key as a Debit Note.
+    /// </summary>
+    private void BuildCreditNotesAgainstPurchases()
+    {
+        var (from, to) = GstAnnualReturnWindow();
+        Title = "Credit Notes against Purchases";
+        IsTwoColumn = false;
+        Subtitle = $"{CompanyName}  —  FY {FormatDate(from)} to {FormatDate(to)}";
+
+        WideCol("Date", 92, false);
+        WideCol("Note No.", 80, false);
+        WideCol("Party", WideNameWidth, false);
+        WideCol("Original Invoice", 220, false);
+        WideCol("Returns Read It As", 150, false);
+        WideCol("3.1(a) Taxable", WideMoneyWidth, true);
+        WideCol("3.1(a) Tax", WideMoneyWidth, true);
+        WideCol("3.1(c) Exempt", WideMoneyWidth, true);
+        WideCol("Books Turnover", WideMoneyWidth, true);
+        WideCol("9C 5R Effect", WideMoneyWidth, true);
+
+        if (GstRegistrationScopeNote is { } scopeNote) Footnote(scopeNote);
+
+        var rows = Apex.Ledger.Reports.CreditNotesAgainstPurchases.Build(_company, from, to, GstScopedRegistrationId);
+        foreach (var r in rows)
+            PayrollRows.Add(WideRow(false,
+                FormatDate(r.Date), r.NoteNumber, r.Party, r.Original,
+                r.FiledAsOutwardNote ? "Our outward note" : "Supplier's document",
+                IndianFormat.AmountAlways(r.Outward31aTaxable), IndianFormat.AmountAlways(r.Outward31aTax),
+                IndianFormat.AmountAlways(r.Exempt31c), IndianFormat.AmountAlways(r.BooksTurnover),
+                IndianFormat.AmountAlways(r.Gstr9c5REffect)));
+
+        if (rows.Count > 0)
+        {
+            Money Sum(Func<Apex.Ledger.Reports.CreditNoteAgainstPurchaseRow, Money> f)
+                => new(rows.Sum(r => f(r).Amount));
+            PayrollRows.Add(WideRow(true, "Total", "", "", "", "",
+                IndianFormat.AmountAlways(Sum(r => r.Outward31aTaxable)), IndianFormat.AmountAlways(Sum(r => r.Outward31aTax)),
+                IndianFormat.AmountAlways(Sum(r => r.Exempt31c)), IndianFormat.AmountAlways(Sum(r => r.BooksTurnover)),
+                IndianFormat.AmountAlways(Sum(r => r.Gstr9c5REffect))));
+            Footnote("A credit note is our note to a customer; a supplier's credit note against a purchase is recorded "
+                   + "on a Debit Note. These notes were posted before that rule and are kept as posted. To correct "
+                   + "one, cancel it and enter it as a Debit Note against the purchase.");
+        }
+
+        MarkStatutoryFormEmpty(rows.Count == 0,
+            "No credit note in this financial year is linked to a purchase.");
     }
 
     /// <summary>

@@ -104,11 +104,11 @@ public sealed class MemorandumConversionTests
             }, narration: "Advance to be regularised"));
     }
 
-    /// <summary>Opens the Memorandum Register and puts the highlight on its single memo row.</summary>
+    /// <summary>Opens the Memorandum Register, drills its month (wave 15: the register is month-wise) and puts the
+    /// highlight on its single memo row.</summary>
     private static ReportRow OpenRegisterOnTheMemo(MainWindowViewModel vm, Window window)
     {
-        vm.OpenReport(ReportKind.MemorandumRegister);
-        Pump(window);
+        Fixtures.MemorandumRegisterNav.OpenOnMonthList(vm, window, vm.Company!.BooksBeginFrom);
         var row = vm.Reports!.Rows.Single(r => r.DrillVoucherId != Guid.Empty);
         vm.Reports!.SelectedRow = row;
         Pump(window);

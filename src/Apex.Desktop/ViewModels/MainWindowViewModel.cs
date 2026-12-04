@@ -390,6 +390,10 @@ public enum GatewayMenu
     Vouchers,
     Create,
     Outstandings,
+    // Census 11.9 (wave 15, track kd): Outstandings → Ledger / Group each open a DATA-DRIVEN picker of the company's
+    // own ledgers / groups (a bare letter filters it, as on the Account Books pickers).
+    OutstandingsLedgerPicker,
+    OutstandingsGroupPicker,
     StatementsOfAccounts,
     CostCentres,
     Budgets,
@@ -2242,7 +2246,57 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         col.Add(MenuItemViewModel.Header("Outstandings"));
         col.Add(new MenuItemViewModel("Receivables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         col.Add(new MenuItemViewModel("Payables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
+        // Census 11.9 (wave 15, track kd) — the vendor's other two rows under Outstandings, verbatim:
+        // "Gateway of Tally > Display More Reports > Statements of Accounts > Outstandings > Ledger" and "... >
+        // Outstandings > Group" (help.tallysolutions.com/manage-receivables-outstanding-tally/, by content
+        // 2026-12-03). Each is a Group row that opens a picker; see SubmenuFor.
+        col.Add(new MenuItemViewModel("Ledger", () => { }, "▸", isSubItem: true, kind: MenuItemKind.Group));
+        col.Add(new MenuItemViewModel("Group", () => { }, "▸", isSubItem: true, kind: MenuItemKind.Group));
         return col;
+    }
+
+    /// <summary>The picker column title of Outstandings → Ledger. NOT "Ledger": that title already names the Account
+    /// Books ledger picker in <see cref="RightmostMenuKind"/>.</summary>
+    internal const string OutstandingsLedgerPickerTitle = "Ledger Outstandings";
+
+    /// <summary>The picker column title of Outstandings → Group.</summary>
+    internal const string OutstandingsGroupPickerTitle = "Group Outstandings";
+
+    /// <summary>
+    /// Census 11.9 — the "List of Ledgers" behind Outstandings → Ledger (vendor: "Select the required customer/supplier
+    /// ledger from the List of Ledgers."). Lists the ledgers under Sundry Debtors or Sundry Creditors and any other
+    /// ledger that maintains bill-by-bill — the parties that can carry an outstanding (the selection is ours, IV-457).
+    /// </summary>
+    private GatewayColumn BuildOutstandingsLedgerPickerColumn()
+        => BuildLedgerBookPickerColumn(OutstandingsLedgerPickerTitle, l =>
+            l.MaintainBillByBill
+            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Debtors", Company!)
+            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Creditors", Company!));
+
+    /// <summary>Opens a census-11.9 scoped outstandings report (Ledger / Group Outstandings) as a page column.</summary>
+    public void OpenScopedOutstandings(ReportKind kind, Guid masterId)
+    {
+        if (Company is null || masterId == Guid.Empty) return;
+        var vm = new ReportsViewModel(Company, kind, scopeMasterId: masterId);
+        WireReportDrills(vm);
+        OpenPageColumn(new GatewayColumn(vm.Title, vm), Screen.Report, vm.Title, () => Reports = vm);
+    }
+
+    /// <summary>Opens a Group Outstandings ledger row's Ledger Outstandings as a DRILL column to its right, so the
+    /// group view persists beneath and Esc returns to it. The drilled view inherits the group view's as-of date and
+    /// F6 basis / windows, so the ledger's figures foot to the row the operator pressed Enter on.</summary>
+    public void OpenLedgerOutstandingsDrill(Guid ledgerId, ReportsViewModel? from = null)
+    {
+        if (Company is null || ledgerId == Guid.Empty) return;
+        var vm = new ReportsViewModel(Company, ReportKind.LedgerOutstandings, scopeMasterId: ledgerId);
+        if (from is not null)
+        {
+            if (from.AsOf != vm.AsOf) vm.SetAsOf(from.AsOf);
+            if (from.AgeingMethod != vm.AgeingMethod || from.AgeingPeriods is not null)
+                vm.SetAgeingCriteria(from.AgeingMethod, from.AgeingPeriods);
+        }
+        WireReportDrills(vm);
+        OpenDrillColumn(new GatewayColumn(vm.Title, vm), Screen.Report, vm.Title, () => Reports = vm);
     }
 
     /// <summary>
@@ -2840,6 +2894,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // rows are what put both labels in the Alt+G list — no second table to keep in step.
         col.Add(new MenuItemViewModel("Overdue Receivables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         col.Add(new MenuItemViewModel("Overdue Payables", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
+        // Wave 15 (ka, census 6.12, IV-439) — OURS: the legacy credit-note finder. Only a Regular dealer files the
+        // returns such a note moves (ReportFeatureGate.RegularGstDealer), so the row is conditional like its gate.
+        if (IsRegularGstDealer)
+            col.Add(new MenuItemViewModel("Credit Notes against Purchases", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         return col;
     }
 
@@ -3433,8 +3491,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // ---- W2-12 (census 11.6 / 11.7) ----
         reports.DrillToRegisterMonthRequested += (kind, from, to) => OpenRegisterMonth(kind, from, to);
+        // Census 4.17 clause (2), wave 15 track kc — a memorandum on the register's voucher-wise level opens in
+        // alteration, where a type key converts it.
+        reports.AlterVoucherRequested += id => OpenMemorandumForAlteration(id);
         reports.DrillToGroupSummaryRequested += groupId => OpenGroupReport(ReportKind.GroupSummary, groupId);
         reports.DrillToLedgerMonthlyRequested += (ledgerId, from, to) => OpenLedgerMonthlySummary(ledgerId, from, to);
+        // Census 11.9 (wave 15, track kd): a Group Outstandings ledger row opens that ledger's Ledger Outstandings.
+        reports.DrillToLedgerOutstandingsRequested += ledgerId => OpenLedgerOutstandingsDrill(ledgerId, reports);
     }
 
     /// <summary>
@@ -11944,9 +12007,17 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// written here rather than on the button's <c>IsEnabled</c> so that it holds for EVERY overlay that can sit
     /// over a voucher, present and future, and so that it is testable without a click.</para>
     /// </summary>
-    public bool AcceptVoucherEntryOrAlteration() =>
-        CurrentScreen == Screen.VoucherEntry
-        && VoucherEntry is { } entry && (entry.IsAltering ? entry.AcceptAlteration() : entry.Accept());
+    public bool AcceptVoucherEntryOrAlteration()
+    {
+        if (CurrentScreen != Screen.VoucherEntry || VoucherEntry is not { } entry) return false;
+
+        // Census 4.17 clause (2), wave 15 track kc — a memorandum whose voucher type was changed on this screen is
+        // CONVERTED, not altered: Ctrl+A asks the conversion's Y/N question, and "Y" runs ConvertToRegular.
+        if (entry.IsAltering && entry.MemorandumConvertTarget is not null)
+            return RequestConvertMemorandumFromAlteration(entry);
+
+        return entry.IsAltering ? entry.AcceptAlteration() : entry.Accept();
+    }
 
     // =============================================================== WI-11: the Accept? (Y/N) confirmation
 
@@ -12415,13 +12486,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return false;
         }
 
-        // Re-checked at Enter, not only at open: the chooser is a snapshot, and the type could have been
-        // deactivated behind it. The engine refuses it a third time on Y.
-        if (!choice.Type.IsActive)
-        {
-            chooser.Error = $"'{choice.Name}' is inactive; choose another voucher type.";
-            return false;
-        }
+        // T2-189 F3 (wave 15, kc) — an `IsActive` re-check used to sit here, commented as catching a type
+        // "deactivated behind" the chooser. It was DEAD: any screen change closes the chooser
+        // (OnCurrentScreenChanged), so no keyboard route can deactivate a type while it is up, and the wave-14
+        // review's mutation disabling it survived every Memorandum test. Deleted rather than kept as a guard no test
+        // can fail. The LIVE guard is the engine: ConvertToRegular refuses an inactive target by name (IV-432,
+        // MemorandumConvertTargetTests.An_inactive_target_type_is_refused_by_the_engine_and_the_memo_survives).
 
         if (!chooser.TryReadAmount(out var amount, out var error))
         {
@@ -12436,10 +12506,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertTargetTypeId = choice.Type.Id;
         _pendingConvertAmount = amount;
         // 🔴 THE WORDING IS OURS AND IT MUST TELL THE TRUTH ABOUT THE BOOKS — see the note at the original raise.
-        AcceptPromptText = $"Convert {VoucherLabel(memo)} to {choice.Name} for "
-                           + $"{amount.Amount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("en-IN"))}? "
-                           + "The memorandum counts for nothing today — the converted voucher will move every "
-                           + "balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)";
+        AcceptPromptText = ConvertPromptText(memo, choice.Name, amount);
         IsAcceptPromptOpen = true;
         return true;
     }
@@ -12501,7 +12568,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // stale notice would paint underneath the confirmation. Same reason as the cancellation door.
         Notice = string.Empty;
 
-        if (Reports.SelectedRow is not { DrillVoucherId: var id }) return false;
+        if (Reports.SelectedRow is not { DrillVoucherId: var id } selected) return false;
+
+        // Wave 15 (kc) — the register's top level is now one row per MONTH. C on a month row names no memo; say
+        // where the memo is rather than doing nothing.
+        if (id == Guid.Empty && selected.DrillPeriod is not null)
+        {
+            RaiseLifecycleNotice("Press Enter on the month to list its memoranda, then press C on the memorandum.");
+            return false;
+        }
+
         if (Company.FindVoucher(id) is not { } voucher) return false;
 
         // Not a memorandum. Unreachable through the register's own rows (it lists memoranda only) but this door is
@@ -12554,6 +12630,19 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else
             Message = "Cannot convert: the chosen voucher type no longer exists.";
 
+        // Census 4.17 clause (2), wave 15 track kc — when the question was asked FROM THE MEMO'S ALTERATION SCREEN
+        // (the vendor route), a successful conversion pops that screen first: it is altering a voucher that no
+        // longer exists, and a Ctrl+A left on it would refuse with "no longer in this company's books". The pop
+        // is a screen change, which clears the notice bar (OnCurrentScreenChanged), so it runs BEFORE the outcome
+        // is raised below, never after it.
+        if (converted is not null
+            && CurrentScreen == Screen.VoucherEntry
+            && VoucherEntry is { IsAltering: true } altering
+            && altering.AlteringVoucherId == memorandumVoucherId)
+        {
+            BackFromPage();
+        }
+
         // ConvertMemorandum has already put the outcome — the named refusal, or the "Memorandum converted to …"
         // confirmation — on `Message`. It is re-raised as a lifecycle NOTICE because the report page's
         // DataTemplate is typed `x:DataType="vm:ReportsViewModel"` and has no `Message` property at all, so an
@@ -12565,8 +12654,115 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Rebuilt ONLY on success. MemorandumRegister.Build lists memoranda only, so a converted memo must leave
         // the register; a refused conversion changed nothing, and re-running the report would merely throw away
         // the operator's highlight for no reason.
-        if (converted is not null) Reports?.Show(Reports.Kind);
+        //
+        // Wave 15 (kc): the register is now TWO levels (month → list), each its own cascade column, so every
+        // surviving Memorandum Register pane is rebuilt — the month row's count and total move too.
+        if (converted is not null)
+        {
+            Reports?.Show(Reports.Kind);
+            foreach (var column in Columns)
+                if (column.Page is ReportsViewModel { Kind: ReportKind.MemorandumRegister } register
+                    && !ReferenceEquals(register, Reports))
+                    register.Show(register.Kind);
+        }
     }
+
+    // ===================== census 4.17 clause (2), wave 15 track kc: THE VENDOR ROUTE — change the memo's type
+
+    /// <summary>
+    /// Enter on a memorandum of the Memorandum Register's voucher-wise level: opens the memo on the accounting
+    /// alteration screen (the same door Ctrl+Enter uses, <see cref="ShowVoucherAlteration"/>), where a voucher-type
+    /// key converts it. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>, last updated
+    /// October 22, 2026): <i>"You can drill down to individual vouchers and record the actual transaction by
+    /// changing the voucher type and entering the required amount."</i> That the drill lands on the alteration
+    /// screen rather than the read-only detail is ours (IV-449).
+    /// </summary>
+    public VoucherAlterationRequest OpenMemorandumForAlteration(Guid voucherId)
+    {
+        if (Company is null) return VoucherAlterationRequest.NoVoucherHere;
+        if (IsAcceptPromptOpen)
+        {
+            RaiseLifecycleNotice("Answer the question on screen first (Y or N) — Enter does nothing while it is up.");
+            return VoucherAlterationRequest.Refused;
+        }
+
+        if (Company.FindVoucher(voucherId) is not { } voucher) return VoucherAlterationRequest.NoVoucherHere;
+        return ShowVoucherAlteration(voucher);
+    }
+
+    /// <summary>True while the live screen is the alteration of a posted MEMORANDUM — the one screen on which a
+    /// voucher-type key converts rather than opens a fresh voucher (census 4.17 clause (2)).</summary>
+    public bool IsAlteringMemorandum =>
+        CurrentScreen == Screen.VoucherEntry
+        && VoucherEntry is { IsAltering: true } entry
+        && entry.Type.BaseType == VoucherBaseType.Memorandum;
+
+    /// <summary>
+    /// A voucher-type key (F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sales, F9 Purchase, Alt+F5 Debit
+    /// Note, Alt+F6 Credit Note) pressed on a memorandum's alteration screen: CHANGES THE VOUCHER TYPE the memo
+    /// will be recorded as. Nothing is posted here — the header shows the new type and Ctrl+A raises the Y/N
+    /// question (<see cref="RequestConvertMemorandumFromAlteration"/>). The key resolves the company's own active
+    /// series for that kind by rule (<see cref="VoucherTypeResolver.ResolveForEntry"/>), exactly as the same key
+    /// does on a fresh entry. Returns true when the key was consumed (converted or refused by name).
+    /// <para>The keys are OURS (IV-450): the vendor page says "changing the voucher type" and names no key; these
+    /// are this build's own voucher-type keys, reused rather than invented.</para>
+    /// </summary>
+    public bool ChooseMemorandumConvertTarget(VoucherBaseType baseType)
+    {
+        if (Company is null || !IsAlteringMemorandum) return false;
+        var entry = VoucherEntry!;
+
+        var target = VoucherTypeResolver.ResolveForEntry(Company, baseType);
+        if (target is null)
+        {
+            RaiseLifecycleNotice(VoucherTypeResolver.NoActiveTypeMessage(Company, baseType));
+            return true;
+        }
+
+        if (entry.SetMemorandumConvertTarget(target) is { } refusal)
+        {
+            RaiseLifecycleNotice(refusal);
+            return true;
+        }
+
+        ScreenTitle = $"Accounting Voucher Alteration — Memorandum → {target.Name}";
+        return true;
+    }
+
+    /// <summary>
+    /// Ctrl+A on a memorandum's alteration screen after a type key: reads what the screen asks for (the memo's
+    /// own figures, or a re-entered amount on a plain two-line memo — <see cref="VoucherEntryViewModel.TryReadMemorandumConversion"/>)
+    /// and raises the SAME Y/N question the chooser raises, on the same armed slot. "Y" then runs
+    /// <see cref="ConvertPendingMemorandum"/> → <see cref="ConvertMemorandum"/> → <c>LedgerService.ConvertToRegular</c>,
+    /// so the edit log records <see cref="VoucherEditVerb.ConvertMemorandum"/> exactly as on the chooser route.
+    /// </summary>
+    public bool RequestConvertMemorandumFromAlteration(VoucherEntryViewModel entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (Company is null) return false;
+
+        if (!entry.TryReadMemorandumConversion(out var target, out var amount, out var refusal))
+        {
+            entry.Message = refusal;
+            RaiseLifecycleNotice(refusal ?? string.Empty);
+            return false;
+        }
+
+        var memo = Company.FindVoucher(entry.AlteringVoucherId)!;   // TryRead refuses a vanished memo by name
+        _pendingConvertMemorandumId = memo.Id;
+        _pendingConvertTargetTypeId = target!.Id;
+        _pendingConvertAmount = amount;
+        AcceptPromptText = ConvertPromptText(memo, target.Name, amount ?? memo.TotalDebit);
+        IsAcceptPromptOpen = true;
+        return true;
+    }
+
+    /// <summary>The conversion question, worded once for both routes (IV-434: the wording is ours).</summary>
+    private string ConvertPromptText(Voucher memo, string targetName, Apex.Ledger.Money amount) =>
+        $"Convert {VoucherLabel(memo)} to {targetName} for "
+        + $"{amount.Amount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("en-IN"))}? "
+        + "The memorandum counts for nothing today — the converted voucher will move every "
+        + "balance it touches, and the memorandum is removed. This cannot be undone. (Y/N)";
 
     /// <summary>
     /// Alt+C: create the master appropriate to the active screen. On the stock-only Manufacturing Journal and
@@ -13868,6 +14064,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        // Census 4.17 clause (2), wave 15 track kc: on the Memorandum Register (either level) the arrows move the row
+        // highlight — the vendor's "drill down from a particular month" has to be reachable without a mouse. Same
+        // placement rule as the page-column arms above; scoped to this register only (IV-451).
+        if (IsMemorandumRegisterReport)
+        {
+            Reports!.MoveMemorandumRegisterHighlight(direction);
+            return;
+        }
+
         if (IsGatewayCascade)
         {
             var col = ActiveColumn;
@@ -14435,6 +14640,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             "Ledger" when parentMenu == GatewayMenu.AccountBooks => (
                 BuildLedgerBookPickerColumn("Ledger", _ => true),
                 GatewayMenu.LedgerBooks, "Gateway of Apex Solutions — Ledger"),
+            // Census 11.9 (wave 15, track kd): under Outstandings, "Ledger" and "Group" are Groups too — each opens a
+            // picker whose rows open Ledger / Group Outstandings for that master.
+            "Ledger" when parentMenu == GatewayMenu.Outstandings => (
+                BuildOutstandingsLedgerPickerColumn(), GatewayMenu.OutstandingsLedgerPicker,
+                "Gateway of Apex Solutions — Ledger Outstandings"),
+            "Group" when parentMenu == GatewayMenu.Outstandings => (
+                BuildGroupPickerColumn(OutstandingsGroupPickerTitle), GatewayMenu.OutstandingsGroupPicker,
+                "Gateway of Apex Solutions — Group Outstandings"),
             // W2-12 (census 11.7): the two group reports each open a picker of the company's own groups.
             "Group Summary" => (BuildGroupPickerColumn("Group Summary"), GatewayMenu.GroupSummaryPicker,
                 "Gateway of Apex Solutions — Group Summary"),
@@ -14690,6 +14903,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        // Census 11.9 (wave 15, track kd): inside the Outstandings pickers every Page row is a LEDGER / GROUP name.
+        if (CurrentGatewayMenu is GatewayMenu.OutstandingsLedgerPicker)
+        {
+            if (Company?.FindLedgerByName(item.Label) is { } ledger)
+                OpenScopedOutstandings(ReportKind.LedgerOutstandings, ledger.Id);
+            return;
+        }
+
+        if (CurrentGatewayMenu is GatewayMenu.OutstandingsGroupPicker)
+        {
+            if (Company?.FindGroupByName(item.Label) is { } group)
+                OpenScopedOutstandings(ReportKind.GroupOutstandings, group.Id);
+            return;
+        }
+
         // Census 6.28 (iii) / 6.36 (wave 13, track ic): inside an Alter Master picker every Page row is one of the
         // company's own natures — open THAT nature for alteration ("Select the required TCS Nature of Goods and press
         // Enter." — help.tallysolutions.com/tcs-faq-tally/).
@@ -14876,6 +15104,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case "Post-Dated Vouchers": OpenReport(ReportKind.PostDatedVouchersRegister); break;
             case "Overdue Receivables": OpenReport(ReportKind.OverdueReceivables); break;
             case "Overdue Payables": OpenReport(ReportKind.OverduePayables); break;
+            case "Credit Notes against Purchases": OpenReport(ReportKind.CreditNotesAgainstPurchases); break;
             // W2-12 (census 11.6) — Reports → Account Books → Registers. Each opens MONTH-WISE.
             // Census 14.3 — the three graphical dashboards, under Reports → Dashboard.
             case "Default Dashboard": OpenDashboard(DashboardKind.Default); break;
@@ -15367,6 +15596,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                     "Bank Book" => GatewayMenu.BankBook,
                     "Ledger" => GatewayMenu.LedgerBooks,
                     "Outstandings" => GatewayMenu.Outstandings,
+                    OutstandingsLedgerPickerTitle => GatewayMenu.OutstandingsLedgerPicker,
+                    OutstandingsGroupPickerTitle => GatewayMenu.OutstandingsGroupPicker,
                     "Cost Centres" => GatewayMenu.CostCentres,
                     "Budgets" => GatewayMenu.Budgets,
                     "Backup / Restore" => GatewayMenu.Data,
@@ -15647,6 +15878,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     private void OpenVoucherFromTypeKey(VoucherBaseType baseType)
     {
+        // Census 4.17 clause (2), wave 15 track kc — on a MEMORANDUM's alteration screen the type key CHANGES THE
+        // VOUCHER TYPE (the vendor's "record the actual transaction by changing the voucher type") instead of
+        // refusing as unsaved work. Every other alteration keeps the refusal below.
+        if (ChooseMemorandumConvertTarget(baseType)) return;
+
         if (CurrentScreen == Screen.VoucherEntry && VoucherEntry is { HasUnsavedWork: true } entry)
         {
             RaiseLifecycleNotice(entry.IsAltering
