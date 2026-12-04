@@ -276,6 +276,9 @@ public sealed partial class MainWindowViewModel
             // this company does not have.
             [ReportKind.Gstr9AnnualReturn] = ReportFeatureGate.RegularGstDealer,
             [ReportKind.Gstr9cReconciliation] = ReportFeatureGate.RegularGstDealer,
+            // Wave 15 (ka, IV-439): the Exception Reports row is a conditional col.Add on a Regular dealer — the
+            // legacy note it lists only moves the returns a Regular dealer files.
+            [ReportKind.CreditNotesAgainstPurchases] = ReportFeatureGate.RegularGstDealer,
 
             // ---- BuildGstAdvancedReturnsColumn (W-BJ2). The same gate and for the same reason: "GST Returns
             // (Advanced)" is a conditional col.Add on a Regular dealer and ShowGstAdvancedReturnsMenu refuses
@@ -361,6 +364,9 @@ public sealed partial class MainWindowViewModel
             // ---- W-V2, the five re-homed rows (census 11.9 / 11.10 / 11.11 / 7.13 / 7.14).
             [ReportKind.ReceivablesOutstanding] = ReportFeatureGate.None,
             [ReportKind.PayablesOutstanding] = ReportFeatureGate.None,
+            // Census 11.9 (wave 15, track kd): Outstandings → Ledger / Group are unconditional rows of the same column.
+            [ReportKind.LedgerOutstandings] = ReportFeatureGate.None,
+            [ReportKind.GroupOutstandings] = ReportFeatureGate.None,
             [ReportKind.CostCategorySummary] = ReportFeatureGate.CostCentres,
             [ReportKind.CostCentreBreakup] = ReportFeatureGate.CostCentres,
             [ReportKind.CostCentreLedgerBreakup] = ReportFeatureGate.CostCentres,

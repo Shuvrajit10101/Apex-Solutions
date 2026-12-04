@@ -259,7 +259,10 @@ public sealed class BillWiseViewModelTests : IDisposable
         var submenu = vm.Columns[^1];
         Assert.True(submenu.IsMenu);
         var labels = submenu.Items.Where(m => m.IsSelectable).Select(m => m.Label).ToArray();
-        Assert.Equal(new[] { "Receivables", "Payables" }, labels);
+        // Census 11.9 (wave 15, track kd): the vendor's Outstandings column also carries Ledger and Group
+        // ("Statements of Accounts > Outstandings > Ledger" / "... > Group",
+        // help.tallysolutions.com/manage-receivables-outstanding-tally/, by content 2026-12-04).
+        Assert.Equal(new[] { "Receivables", "Payables", "Ledger", "Group" }, labels);
 
         // Drilling into Receivables adds exactly ONE page column beside the menu columns.
         // (highlight Receivables — it's the first selectable — then drill in)

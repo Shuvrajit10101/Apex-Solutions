@@ -722,9 +722,16 @@ public sealed record Gstr3b(
         // two different rules. The per-line split is ExemptValueOf, the same one the sweep above uses, so a taxed
         // line is never counted here (it is in ReadCdn) and an exempt line never in ReadCdn. GSTR-1's exempt bucket
         // nets the same notes (Gstr1.BuildTable9B, T2-167), so the two returns still agree.
-        // OURS, NOT YET FIXED: a note linked to a PURCHASE is skipped here as it is in ReadCdn — it is the
+        // ~~OURS, NOT YET FIXED: a note linked to a PURCHASE is skipped here as it is in ReadCdn — it is the
         // supplier's document. Where the screen posts such a note against a SALES ledger the books still move; that
-        // is the posting-side T2-164 class and is recorded in IV-297.
+        // is the posting-side T2-164 class and is recorded in IV-297.~~
+        // 🔴 DECIDED, NOT FIXED — wave 15, track ka, IV-439 (T2-166 purchase limb / T2-179). The skip STAYS: a credit
+        // note with no Output-tax leg that names a PURCHASE is read as the supplier's document, and a legacy book is
+        // kept as posted rather than re-filed by a changed predicate. The books still move where such a note posted
+        // to a SALES ledger, so GSTR-9C 5R carries that amount (−37,035 paisa on the T2-166 fixture) as a genuine
+        // books-vs-returns difference. It is no longer unexplained: Exception Reports > Credit Notes against Purchases
+        // (CreditNotesAgainstPurchases, which calls ExemptValueOf below) lists each such note with its 5R effect, and
+        // the screen (T2-164) and the import (IV-438) can no longer create one.
         if (company.CreditDebitNoteLinks.Count == 0) return exempt;
         foreach (var link in company.CreditDebitNoteLinks)
         {
@@ -753,7 +760,7 @@ public sealed record Gstr3b(
     /// <see cref="Gstr1.IsNonTaxableServiceLedger"/>), whether or not it also posted tax — exactly the two
     /// branches GSTR-1 counts them in — so the two returns cannot drift.</para>
     /// </remarks>
-    private static decimal ExemptValueOf(Company company, Voucher v)
+    internal static decimal ExemptValueOf(Company company, Voucher v)
     {
         var value = 0m;
         if (!v.Lines.Any(l => l.HasGst))
