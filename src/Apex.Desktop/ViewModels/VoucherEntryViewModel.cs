@@ -3518,7 +3518,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     ///         converted at the memo's own figures (any memo shape);</item>
     ///   <item>a plain two-line memo (<see cref="LedgerService.AdmitsAmountChange"/>) whose two lines keep their
     ///         ledgers and sides and now both carry the SAME new amount → that amount (both legs take it);</item>
-    ///   <item>anything else — a ledger, a side, a line count, the date or the narration changed — is refused by
+    ///   <item>anything else — a ledger, a side, a line count, the date, the narration, a line narration or a
+    ///         bill / cost / bank / forex detail changed (wave 15 kc review R1) — is refused by
     ///         name, so a conversion never silently drops an edit the operator made (IV-452).</item>
     /// </list>
     /// </summary>
@@ -3572,6 +3573,22 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         {
             refusal = "A ledger, a side or a line was changed. " + keepOthers;
             return false;
+        }
+
+        // Wave 15 kc review (R1): the conversion posts the memo's OWN line detail, so a line narration or a bill /
+        // cost / bank / forex allocation edited here would vanish without a word. Each posted line is rehydrated
+        // through a fresh row view model (the same inverse the alteration screen used to fill this grid) and projected
+        // by the same builder, so an untouched row matches by construction and only a real edit is refused.
+        for (var i = 0; i < posted.Count; i++)
+        {
+            var baseline = new VoucherLineViewModel(Ledgers, static () => { }, _company, posted[i].Side);
+            baseline.SetVoucherDate(memo.Date);
+            if (baseline.RehydrateFrom(posted[i]) is not null
+                || LineDetailFingerprint(ToPlainEntryLine(baseline)) != LineDetailFingerprint(keyed[i]))
+            {
+                refusal = "A line narration or a bill, cost-centre, bank or currency detail was changed. " + keepOthers;
+                return false;
+            }
         }
 
         if (keyed.Zip(posted).All(p => p.First.Amount == p.Second.Amount))
@@ -5470,20 +5487,49 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private List<EntryLine> BuildPlainEntryLines(out List<VoucherLineViewModel> sources)
     {
         sources = Lines.Where(l => l.IsComplete).ToList();
-        return sources
-            .Select(l =>
-            {
-                var billAllocs = l.ToBillAllocations();
-                var costAllocs = l.ToCostAllocations();
-                return new EntryLine(
-                    l.SelectedLedger!.Id, new Money(l.ParsedAmount), l.Side,
-                    billAllocs.Count > 0 ? billAllocs : null,
-                    costAllocs.Count > 0 ? costAllocs : null,
-                    l.ToBankAllocation(),
-                    l.ToForexInfo(),
-                    narration: l.ToLineNarration());
-            })
-            .ToList();
+        return sources.Select(ToPlainEntryLine).ToList();
+    }
+
+    /// <summary>One completed grid row as the plain builders post it — the ONE projection, shared by
+    /// <see cref="BuildPlainEntryLines(out List{VoucherLineViewModel})"/> and the memorandum conversion's
+    /// edit check (<see cref="TryReadMemorandumConversion"/>), so the two can never disagree about what a row carries.</summary>
+    private static EntryLine ToPlainEntryLine(VoucherLineViewModel l)
+    {
+        var billAllocs = l.ToBillAllocations();
+        var costAllocs = l.ToCostAllocations();
+        return new EntryLine(
+            l.SelectedLedger!.Id, new Money(l.ParsedAmount), l.Side,
+            billAllocs.Count > 0 ? billAllocs : null,
+            costAllocs.Count > 0 ? costAllocs : null,
+            l.ToBankAllocation(),
+            l.ToForexInfo(),
+            narration: l.ToLineNarration());
+    }
+
+    /// <summary>
+    /// Wave 15 kc review (R1) — everything a grid row carries BESIDES its ledger, side and amount: the line narration
+    /// and the bill / cost / bank / forex detail. <c>LedgerService.ConvertToRegular</c> posts the memo's OWN lines (or
+    /// bare legs at a re-entered amount), so any of these edited on the alteration screen would be silently dropped by
+    /// a conversion; <see cref="TryReadMemorandumConversion"/> compares this against the posted line rehydrated through
+    /// the very same row view model, so an untouched row always matches.
+    /// </summary>
+    private static string LineDetailFingerprint(EntryLine l)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new System.Text.StringBuilder();
+        sb.Append("n:").Append(l.Narration ?? string.Empty).Append('|');
+        foreach (var b in l.BillAllocations)
+            sb.Append("b:").Append(b.RefType).Append(',').Append(b.Name).Append(',').Append(b.Amount.Amount.ToString(inv))
+              .Append(',').Append(b.DueDate?.ToString("O", inv)).Append(',').Append(b.CreditPeriodDays?.ToString(inv)).Append('|');
+        foreach (var c in l.CostAllocations)
+            sb.Append("c:").Append(c.CategoryId).Append(',').Append(c.CentreId).Append(',').Append(c.Amount.Amount.ToString(inv)).Append('|');
+        if (l.BankAllocation is { } bank)
+            sb.Append("k:").Append(bank.TransactionType).Append(',').Append(bank.InstrumentNumber)
+              .Append(',').Append(bank.InstrumentDate?.ToString("O", inv)).Append('|');
+        if (l.Forex is { } fx)
+            sb.Append("f:").Append(fx.CurrencyId).Append(',').Append(fx.ForexAmount.Amount.ToString(inv))
+              .Append(',').Append(fx.Rate.ToString(inv)).Append('|');
+        return sb.ToString();
     }
 
     /// <summary>
