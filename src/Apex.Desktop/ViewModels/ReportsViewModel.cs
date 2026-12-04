@@ -8360,8 +8360,10 @@ public sealed partial class ReportsViewModel : ViewModelBase
                               ? $"{days.ToString(CultureInfo.InvariantCulture)} {(days == 1 ? "day" : "days")} overdue"
                               : "not overdue")
                           + "  ·  " + Outstandings.BucketLabel(b, asOf, method, lo.Windows),
-                Debit = debitSide ? pending : string.Empty,
-                Credit = debitSide ? string.Empty : pending,
+                // Each bill on the side its OWN money sits on: a debtor's named Advance (or an over-settled bill)
+                // is a credit row beside the debit invoices (census 11.9 review F1, IV-454).
+                Debit = b.Side == DrCr.Debit ? pending : string.Empty,
+                Credit = b.Side == DrCr.Credit ? pending : string.Empty,
                 IsTwoColumn = true,
                 Indent = 18,
                 DrillVoucherId = b.OpeningVoucherId,
@@ -8395,14 +8397,18 @@ public sealed partial class ReportsViewModel : ViewModelBase
             total.Side == DrCr.Credit ? total.Amount : Money.Zero));
 
         Rows.Add(AgeingHeading(method));
-        foreach (var bucket in lo.Ageing)
+        // The natural-side bills age in the ledger's own column; when any bill sits on the OPPOSITE side (a named
+        // Advance, an over-settled bill) the other column carries their ageing, bucket for bucket (IV-454).
+        var anyOpposite = lo.Bills.Any(b => b.OppositeSide);
+        for (var i = 0; i < lo.Ageing.Count; i++)
         {
-            var amount = IndianFormat.AmountAlways(bucket.Pending);
+            var amount = IndianFormat.AmountAlways(lo.Ageing[i].Pending);
+            var other = anyOpposite ? IndianFormat.AmountAlways(lo.OppositeAgeing[i].Pending) : string.Empty;
             Rows.Add(new ReportRow
             {
-                Particulars = bucket.Label,
-                Debit = debitSide ? amount : string.Empty,
-                Credit = debitSide ? string.Empty : amount,
+                Particulars = lo.Ageing[i].Label,
+                Debit = debitSide ? amount : other,
+                Credit = debitSide ? other : amount,
                 IsTwoColumn = true,
                 Indent = 18,
             });
@@ -8413,7 +8419,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// Census 11.9 — <b>Group Outstandings</b> of the scoped group (<see cref="PartyOutstandings.BuildGroup"/>): one
     /// row per ledger under it with its closing in the Debit (receivable) or Credit (payable) column — the vendor's
     /// own reading of the two columns — its open-bill count and overdue part; the total; and the ageing of every
-    /// open bill under the group, receivables in Debit and payables in Credit. Enter on a ledger opens its Ledger
+    /// open bill under the group by the side its money sits on (receivable bills in Debit, payable bills and a
+    /// debtor's advance in Credit — IV-454). Enter on a ledger opens its Ledger
     /// Outstandings.
     /// </summary>
     private void BuildGroupOutstandings()
@@ -8461,12 +8468,14 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Rows.Add(ReportRow.DrCrTotal("Total", go.DebitTotal, go.CreditTotal));
 
         Rows.Add(AgeingHeading(method));
-        for (var i = 0; i < go.ReceivableAgeing.Count; i++)
+        // Debit = the bills whose money sits on the debit side, Credit = the credit side (a debtor's advance lands in
+        // Credit, beside the creditors' bills) — IV-454.
+        for (var i = 0; i < go.DebitAgeing.Count; i++)
             Rows.Add(new ReportRow
             {
-                Particulars = go.ReceivableAgeing[i].Label,
-                Debit = IndianFormat.AmountAlways(go.ReceivableAgeing[i].Pending),
-                Credit = IndianFormat.AmountAlways(go.PayableAgeing[i].Pending),
+                Particulars = go.DebitAgeing[i].Label,
+                Debit = IndianFormat.AmountAlways(go.DebitAgeing[i].Pending),
+                Credit = IndianFormat.AmountAlways(go.CreditAgeing[i].Pending),
                 IsTwoColumn = true,
                 Indent = 18,
             });

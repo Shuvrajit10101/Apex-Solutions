@@ -112,6 +112,22 @@ public sealed record OutstandingBill(
     /// key the Overdue Receivables / Payables rows open, so Enter on a bill lands on the invoice that raised it.
     /// </summary>
     public Guid OpeningVoucherId { get; init; }
+
+    /// <summary>
+    /// True when this bill is pending on the side OPPOSITE its ledger's natural side — a named Advance (received
+    /// from a debtor, paid to a creditor) or a bill settled for more than it was raised — so <see cref="Pending"/>
+    /// is money the PARTY is owed, not money owed toward the ledger. Only
+    /// <see cref="Outstandings.AllOpenBillsFor"/> ever emits such a bill (census 11.9, IV-454); every other
+    /// projection drops it, so for them this is always false.
+    /// </summary>
+    public bool OppositeSide { get; init; }
+
+    /// <summary>The side this bill's pending money sits on: a receivable bill is a debit, a payable a credit, and an
+    /// <see cref="OppositeSide"/> bill the reverse.</summary>
+    public DrCr Side => (Kind == OutstandingKind.Receivable) != OppositeSide ? DrCr.Debit : DrCr.Credit;
+
+    /// <summary><see cref="Pending"/> signed Dr = + / Cr = −.</summary>
+    public decimal SignedPending => Side == DrCr.Debit ? Pending.Amount : -Pending.Amount;
 }
 
 /// <summary>
@@ -617,14 +633,51 @@ public static class Outstandings
         return sets;
     }
 
-    /// <summary>Emits one ledger's accumulated state as bills, first-opened order, dropping settled ones.</summary>
-    private static List<OutstandingBill> BillsOf(Domain.Ledger ledger, LedgerBillSet set, OutstandingKind kind)
+    /// <summary>
+    /// Census 11.9 (wave 15, track kd, review F1; IV-454) — EVERY open bill of each of <paramref name="ledgers"/> as of
+    /// <paramref name="asOf"/>, in ONE voucher pass: the natural-side bills <see cref="OpenBillsFor"/> returns AND the
+    /// bills pending on the OPPOSITE side (a named Advance — money received from a debtor or paid to a creditor
+    /// against a reference — and an over-settled bill), each flagged <see cref="OutstandingBill.OppositeSide"/> with
+    /// its magnitude in <see cref="OutstandingBill.Pending"/>. Only a bill whose pending is exactly zero is dropped.
+    ///
+    /// <para>🔴 <b>THIS IS DELIBERATELY A SEPARATE ENTRY POINT, NOT A CHANGE TO <see cref="OpenBillsFor"/> OR
+    /// <see cref="Build"/>.</b> Those feed Bills Receivable / Payable, Overdue, interest
+    /// (<c>InterestCalculation</c>), reminder letters and confirmations (<c>MultiAccountPrintProjector</c>), bill
+    /// settlement, the company split and the ratio guard, and every one of them reads <see cref="OutstandingBill.Pending"/>
+    /// as money owed TOWARD the ledger's natural side. Handing them an advance would charge interest on it, print it
+    /// on a reminder as owed, and inflate the ratio cover. Only the Ledger / Group Outstandings views
+    /// (<see cref="PartyOutstandings"/>) read this one. Vendor: help.tallysolutions.com/tally-prime/
+    /// analysis-verification/outstandings-tally/ (opened by content 2026-12-04, last updated 2022-12-14): the Ledger
+    /// Outstandings report <i>"displays the details of the Bill-wise and On Account transactions"</i> — an Advance
+    /// carries a bill reference, so it is a bill-wise transaction, not On Account money.</para>
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, IReadOnlyList<OutstandingBill>> AllOpenBillsFor(
+        Company company, IReadOnlyList<Domain.Ledger> ledgers, DateOnly asOf)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(ledgers);
+        var sets = Accumulate(company, ledgers, asOf, scenario: null);
+        var result = new Dictionary<Guid, IReadOnlyList<OutstandingBill>>();
+        foreach (var ledger in ledgers)
+            if (!result.ContainsKey(ledger.Id))
+                result[ledger.Id] = BillsOf(ledger, sets[ledger.Id], KindOf(company, ledger), includeOppositeSide: true);
+        return result;
+    }
+
+    /// <summary>Emits one ledger's accumulated state as bills, first-opened order, dropping settled ones. With
+    /// <paramref name="includeOppositeSide"/> a bill pending on the side opposite the ledger's natural side is kept
+    /// too, flagged <see cref="OutstandingBill.OppositeSide"/> (only <see cref="AllOpenBillsFor"/> asks for that).</summary>
+    private static List<OutstandingBill> BillsOf(
+        Domain.Ledger ledger, LedgerBillSet set, OutstandingKind kind, bool includeOppositeSide = false)
     {
         var result = new List<OutstandingBill>();
         foreach (var key in set.Order)
         {
             var s = set.Bills[key];
-            if (s.Pending <= 0m) continue; // fully settled (or net-advance already consumed)
+            if (s.Pending == 0m) continue; // fully settled
+            var opposite = s.Pending < 0m;
+            if (opposite && !includeOppositeSide) continue; // an advance / over-settlement: not owed toward the natural side
+            var pending = Math.Abs(s.Pending);
             result.Add(new OutstandingBill(
                 ledger.Id,
                 ledger.Name,
@@ -632,9 +685,9 @@ public static class Outstandings
                 s.OpenedAs,
                 s.Date,
                 s.DueDate,
-                new Money(s.Original == 0m ? s.Pending : s.Original),
-                new Money(s.Pending),
-                kind) { OpeningVoucherId = s.OpeningVoucherId });
+                new Money(s.Original == 0m ? pending : s.Original),
+                new Money(pending),
+                kind) { OpeningVoucherId = s.OpeningVoucherId, OppositeSide = opposite });
         }
         return result;
     }

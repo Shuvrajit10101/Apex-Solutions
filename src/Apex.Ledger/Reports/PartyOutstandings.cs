@@ -33,21 +33,30 @@ public sealed record LedgerOutstandings(
     /// <summary>The windows <see cref="Ageing"/> was taken over — label every bill from THESE (IV-305).</summary>
     public IReadOnlyList<(string Label, int Lower, int? Upper)> Windows { get; init; } = Outstandings.DefaultBuckets;
 
-    /// <summary>Σ pending over <see cref="Bills"/> — a magnitude toward the ledger's natural side.</summary>
-    public Money BillsPending
+    /// <summary>
+    /// The ageing of the bills pending on the side OPPOSITE the ledger's natural side (named Advances, over-settled
+    /// bills — <see cref="OutstandingBill.OppositeSide"/>), over the same basis and windows as <see cref="Ageing"/>,
+    /// which ages only the natural-side bills. An advance ages by its own dates like any bill (IV-454).
+    /// </summary>
+    public IReadOnlyList<AgeingBucket> OppositeAgeing { get; init; } = Array.Empty<AgeingBucket>();
+
+    /// <summary>
+    /// The bills' pending total signed Dr = +, Cr = − — EVERY listed bill on its own side, so a named Advance of a
+    /// debtor (a credit) reduces it. Census 11.9 review F1: this used to sum natural-side bills only, and an advance
+    /// the projection had dropped was silently netted into <see cref="SignedOnAccount"/>.
+    /// </summary>
+    public decimal SignedBills
     {
         get
         {
             var s = 0m;
-            foreach (var b in Bills) s += b.Pending.Amount;
-            return new Money(s);
+            foreach (var b in Bills) s += b.SignedPending;
+            return s;
         }
     }
 
-    /// <summary>The bills' pending total signed Dr = +, Cr = − (a receivable bill is a debit, a payable a credit).</summary>
-    public decimal SignedBills => Kind == OutstandingKind.Receivable ? BillsPending.Amount : -BillsPending.Amount;
-
-    /// <summary>The On Account remainder, signed Dr = + / Cr = −: closing minus what the open bills carry.</summary>
+    /// <summary>The On Account remainder, signed Dr = + / Cr = −: closing minus the signed sum of ALL listed bills,
+    /// so it carries only money no bill carries (opening balances, lines without allocations, explicit On Account).</summary>
     public decimal SignedOnAccount => SignedTotal - SignedBills;
 
     /// <summary>The On Account remainder as a (side, magnitude) pair.</summary>
@@ -95,6 +104,14 @@ public sealed record GroupOutstandings(
     /// <summary>The windows both ageing summaries were taken over.</summary>
     public IReadOnlyList<(string Label, int Lower, int? Upper)> Windows { get; init; } = Outstandings.DefaultBuckets;
 
+    /// <summary>The ageing of every open DEBIT-side bill under the group (receivable bills, and a creditor's
+    /// advance paid) — the Debit column of the ageing band. Alias of <see cref="ReceivableAgeing"/>, whose name
+    /// predates the opposite-side bills (IV-454).</summary>
+    public IReadOnlyList<AgeingBucket> DebitAgeing => ReceivableAgeing;
+
+    /// <summary>The ageing of every open CREDIT-side bill (payable bills, and a debtor's advance received).</summary>
+    public IReadOnlyList<AgeingBucket> CreditAgeing => PayableAgeing;
+
     /// <summary>Σ of the debit closings (receivables).</summary>
     public Money DebitTotal
     {
@@ -128,8 +145,10 @@ public static class PartyOutstandings
     /// <summary>
     /// The Ledger Outstandings of <paramref name="ledgerId"/> as of <paramref name="asOf"/>. A ledger that does
     /// not maintain bill-by-bill carries no bills — its whole closing is On Account — which is the same selection
-    /// <see cref="Outstandings.Build"/> makes for Bills Receivable / Payable, so a bill can never appear here that
-    /// those reports do not list.
+    /// <see cref="Outstandings.Build"/> makes for Bills Receivable / Payable. Every natural-side bill here is one
+    /// those reports list; in ADDITION this view lists the bills pending on the opposite side (a named Advance, an
+    /// over-settled bill), each on its own Dr / Cr side, which those reports — read by interest and reminder letters
+    /// as money owed — deliberately do not (IV-454, census 11.9 review F1).
     /// </summary>
     public static LedgerOutstandings BuildLedger(
         Company company,
@@ -143,24 +162,30 @@ public static class PartyOutstandings
             ?? throw new InvalidOperationException($"Ledger {ledgerId} not found.");
         var windows = Outstandings.WindowsFor(ageingMethod, ageingPeriods);
         var kind = Outstandings.KindOf(company, ledger);
+        // Census 11.9 review F1 (IV-454): EVERY open bill, the opposite-side ones (a named Advance, an over-settled
+        // bill) included — never the natural-side-only OpenBillsFor, which would net them into On Account.
         var bills = ledger.MaintainBillByBill
-            ? Outstandings.OpenBillsFor(company, ledger, asOf)
+            ? Outstandings.AllOpenBillsFor(company, new[] { ledger }, asOf)[ledger.Id]
             : Array.Empty<OutstandingBill>();
         var closing = LedgerBalances.SignedClosing(company, ledger, asOf);
+        var natural = bills.Where(b => !b.OppositeSide).ToList();
+        var opposite = bills.Where(b => b.OppositeSide).ToList();
 
         return new LedgerOutstandings(ledger.Id, ledger.Name, kind, asOf, bills, closing,
-            Outstandings.AgeingOf(bills, asOf, ageingMethod, windows))
+            Outstandings.AgeingOf(natural, asOf, ageingMethod, windows))
         {
             AgeingMethod = ageingMethod,
             Windows = windows,
+            OppositeAgeing = Outstandings.AgeingOf(opposite, asOf, ageingMethod, windows),
         };
     }
 
     /// <summary>
     /// The Group Outstandings of <paramref name="groupId"/> as of <paramref name="asOf"/>: one row per ledger under
     /// the group at any depth whose closing is non-zero or which still carries an open bill, in name order.
-    /// One <see cref="Outstandings.Build"/> call supplies every bill, so a row's open bills are exactly the ones
-    /// Bills Receivable / Payable list for that party.
+    /// One <see cref="Outstandings.AllOpenBillsFor"/> pass supplies every bill, so a row's open-bill count is the
+    /// number of bill rows that party's Ledger Outstandings lists — opposite-side bills (advances, over-settled
+    /// bills) included (IV-454). The ageing is split by the side each bill's money sits on.
     /// </summary>
     public static GroupOutstandings BuildGroup(
         Company company,
@@ -192,34 +217,35 @@ public static class PartyOutstandings
                     closing[line.LedgerId] = running + line.Signed;
         }
 
-        var all = Outstandings.Build(company, asOf, scenario: null, ageingMethod, TypeOfBills.AllBills, ageingPeriods);
-        var billsByLedger = new Dictionary<Guid, List<OutstandingBill>>();
-        foreach (var b in all.Receivables.Concat(all.Payables))
-        {
-            if (!closing.ContainsKey(b.LedgerId)) continue;
-            if (!billsByLedger.TryGetValue(b.LedgerId, out var list)) billsByLedger[b.LedgerId] = list = new();
-            list.Add(b);
-        }
+        // Census 11.9 review F1 (IV-454): ONE voucher pass for EVERY open bill of the bill-wise members, the
+        // opposite-side ones (named Advances, over-settled bills) included — the same bills Ledger Outstandings lists
+        // for each party, so the count here is the count of bill rows there. The bill-wise selection is the one
+        // Outstandings.Build makes.
+        var billWise = members.Where(m => m.MaintainBillByBill).ToList();
+        var billsByLedger = billWise.Count == 0
+            ? new Dictionary<Guid, IReadOnlyList<OutstandingBill>>()
+            : Outstandings.AllOpenBillsFor(company, billWise, asOf);
 
         var rows = new List<GroupOutstandingsRow>();
-        var receivableBills = new List<OutstandingBill>();
-        var payableBills = new List<OutstandingBill>();
+        var debitBills = new List<OutstandingBill>();
+        var creditBills = new List<OutstandingBill>();
         foreach (var l in members.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
         {
             billsByLedger.TryGetValue(l.Id, out var bills);
-            bills ??= new List<OutstandingBill>();
+            bills ??= Array.Empty<OutstandingBill>();
             if (closing[l.Id] == 0m && bills.Count == 0) continue;
 
+            // The overdue part is money OWED toward the party's natural side; an advance is not "overdue" (IV-454).
             var overdue = 0m;
-            foreach (var b in bills) if (b.IsOverdue(asOf)) overdue += b.Pending.Amount;
+            foreach (var b in bills) if (!b.OppositeSide && b.IsOverdue(asOf)) overdue += b.Pending.Amount;
             var kind = Outstandings.KindOf(company, l);
-            (kind == OutstandingKind.Receivable ? receivableBills : payableBills).AddRange(bills);
+            foreach (var b in bills) (b.Side == DrCr.Debit ? debitBills : creditBills).Add(b);
             rows.Add(new GroupOutstandingsRow(l.Id, l.Name, kind, closing[l.Id], bills.Count, new Money(overdue)));
         }
 
         return new GroupOutstandings(group.Id, group.Name, asOf, rows,
-            Outstandings.AgeingOf(receivableBills, asOf, ageingMethod, windows),
-            Outstandings.AgeingOf(payableBills, asOf, ageingMethod, windows))
+            Outstandings.AgeingOf(debitBills, asOf, ageingMethod, windows),
+            Outstandings.AgeingOf(creditBills, asOf, ageingMethod, windows))
         {
             AgeingMethod = ageingMethod,
             Windows = windows,
