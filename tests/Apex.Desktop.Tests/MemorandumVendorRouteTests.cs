@@ -679,4 +679,49 @@ public sealed class MemorandumVendorRouteTests
         }
         finally { Cleanup(window, dir); }
     }
+
+    // ============================================================ (11) the month layer's empty state
+
+    /// <summary>
+    /// A window with NO memorandum says so in ONE structural row (IsHeader, no drill key) instead of twelve
+    /// "0 memoranda" month rows; once a single memorandum exists, every month of the window is listed again, the
+    /// empty ones included (IV-448).
+    /// <para>Mutation K18 (delete the <c>report.Rows.Count == 0</c> early return at the top of
+    /// <c>BuildMemorandumRegister</c>'s month level) — the empty book renders twelve month data rows: red here and
+    /// in <c>ReportEmptyStateShapeTests.An_empty_company_produces_no_data_row_in_any_guarded_report(MemorandumRegister)</c>.</para>
+    /// </summary>
+    [Fact]
+    public void An_empty_window_shows_one_header_row_and_a_single_memo_brings_every_month_back()
+    {
+        var start = new DateOnly(2025, 4, 1);
+        var c = CompanyFactory.CreateSeeded("Memo Empty State Co", start, start);
+
+        var empty = new ReportsViewModel(c, ReportKind.MemorandumRegister);
+        var only = Assert.Single(empty.Rows);
+        Assert.True(only.IsHeader);
+        Assert.Equal("No memorandum vouchers in this period.", only.Particulars);
+        Assert.Null(only.DrillPeriod);
+        Assert.Equal(Guid.Empty, only.DrillVoucherId);
+
+        var expense = new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), "Travel Expenses",
+            c.FindGroupByName("Indirect Expenses")!.Id, Money.Zero, openingIsDebit: true);
+        c.AddLedger(expense);
+        var cash = new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), "Petty Cash",
+            c.FindGroupByName("Cash-in-Hand")!.Id, Money.Zero, openingIsDebit: true);
+        c.AddLedger(cash);
+        new LedgerService(c).Post(new Voucher(Guid.NewGuid(), c.FindVoucherTypeByName("Memorandum")!.Id,
+            new DateOnly(2025, 5, 7), new[]
+            {
+                new EntryLine(expense.Id, new Money(10.01m), DrCr.Debit),
+                new EntryLine(cash.Id, new Money(10.01m), DrCr.Credit),
+            }));
+
+        var one = new ReportsViewModel(c, ReportKind.MemorandumRegister);
+        var months = one.Rows.Where(r => r.DrillPeriod is not null).ToList();
+        Assert.Equal(12, months.Count);
+        Assert.Equal("0 memoranda", months[0].Secondary);                   // April, empty, still listed
+        Assert.Equal("1 memorandum", months[1].Secondary);
+        Assert.Equal("10.01", months[1].Amount);
+        Assert.DoesNotContain(one.Rows, r => r.Particulars == "No memorandum vouchers in this period.");
+    }
 }

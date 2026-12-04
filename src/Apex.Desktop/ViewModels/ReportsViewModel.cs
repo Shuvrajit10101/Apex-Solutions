@@ -5850,6 +5850,16 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Title = "Memorandum Register";
             Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
 
+            // Wave 15 (kc, finish) — a window with NO memorandum at all says so in one structural (IsHeader) row
+            // rather than twelve "0 memoranda" month rows: twelve data rows on an empty book made the register's
+            // empty state indistinguishable from content (ReportEmptyStateShapeTests, ReportContentGuard). Empty
+            // months are still listed beside months that DO hold a memorandum (IV-448).
+            if (report.Rows.Count == 0)
+            {
+                Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
+                return;
+            }
+
             var months = MonthAxis.Months(period.From, period.To);
             foreach (var m in months)
             {
