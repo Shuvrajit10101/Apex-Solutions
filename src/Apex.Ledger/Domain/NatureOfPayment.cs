@@ -72,7 +72,7 @@ public sealed class NatureOfPayment
         Guid id, string sectionCode, string name, int rateWithPanBp, int rateWithoutPanBp,
         string fvuSectionCode, Money? singleTransactionThreshold = null, Money? cumulativeThreshold = null,
         DateOnly? effectiveFrom = null, bool isPredefined = false, string? natureOfRemittance = null,
-        IEnumerable<NatureOfPaymentRateLine>? rateHistory = null)
+        IEnumerable<NatureOfPaymentRateLine>? rateHistory = null, bool allowTransporterCategory = false)
     {
         if (string.IsNullOrWhiteSpace(sectionCode))
             throw new ArgumentException("Nature-of-Payment section code is required.", nameof(sectionCode));
@@ -100,7 +100,43 @@ public sealed class NatureOfPayment
         NatureOfRemittance = NormalizeNatureOfRemittance(natureOfRemittance);
         RateHistory = RateLineHistory.Normalise(rateHistory, l => l.ApplicableFrom,
             $"Nature of Payment '{SectionCode}'");
+        AllowTransporterCategory = allowTransporterCategory;
     }
+
+    /// <summary>
+    /// T2-188 (wave 15, track kb, schema v73) — the F12 <b>Allow transporter category</b> configuration on this
+    /// master. When on, a transaction under this nature with a party that is recorded as a transporter
+    /// (<see cref="Ledger.IsTransporter"/>) AND has a valid PAN deducts <b>nothing</b>, and Form 26Q reports the
+    /// value under <i>Exempt in lieu of PAN</i>.
+    ///
+    /// <para><b>Vendor ground (R7, ruling 14), opened by content 2026-12-03.</b>
+    /// <c>help.tallysolutions.com/create-tds-masters/</c> (last updated 2026-11-18), Create TDS Nature of Payment,
+    /// step 2 (<i>"Press F12 (Configure)"</i>) and 2.1: <i>"Set Allow transporter category to Yes, to capture the
+    /// value of transaction recorded with party having PAN, under Exempt in lieu of PAN available in Form 26Q."</i></para>
+    ///
+    /// <para><b>Statutory ground.</b> Income-tax Act, 1961 §194C(6) (<c>incometaxindia.gov.in/w/section-194c</c>,
+    /// Year 2026) for a voucher dated in FY 2025-26 or earlier: <i>"No deduction shall be made from any sum credited or
+    /// paid … to the account of a contractor during the course of business of plying, hiring or leasing goods
+    /// carriages, where such contractor owns ten or less goods carriages at any time during the previous year and
+    /// furnishes a declaration to that effect along with his Permanent Account Number"</i>. For a voucher dated on or
+    /// after 01-04-2026, Income-tax Act, 2025 §393(4), Table for no deduction at source, Sl. No. 8(a)
+    /// (<c>incometaxindia.gov.in/w/section-393-6</c>, Year 2026) — the same four conditions, "during the tax year".
+    /// The two Acts give the same answer, so the engine needs no date branch for it.</para>
+    ///
+    /// <para>🔴 <b>OURS (IV-443):</b> the vendor page does not say how a party is marked as a transporter; the party
+    /// flag, and requiring it in addition to this option, are ours — so turning this option on can never exempt a
+    /// contractor who furnished no declaration.</para>
+    /// </summary>
+    public bool AllowTransporterCategory { get; }
+
+    /// <summary>T2-188 — a copy of this master with <see cref="AllowTransporterCategory"/> set to
+    /// <paramref name="allow"/>; the same id and every other term (dated history included).</summary>
+    public NatureOfPayment WithAllowTransporterCategory(bool allow) =>
+        allow == AllowTransporterCategory
+            ? this
+            : new NatureOfPayment(Id, SectionCode, Name, RateWithPanBp, RateWithoutPanBp, FvuSectionCode,
+                SingleTransactionThreshold, CumulativeThreshold, EffectiveFrom, IsPredefined, NatureOfRemittance,
+                RateHistory, allow);
 
     /// <summary>
     /// Census 6.28 clause (ii) (wave 14, track jc, schema v72) — the <b>dated rate lines</b> after the first
@@ -124,7 +160,7 @@ public sealed class NatureOfPayment
         if (RateLineHistory.InForceOn(RateHistory, l => l.ApplicableFrom, date) is not { } line) return this;
         return new NatureOfPayment(Id, SectionCode, Name, line.RateWithPanBp, line.RateWithoutPanBp, FvuSectionCode,
             line.SingleTransactionThreshold, line.CumulativeThreshold, EffectiveFrom, IsPredefined,
-            NatureOfRemittance, RateHistory);
+            NatureOfRemittance, RateHistory, AllowTransporterCategory);
     }
 
     /// <summary>The terms of the LATEST line (the first line when there is no dated one) — what applies from today
@@ -146,7 +182,7 @@ public sealed class NatureOfPayment
                 + "Cumulative-FY threshold on its rate line would be stored and never applied. Leave it blank.");
         return new NatureOfPayment(Id, SectionCode, Name, RateWithPanBp, RateWithoutPanBp, FvuSectionCode,
             SingleTransactionThreshold, CumulativeThreshold, EffectiveFrom, IsPredefined, NatureOfRemittance,
-            RateHistory.Append(line));
+            RateHistory.Append(line), AllowTransporterCategory);
     }
 
     /// <summary>
@@ -194,7 +230,8 @@ public sealed class NatureOfPayment
         Money? singleTransactionThreshold, Money? cumulativeThreshold, string? natureOfRemittance) =>
         new(Id, sectionCode, name, rateWithPanBp, rateWithoutPanBp, fvuSectionCode,
             singleTransactionThreshold, cumulativeThreshold, EffectiveFrom, IsPredefined, natureOfRemittance,
-            RateHistory);   // census 6.28 (ii): an alteration of the first line keeps every dated line
+            RateHistory,    // census 6.28 (ii): an alteration of the first line keeps every dated line
+            AllowTransporterCategory);   // T2-188 (v73): the F12 option is carried; set it with WithAllowTransporterCategory
 
     /// <summary>
     /// 🔴 <b>THE FORM-26Q SECTION CODE THIS NATURE ACTUALLY FILES UNDER — the one every emitter must use.</b> It is

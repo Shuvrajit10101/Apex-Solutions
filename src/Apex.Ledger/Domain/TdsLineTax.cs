@@ -43,7 +43,7 @@ public sealed class TdsLineTax
 
     public TdsLineTax(
         Guid natureId, string sectionCode, Money assessableValue, int rateBasisPoints, Money tdsAmount,
-        Guid deducteeLedgerId, bool panApplied)
+        Guid deducteeLedgerId, bool panApplied, bool exemptInLieuOfPan = false)
     {
         if (string.IsNullOrWhiteSpace(sectionCode))
             throw new ArgumentException("TDS section code is required.", nameof(sectionCode));
@@ -65,5 +65,20 @@ public sealed class TdsLineTax
         TdsAmount = tdsAmount;
         DeducteeLedgerId = deducteeLedgerId;
         PanApplied = panApplied;
+        if (exemptInLieuOfPan && (tdsAmount.Amount != 0m || !panApplied))
+            throw new ArgumentException(
+                "A transaction reported under Exempt in lieu of PAN deducts nothing and needs the party's PAN.",
+                nameof(exemptInLieuOfPan));
+        ExemptInLieuOfPan = exemptInLieuOfPan;
     }
+
+    /// <summary>
+    /// T2-188 (wave 15, track kb, schema v73) — true when NOTHING was deducted because the party is a transporter
+    /// that furnished its PAN and declaration under a Nature of Payment with F12 <i>Allow transporter category</i>
+    /// on (Income-tax Act, 1961 §194C(6); Income-tax Act, 2025 §393(4) Table Sl. No. 8(a)). Stamped at posting and
+    /// read verbatim by Form 26Q, which reports the value under <i>Exempt in lieu of PAN</i> — never re-derived
+    /// from the master or the party, so flipping either flag later does not rewrite a filed quarter.
+    /// <see cref="TdsAmount"/> is always 0 and <see cref="PanApplied"/> always true when this is set.
+    /// </summary>
+    public bool ExemptInLieuOfPan { get; }
 }

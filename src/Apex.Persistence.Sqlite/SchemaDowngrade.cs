@@ -778,6 +778,58 @@ public static class SchemaDowngrade
     }
 
     /// <summary>
+    /// Reverses <see cref="Schema.MigrateV72ToV73Steps"/> (T2-188): removes <see cref="Schema.V73NatureOfPaymentColumns"/>,
+    /// <see cref="Schema.V73LedgerColumns"/> and <see cref="Schema.V73TdsLineColumns"/> and stamps <c>schema_version</c>
+    /// back to <b>72</b>. ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
+    /// <see cref="V72ToV71"/>.
+    ///
+    /// <para><c>nature_of_payment</c> and <c>ledgers</c> go through <see cref="RebuildPreservingShape"/> (primary key,
+    /// NOT NULLs, DEFAULTs, foreign keys and indexes kept). 🔴 <c>tds_lines</c> does NOT: its
+    /// <c>INTEGER PRIMARY KEY AUTOINCREMENT</c> would be lost by that helper (the same trap <see cref="V46ToV45"/>
+    /// documents), so its v72 DDL is restated here verbatim and the rows copied with their ids.</para>
+    ///
+    /// <para><b>WHAT IS LOST:</b> every nature's Allow-transporter-category option, every party's transporter flag and
+    /// every posted line's Exempt-in-lieu-of-PAN stamp. No posted figure moves (an exempt line already carries TDS 0);
+    /// a v72 reader simply reports such a line as a below-threshold assessment, which is what v72 could express.</para>
+    /// </summary>
+    public static void V73ToV72(SqliteConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        RebuildPreservingShape(connection, "nature_of_payment", Schema.V73NatureOfPaymentColumns, "nature_of_payment_v72");
+        RebuildPreservingShape(connection, "ledgers", Schema.V73LedgerColumns, "ledgers_v72");
+
+        if (ColumnNames(connection, "tds_lines").Contains("exempt_in_lieu_of_pan", StringComparer.OrdinalIgnoreCase))
+        {
+            Exec(connection, "PRAGMA foreign_keys=OFF;");
+            Exec(connection, """
+                CREATE TABLE tds_lines_v72 (
+                    id                     INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    entry_line_id          INTEGER NOT NULL REFERENCES entry_lines(id),
+                    nature_id              TEXT    NOT NULL,
+                    section_code           TEXT    NOT NULL,
+                    assessable_value_micro INTEGER NOT NULL,
+                    rate_bp                INTEGER NOT NULL,
+                    tds_amount_micro       INTEGER NOT NULL,
+                    deductee_ledger_id     TEXT    NOT NULL,
+                    pan_applied            INTEGER NOT NULL
+                );
+                INSERT INTO tds_lines_v72 (id, entry_line_id, nature_id, section_code, assessable_value_micro, rate_bp,
+                                           tds_amount_micro, deductee_ledger_id, pan_applied)
+                    SELECT id, entry_line_id, nature_id, section_code, assessable_value_micro, rate_bp,
+                           tds_amount_micro, deductee_ledger_id, pan_applied
+                    FROM tds_lines ORDER BY id;
+                DROP TABLE tds_lines;
+                ALTER TABLE tds_lines_v72 RENAME TO tds_lines;
+                CREATE INDEX ix_tds_lines_entry_line ON tds_lines(entry_line_id);
+                """);
+            Exec(connection, "PRAGMA foreign_keys=ON;");
+        }
+
+        Exec(connection, "UPDATE schema_version SET version = 72;");
+    }
+
+    /// <summary>
     /// Reverses <see cref="Schema.MigrateV71ToV72"/> (census rows <b>6.28</b> clause ii and <b>6.36</b>): drops
     /// <see cref="Schema.V72Indexes"/> and <see cref="Schema.V72Tables"/> and stamps <c>schema_version</c> back to
     /// <b>71</b>. Manufacturing an older book out of a CURRENT one starts here, then <see cref="V71ToV70"/>.
@@ -789,6 +841,7 @@ public static class SchemaDowngrade
     /// </summary>
     public static void V72ToV71(SqliteConnection connection)
     {
+        // ⚠️ Since v73 this is no longer the top rung — run V73ToV72 first.
         ArgumentNullException.ThrowIfNull(connection);
 
         foreach (var index in Schema.V72Indexes) Exec(connection, $"DROP INDEX IF EXISTS {index};");

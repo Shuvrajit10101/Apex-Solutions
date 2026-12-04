@@ -48,9 +48,13 @@ public sealed class TdsService
     /// threshold, NOT to <c>AssessableValue</c> — see <c>ChargeableBase</c>.</param>
     /// <param name="PanApplied">True iff the deductee PAN was present+valid so the with-PAN rate applied.</param>
     /// <param name="PriorCumulativeInFy">Σ prior-posted assessable for this party×nature in the FY (the projection).</param>
+    /// <param name="ExemptInLieuOfPan">T2-188 (wave 15, track kb) — true when nothing is deducted because the
+    /// party is a declared transporter with a valid PAN under a nature whose F12 <i>Allow transporter category</i> is
+    /// on (§194C(6) / Income-tax Act, 2025 §393(4) Table Sl. No. 8(a)). <see cref="Applies"/> is then false and
+    /// <see cref="TdsAmount"/> zero.</param>
     public readonly record struct Withholding(
         bool Applies, Money AssessableValue, int RateBasisPoints, Money TdsAmount, bool PanApplied,
-        Money PriorCumulativeInFy);
+        Money PriorCumulativeInFy, bool ExemptInLieuOfPan = false);
 
     /// <summary>
     /// Assesses a payment of <paramref name="assessableValue"/> (the GST-exclusive base) to
@@ -115,6 +119,21 @@ public sealed class TdsService
         // §194Q's excess-only carve is measured against. The THRESHOLD test, however, uses the section's own
         // window — the calendar month on §194-I, the financial year everywhere else.
         var prior = ProjectPriorCumulative(deductee.Id, nature.Id, date, asPostedBefore);
+
+        // 🔴 T2-188 (wave 15, track kb). The transporter carve-out is not a threshold: where it holds, NOTHING is
+        // deducted from the first rupee, whatever the aggregate — Income-tax Act, 1961 §194C(6) ("No deduction shall
+        // be made from any sum credited or paid … to the account of a contractor during the course of business of
+        // plying, hiring or leasing goods carriages, where such contractor owns ten or less goods carriages … and
+        // furnishes a declaration to that effect along with his Permanent Account Number"), and for a voucher dated
+        // from 01-04-2026 the Income-tax Act, 2025 §393(4) Table Sl. No. 8(a), whose four conditions are the same.
+        // It needs all three things this book can see: the nature's F12 option (vendor: create-tds-masters), the
+        // party marked as a declared transporter (ours, IV-443) and a VALID PAN — without a PAN the declaration is not
+        // "along with his Permanent Account Number", so the ordinary §206AA rate applies below. It is checked before
+        // the grandfathering pins on purpose: the statute exempts the payment, so an alteration re-computes to the
+        // exemption and the re-carve's applies/not-applies guard decides whether that may restate a posted figure.
+        if (nature.AllowTransporterCategory && deductee.IsTransporter && panApplied)
+            return new Withholding(false, assessableValue, rateBp, Money.Zero, panApplied, prior, ExemptInLieuOfPan: true);
+
         var priorInWindow = nature.ThresholdWindowIsPerMonth
             ? ProjectPriorInMonth(deductee.Id, nature.Id, date, asPostedBefore)
             : prior;
@@ -575,7 +594,8 @@ public sealed class TdsService
             assessableValue, nature, deductee, date, asPostedBefore, postedRateBasisPoints,
             postedAssessableValue, postedTdsAmount);
         var detail = new TdsLineTax(
-            nature.Id, nature.SectionCode, assessableValue, w.RateBasisPoints, w.TdsAmount, deductee.Id, w.PanApplied);
+            nature.Id, nature.SectionCode, assessableValue, w.RateBasisPoints, w.TdsAmount, deductee.Id, w.PanApplied,
+            w.ExemptInLieuOfPan);   // T2-188: stamped so Form 26Q reads the exemption off the posted line
 
         if (!w.Applies)
         {

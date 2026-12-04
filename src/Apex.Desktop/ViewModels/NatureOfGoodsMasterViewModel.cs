@@ -97,6 +97,7 @@ public sealed partial class NatureOfGoodsMasterViewModel : ViewModelBase, IMaste
         vm.ThresholdText = nature.Threshold is { } t
             ? t.Amount.ToString("0.##", CultureInfo.InvariantCulture)
             : string.Empty;
+        vm.EditingLineNote = DescribeEditedLine(nature);   // T2-187 (wave 15, track kb), IV-445
         vm.OnPropertyChanged(nameof(IsAltering));
         vm.OnPropertyChanged(nameof(IsCodeLocked));
         vm.OnPropertyChanged(nameof(Caption));
@@ -112,6 +113,17 @@ public sealed partial class NatureOfGoodsMasterViewModel : ViewModelBase, IMaste
 
     /// <summary>One line of the TCS Details (History) panel, as shown.</summary>
     public sealed record RateHistoryRow(string ApplicableFrom, string RateWithPan, string RateWithoutPan, string Threshold);
+
+    /// <summary>T2-187 (wave 15, track kb) — on the Alteration screen of a nature with dated lines, a sentence naming
+    /// the line the form edits (the FIRST) against the list's LATEST; null otherwise (IV-445).</summary>
+    [ObservableProperty] private string? _editingLineNote;
+
+    /// <summary>T2-187 — the note for <paramref name="nature"/>; see <see cref="EditingLineNote"/>.</summary>
+    internal static string? DescribeEditedLine(NatureOfGoods nature) => nature.RateHistory.Count == 0
+        ? null
+        : "Rates and threshold here are the FIRST line (Books start). The list shows the latest line, from "
+          + $"{ApexDate.Format(nature.RateHistory[^1].ApplicableFrom)}. To change a rate from a date, press Ctrl+I "
+          + "and add a dated line.";
 
     /// <summary>True while the <i>TCS Details (History)</i> panel (Ctrl+I) is up on this Alteration screen.</summary>
     [ObservableProperty] private bool _isRateHistoryOpen;
@@ -226,6 +238,7 @@ public sealed partial class NatureOfGoodsMasterViewModel : ViewModelBase, IMaste
         }
 
         BuildRateHistoryRows(replacement);
+        EditingLineNote = DescribeEditedLine(replacement);   // T2-187: the list's latest line just moved
         RefreshList();
         Message = $"Rate line added to '{replacement.CollectionCode}': from {ApexDate.Format(from)}, "
                 + $"{withPanBp / 100m:0.##}% with PAN, {withoutPanBp / 100m:0.##}% without. Sales dated earlier keep "

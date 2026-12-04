@@ -289,7 +289,8 @@ public static class CanonicalXml
             OptTrue("tcsApplicable", l.TcsApplicable),
             OptId("tcsNatureOfGoodsId", l.TcsNatureOfGoodsId),
             Opt("collecteeType", l.CollecteeType),
-            Opt("tdsTcsClassification", l.TdsTcsClassification));
+            Opt("tdsTcsClassification", l.TdsTcsClassification),
+            OptTrue("isTransporter", l.IsTransporter));   // T2-188, v73 — absent when false (ER-13)
         if (l.Interest is { } i) el.Add(BuildInterest(i));
         // WI-4 (v45): the party Mailing Details block — emitted ONLY when present, so a ledger without one produces
         // bytes identical to a v44 export (ER-13).
@@ -761,6 +762,7 @@ public static class CanonicalXml
         OptLong("singleThresholdPaisa", n.SingleThresholdPaisa), OptLong("cumulativeThresholdPaisa", n.CumulativeThresholdPaisa),
         Attr("fvuSectionCode", n.FvuSectionCode), Opt("effectiveFrom", n.EffectiveFrom), Attr("isPredefined", n.IsPredefined),
         Opt("natureOfRemittance", n.NatureOfRemittance),   // census 6.28 clause (i), v71 — absent when none
+        OptTrue("allowTransporterCategory", n.AllowTransporterCategory),   // T2-188, v73 — absent when off
         // census 6.28 clause (ii), v72 — the dated rate lines; the element is absent when there are none
         n.RateHistory is { Count: > 0 } h
             ? new XElement("rateHistory", h.Select(l => new XElement("rateLine",
@@ -858,7 +860,8 @@ public static class CanonicalXml
             el.Add(new XElement("tds", Attr("natureId", t.NatureId), Attr("sectionCode", t.SectionCode),
                 Attr("assessableValuePaisa", t.AssessableValuePaisa), Attr("rateBasisPoints", t.RateBasisPoints),
                 Attr("tdsAmountPaisa", t.TdsAmountPaisa), Attr("deducteeLedgerId", t.DeducteeLedgerId),
-                Attr("panApplied", t.PanApplied)));
+                Attr("panApplied", t.PanApplied),
+                OptTrue("exemptInLieuOfPan", t.ExemptInLieuOfPan)));   // T2-188, v73 — absent when false
         if (l.Tcs is { } tc)
             el.Add(new XElement("tcs", Attr("natureId", tc.NatureId), Attr("collectionCode", tc.CollectionCode),
                 Attr("assessableValuePaisa", tc.AssessableValuePaisa), Attr("rateBasisPoints", tc.RateBasisPoints),
@@ -1271,6 +1274,7 @@ public static class CanonicalXml
         TdsTcsClassification = Str(e, "tdsTcsClassification"),
         // WI-4 (v45): the party Mailing Details block (absent ⇒ null, ER-13).
         Mailing = e.Element("mailing") is { } ml ? ReadPartyMailing(ml) : null,
+        IsTransporter = Bool(e, "isTransporter"),   // T2-188, v73
     };
 
     private static PartyMailingDto ReadPartyMailing(XElement e) => new()
@@ -1849,6 +1853,7 @@ public static class CanonicalXml
         SingleThresholdPaisa = OptLong(e, "singleThresholdPaisa"), CumulativeThresholdPaisa = OptLong(e, "cumulativeThresholdPaisa"),
         FvuSectionCode = Str(e, "fvuSectionCode")!, EffectiveFrom = Str(e, "effectiveFrom"), IsPredefined = Bool(e, "isPredefined"),
         NatureOfRemittance = Str(e, "natureOfRemittance"),   // census 6.28 clause (i), v71
+        AllowTransporterCategory = Bool(e, "allowTransporterCategory"),   // T2-188, v73
         RateHistory = e.Element("rateHistory") is { } h   // census 6.28 clause (ii), v72
             ? h.Elements("rateLine").Select(l => new NatureOfPaymentRateLineDto
             {
@@ -1948,6 +1953,7 @@ public static class CanonicalXml
             AssessableValuePaisa = Long(t, "assessableValuePaisa"), RateBasisPoints = Int(t, "rateBasisPoints"),
             TdsAmountPaisa = Long(t, "tdsAmountPaisa"), DeducteeLedgerId = Guid(t, "deducteeLedgerId"),
             PanApplied = Bool(t, "panApplied"),
+            ExemptInLieuOfPan = Bool(t, "exemptInLieuOfPan"),   // T2-188, v73
         } : null,
         Tcs = e.Element("tcs") is { } tc ? new TcsLineTaxDto
         {

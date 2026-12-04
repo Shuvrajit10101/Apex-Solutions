@@ -286,7 +286,7 @@ public static class Schema
     /// straight to this version via <see cref="CreateV1"/>, while an older database is migrated up to it one version at a
     /// time. Keep this in lock-step with <see cref="CreateV1"/>: any table/column/index added to a migration must also
     /// appear in <see cref="CreateV1"/> (the migration-equivalence test enforces this).</summary>
-    public const int CurrentVersion = 72;
+    public const int CurrentVersion = 73;
 
     /// <summary>The scale forex amounts and rates are stored at (× 1,000,000 = "micros"), as INTEGER.</summary>
     public const long ForexScale = 1_000_000L;
@@ -563,7 +563,9 @@ public static class Schema
             is_predefined              INTEGER NOT NULL DEFAULT 0,
             -- v71 (census 6.28 clause i): the numeric Nature of Remittance the operator enters on the master, or
             -- NULL. Declaration byte-identical to MigrateV70ToV71.
-            nature_of_remittance       TEXT        NULL
+            nature_of_remittance       TEXT        NULL,
+            -- v73 (T2-188): the F12 "Allow transporter category" option. Declaration byte-identical to MigrateV72ToV73.
+            allow_transporter_category INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX ix_nature_of_payment_company ON nature_of_payment(company_id);
 
@@ -1240,7 +1242,9 @@ public static class Schema
             vat_tax_rate_bp          INTEGER     NULL,            -- vendor "Tax Rate", basis points
             party_vat_tin            TEXT        NULL,            -- vendor "TIN/Sales Tax No." on a party ledger
             party_cst_number         TEXT        NULL,            -- vendor "CST No." on a party ledger
-            party_vat_dealer_type    INTEGER     NULL             -- VatDealerType ordinal, vendor "Type of Dealer"
+            party_vat_dealer_type    INTEGER     NULL,            -- VatDealerType ordinal, vendor "Type of Dealer"
+            -- v73 (T2-188): the party is a declared transporter (s194C(6)). Declaration byte-identical to MigrateV72ToV73.
+            is_transporter           INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE currencies (
@@ -1483,7 +1487,9 @@ public static class Schema
             rate_bp                INTEGER NOT NULL,  -- applied rate in basis points (1000 = 10%)
             tds_amount_micro       INTEGER NOT NULL,  -- TDS withheld (nearest rupee), rupees × 1,000,000; 0 below threshold
             deductee_ledger_id     TEXT    NOT NULL,  -- the party ledger id
-            pan_applied            INTEGER NOT NULL   -- 0/1: was the with-PAN rate applied
+            pan_applied            INTEGER NOT NULL,  -- 0/1: was the with-PAN rate applied
+            -- v73 (T2-188): 0/1, reported under Exempt in lieu of PAN. Declaration byte-identical to MigrateV72ToV73.
+            exempt_in_lieu_of_pan  INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX ix_tds_lines_entry_line ON tds_lines(entry_line_id);
 
@@ -5710,6 +5716,52 @@ public static class Schema
         DROP TABLE budgets_v69_scratch;
         CREATE INDEX ix_budgets_company         ON budgets(company_id);
         """;
+
+    // ────────────────────────────────────────
+    // v73 — THE TRANSPORTER CATEGORY (T2-188, wave 15 track kb). Object names are published here ONCE so the
+    // migration, CreateV1, the downgrade and the tests all speak about the SAME set.
+    // ────────────────────────────────────────
+
+    /// <summary>The <c>nature_of_payment</c> column v73 adds.</summary>
+    public static readonly IReadOnlyList<string> V73NatureOfPaymentColumns = new[] { "allow_transporter_category" };
+
+    /// <summary>The <c>ledgers</c> column v73 adds.</summary>
+    public static readonly IReadOnlyList<string> V73LedgerColumns = new[] { "is_transporter" };
+
+    /// <summary>The <c>tds_lines</c> column v73 adds.</summary>
+    public static readonly IReadOnlyList<string> V73TdsLineColumns = new[] { "exempt_in_lieu_of_pan" };
+
+    /// <summary>
+    /// v72 → v73 (T2-188): three 0/1 columns, one per table — <c>nature_of_payment.allow_transporter_category</c> (the
+    /// vendor's F12 <i>Allow transporter category</i> option), <c>ledgers.is_transporter</c> (the party is a declared
+    /// transporter; ours, IV-443) and <c>tds_lines.exempt_in_lieu_of_pan</c> (the posted line deducted nothing under the
+    /// carve-out and is reported under <i>Exempt in lieu of PAN</i> in Form 26Q).
+    ///
+    /// <para>🔴 <b>Fidelity (R7, ruling 14), opened BY CONTENT 2026-12-03.</b> help.tallysolutions.com/create-tds-masters/
+    /// (last updated 2026-11-18): <i>"Set Allow transporter category to Yes, to capture the value of transaction recorded
+    /// with party having PAN, under Exempt in lieu of PAN available in Form 26Q."</i> Statute: Income-tax Act, 1961
+    /// §194C(6); Income-tax Act, 2025 §393(4) Table Sl. No. 8(a) (incometaxindia.gov.in).</para>
+    ///
+    /// <para>🔴 <b>NOTHING IS BACK-FILLED.</b> DEFAULT 0 is "option off / not a transporter / not exempt", which is what
+    /// every pre-v73 row was (none of the three existed), so every TDS computation and every return reads exactly as
+    /// it did at v72 (ER-13). There is no <c>UPDATE</c>.</para>
+    ///
+    /// <para>Each step is keyed by its table so the store can skip a table a MINIMAL legacy test fixture never built
+    /// (the same guard the v71 rung uses). Run inside a transaction that bumps <c>schema_version</c> to 73.</para>
+    /// </summary>
+    public static readonly IReadOnlyList<(string Table, string Sql)> MigrateV72ToV73Steps = new[]
+    {
+        ("nature_of_payment",
+            "ALTER TABLE nature_of_payment ADD COLUMN allow_transporter_category INTEGER NOT NULL DEFAULT 0;"),
+        ("ledgers",
+            "ALTER TABLE ledgers ADD COLUMN is_transporter           INTEGER NOT NULL DEFAULT 0;"),
+        ("tds_lines",
+            "ALTER TABLE tds_lines ADD COLUMN exempt_in_lieu_of_pan  INTEGER NOT NULL DEFAULT 0;"),
+    };
+
+    /// <summary>The whole v73 rung as one script (every step, in order) — for a caller that knows all three tables
+    /// exist. The store runs <see cref="MigrateV72ToV73Steps"/> step by step instead.</summary>
+    public static string MigrateV72ToV73 => string.Join(Environment.NewLine, MigrateV72ToV73Steps.Select(st => st.Sql));
 
     // ────────────────────────────────────────
     // v72 — DATED TDS / TCS RATE HISTORY (census rows 6.28 clause ii and 6.36). Object names are published here ONCE

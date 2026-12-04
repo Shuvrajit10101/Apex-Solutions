@@ -88,7 +88,13 @@ public static class NatureOfGoodsRules
                 // and an alteration does not change that flag, so it is passed as the value with no further GST.
                 var before = engine.Compute(t.AssessableValue, Money.Zero, existing, collectee, v.Date);
                 var after = engine.Compute(t.AssessableValue, Money.Zero, replacement, collectee, v.Date);
-                if (before.RateBasisPoints != after.RateBasisPoints || before.TcsAmount != after.TcsAmount)
+                // 🔴 T2-186 (3) (wave 15, track kb, IV-446): the voucher is counted only when the new terms also differ
+                // from what it was POSTED at. A RESTORING alteration (back to the rate a voucher was collected at)
+                // moves the old-vs-new outcome but leaves that voucher exactly as posted, and the save's sentence
+                // ("keeps the TCS it was collected at; the new rate applies from now on") would be about nothing.
+                var differsFromPosted = after.RateBasisPoints != t.RateBasisPoints || after.TcsAmount != t.TcsAmount;
+                if (differsFromPosted
+                    && (before.RateBasisPoints != after.RateBasisPoints || before.TcsAmount != after.TcsAmount))
                 {
                     moved.Add(v);
                     break;

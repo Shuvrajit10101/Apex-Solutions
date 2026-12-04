@@ -2182,6 +2182,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             TdsSummary = carve.Applies
                 ? $"TDS {ctx.Nature.SectionCode} @ {TdsRateText}: ₹{TdsAmountText} withheld · " +
                   $"Net payable to {ctx.Deductee.Name} ₹{TdsNetPayableText}"
+                // T2-188 (wave 15, track kb): a declared transporter with a PAN under a nature whose F12 Allow
+                // transporter category is on is EXEMPT, not below threshold — saying "below threshold" would tell the
+                // operator a deduction arrives once the aggregate crosses it, which it never does (IV-443).
+                : w.ExemptInLieuOfPan
+                ? $"{ctx.Nature.SectionCode}: transporter with PAN — no TDS (Exempt in lieu of PAN), full " +
+                  $"₹{IndianFormat.AmountAlways(ctx.Gross.Amount)} payable to {ctx.Deductee.Name}"
                 : $"{ctx.Nature.SectionCode}: below threshold — no TDS, full " +
                   $"₹{IndianFormat.AmountAlways(ctx.Gross.Amount)} payable to {ctx.Deductee.Name}";
         }
@@ -5332,6 +5338,26 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // The rule is deliberately stated on the OPERATOR'S input rather than on any one master: while the restored
         // gross is unchanged the re-carve MUST reproduce the posted withholding, whatever moved underneath it. An
         // amendment that does move the gross is a legitimate re-carve and is not touched by this.
+        //
+        // 🔴 T2-188 (wave 15 kb review): the same rule for the Exempt-in-lieu-of-PAN stamp, checked FIRST so the
+        // refusal names the real cause. A below-threshold voucher and an exempt transporter payment both carry TDS 0,
+        // so the amount guard below cannot tell them apart: measured on a real v72 book climbed to v73, a
+        // narration-only alteration after the party was marked a transporter re-stamped a posted below-threshold
+        // voucher as exempt (it left TDS Not Deducted and joined Form 26Q's Exempt in lieu of PAN block), and the
+        // reverse after the flag was removed. A voucher that DEDUCTED and now computes exempt is refused here too.
+        if (ctx.Gross == pin.RestoredGross && carve.Withholding.ExemptInLieuOfPan != pin.PostedExemptInLieuOfPan)
+            return pin.PostedExemptInLieuOfPan
+                ? $"This voucher was posted as a {pin.SectionCode} transporter payment reported under Exempt in lieu "
+                  + "of PAN, and it no longer computes as one — the party's Transporter flag, its PAN, or the Nature of "
+                  + "Payment's Allow transporter category option has changed since it was posted. Re-computing would "
+                  + "move it out of Form 26Q's Exempt in lieu of PAN list for a quarter already reported, so it is "
+                  + "refused. Amend the gross if the payment itself changed."
+                : $"This voucher was posted under {pin.SectionCode} without the transporter exemption, and it now "
+                  + "computes as Exempt in lieu of PAN — the party has been marked a Transporter, or the Nature of "
+                  + "Payment's Allow transporter category option has been turned on, since it was posted. "
+                  + "Re-computing would restate a quarter already reported, so it is refused. Amend the gross if the "
+                  + "payment itself changed.";
+
         if (ctx.Gross == pin.RestoredGross && carve.TdsAmount != pin.PostedTdsAmount)
             return $"This voucher withheld {pin.PostedTdsAmount} of {pin.SectionCode} TDS. Nothing on this grid has "
                  + $"moved the party's gross of {pin.RestoredGross}, and yet the same section now computes "

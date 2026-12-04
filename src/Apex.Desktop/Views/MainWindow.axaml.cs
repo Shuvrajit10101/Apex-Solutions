@@ -129,12 +129,30 @@ public partial class MainWindow : Window
     private void HookWorkingDateFocus()
     {
         if (_watchedVm is not null)
+        {
             _watchedVm.WorkingDateEditRequested -= OnWorkingDateEditRequested;
+            _watchedVm.NamedFocusRequested -= OnNamedFocusRequested;
+        }
 
         _watchedVm = Vm;
         if (_watchedVm is not null)
+        {
             _watchedVm.WorkingDateEditRequested += OnWorkingDateEditRequested;
+            _watchedVm.NamedFocusRequested += OnNamedFocusRequested;
+        }
     }
+
+    /// <summary>T2-187 / T2-188 (wave 15, track kb) — puts the caret in the visible, enabled control the shell named,
+    /// on the Loaded pass (the inline panel that holds it has only just become visible).</summary>
+    private void OnNamedFocusRequested(object? sender, string name)
+        => Dispatcher.UIThread.Post(() =>
+        {
+            var target = this.GetVisualDescendants().OfType<Control>()
+                .FirstOrDefault(c => c.Name == name && c.IsEffectivelyVisible && c.IsEffectivelyEnabled);
+            if (target is null) return;
+            target.Focus();
+            if (target is TextBox box) box.SelectAll();
+        }, DispatcherPriority.Loaded);
 
     private void OnWorkingDateEditRequested(object? sender, EventArgs e)
         // Defer to the next layout pass: F2 may have opened/switched the page, so the target box can still be

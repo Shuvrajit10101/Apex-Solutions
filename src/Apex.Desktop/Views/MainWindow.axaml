@@ -6333,6 +6333,13 @@
                                       <CheckBox Content="Deduct TDS in the same voucher"
                                                 IsChecked="{Binding DeductTdsInSameVoucher, Mode=TwoWay}"
                                                 FontSize="12.5" IsVisible="{Binding TdsEnabled}"/>
+                                      <!-- T2-188 (wave 15, track kb, schema v73): the party is a declared transporter.
+                                           Ours (IV-443); it takes effect only under a Nature of Payment whose F12
+                                           "Allow transporter category" is on, and only while the party has a PAN. -->
+                                      <CheckBox x:Name="LedgerIsTransporter"
+                                                Content="Transporter (declaration furnished with PAN)"
+                                                IsChecked="{Binding IsTransporter, Mode=TwoWay}"
+                                                FontSize="12.5" IsVisible="{Binding TdsEnabled}"/>
                                     </StackPanel>
                                   </StackPanel>
                                 </Border>
@@ -16549,6 +16556,24 @@
                                      would see a refusal they cannot read. Row 0 is collapsed whenever Message is
                                      null, so the form's resting height is unchanged and the master-page row
                                      budget (MasterPageRowStructureTests) is untouched. -->
+                                <!-- T2-187 (wave 15, track kb): on an Alteration of a nature with dated lines, say which line
+                                     the form edits (the FIRST) — the list below shows the LATEST. Collapsed otherwise. -->
+                                <TextBlock Text="{Binding EditingLineNote}" TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{StaticResource BrandNavy}"
+                                           IsVisible="{Binding EditingLineNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                <!-- T2-188 (wave 15, track kb, schema v73): F12 (Configure) on this master
+                                     (help.tallysolutions.com/create-tds-masters/: "Set Allow transporter category to Yes").
+                                     Collapsed unless F12 opened it; F12 puts the caret on the option, Space sets it and
+                                     Ctrl+A saves it with the master. -->
+                                <Border IsVisible="{Binding IsConfigurationOpen}" BorderBrush="{StaticResource GridLine}"
+                                        BorderThickness="1" Padding="8">
+                                  <StackPanel Spacing="6">
+                                    <TextBlock Text="Configuration" FontWeight="Bold"
+                                               Foreground="{StaticResource BrandNavy}"/>
+                                    <CheckBox x:Name="NopAllowTransporterCategory" Content="Allow transporter category"
+                                              IsChecked="{Binding AllowTransporterCategory, Mode=TwoWay}" FontSize="12.5"/>
+                                  </StackPanel>
+                                </Border>
                                 <!-- census 6.28 clause (ii), wave 14 (schema v72): TDS Details (History), toggled by Ctrl+I on
                                      the Alteration screen (help.tallysolutions.com/create-tds-masters/). Collapsed unless
                                      open, so the form's resting height and row budget are unchanged. Ctrl+A adds the
@@ -16579,7 +16604,7 @@
                                       </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <Grid ColumnDefinitions="110,80,80,*,*">
-                                      <TextBox Grid.Column="0" Text="{Binding NewLineFromText, Mode=TwoWay}" PlaceholderText="dd-mm-yyyy"/>
+                                      <TextBox x:Name="NopRateHistoryFrom" Grid.Column="0" Text="{Binding NewLineFromText, Mode=TwoWay}" PlaceholderText="dd-mm-yyyy"/>
                                       <TextBox Grid.Column="1" Text="{Binding NewLineRateWithPanText, Mode=TwoWay}" TextAlignment="Right"/>
                                       <TextBox Grid.Column="2" Text="{Binding NewLineRateWithoutPanText, Mode=TwoWay}" TextAlignment="Right"/>
                                       <TextBox Grid.Column="3" Text="{Binding NewLineSingleThresholdText, Mode=TwoWay}" TextAlignment="Right" PlaceholderText="blank ⇒ none"/>
@@ -16727,6 +16752,10 @@
                                   <TextBox Grid.Column="3" Text="{Binding RateWithoutPanText, Mode=TwoWay}"
                                            TextAlignment="Right" PlaceholderText="e.g. 5"/>
                                 </Grid>
+                                <!-- T2-187 (wave 15, track kb): which line the Alteration form edits (see the TDS master). -->
+                                <TextBlock Text="{Binding EditingLineNote}" TextWrapping="Wrap" FontSize="12"
+                                           Foreground="{StaticResource BrandNavy}"
+                                           IsVisible="{Binding EditingLineNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
                                 <!-- census 6.36, wave 14 (schema v72): TCS Details (History), toggled by Ctrl+I on the
                                      Alteration screen (help.tallysolutions.com/tcs-faq-tally/). Collapsed unless open.
                                      Ctrl+A adds the entry row as a NEW dated line. -->
@@ -16754,7 +16783,7 @@
                                       </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <Grid ColumnDefinitions="110,*,*,*">
-                                      <TextBox Grid.Column="0" Text="{Binding NewLineFromText, Mode=TwoWay}" PlaceholderText="dd-mm-yyyy"/>
+                                      <TextBox x:Name="NogRateHistoryFrom" Grid.Column="0" Text="{Binding NewLineFromText, Mode=TwoWay}" PlaceholderText="dd-mm-yyyy"/>
                                       <TextBox Grid.Column="1" Text="{Binding NewLineRateWithPanText, Mode=TwoWay}" TextAlignment="Right"/>
                                       <TextBox Grid.Column="2" Text="{Binding NewLineRateWithoutPanText, Mode=TwoWay}" TextAlignment="Right"/>
                                       <TextBox Grid.Column="3" Text="{Binding NewLineThresholdText, Mode=TwoWay}" TextAlignment="Right" PlaceholderText="blank ⇒ none"/>
@@ -17524,7 +17553,7 @@
                                                     Was 44 = +1.61, inside the artifact. Data "99.99" 31.61/slot 42. -->
                               <ScrollViewer Grid.Row="1" Grid.RowSpan="2" x:Name="Form26QDeducteePane"
                                             HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
-                                <Grid RowDefinitions="Auto,*"
+                                <Grid RowDefinitions="Auto,*,Auto"
                                       Width="{Binding #Form26QDeducteePane.Bounds.Width}" MinWidth="660">
                               <Border Grid.Row="0" Background="{StaticResource BrandNavy}">
                                 <Grid ColumnDefinitions="80,*,66,40,78,98,98,46">
@@ -17572,6 +17601,23 @@
                                   </DataTemplate>
                                 </ListBox.ItemTemplate>
                               </ListBox>
+                              <!-- T2-188 (wave 15, track kb): the quarter's transactions reported under "Exempt in lieu of
+                                   PAN" (help.tallysolutions.com/create-tds-masters/) - a declared transporter with a PAN
+                                   under a nature with F12 Allow transporter category on; nothing deducted. Kept apart
+                                   from the deductee rows above, the challans and the FVU file (IV-444). Collapsed when
+                                   there are none, so every other return renders exactly as before. -->
+                              <StackPanel Grid.Row="2" Margin="0,6,0,0" Spacing="2"
+                                          IsVisible="{Binding HasExemptInLieuOfPan}">
+                                <TextBlock Text="{Binding ExemptInLieuOfPanHeading}" FontWeight="Bold" FontSize="12"
+                                           Foreground="{StaticResource BrandNavy}" TextWrapping="Wrap"/>
+                                <ItemsControl ItemsSource="{Binding ExemptInLieuOfPanRows}">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="x:String">
+                                      <TextBlock Text="{Binding}" FontSize="11.5" TextWrapping="Wrap" Margin="4,0"/>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
                                 </Grid>
                               </ScrollViewer>
                             </Grid>

@@ -1887,6 +1887,37 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             version = 72;
         }
 
+        // v72 → v73 (T2-188, wave 15 track kb): three 0/1 columns — nature_of_payment.allow_transporter_category,
+        // ledgers.is_transporter, tds_lines.exempt_in_lieu_of_pan. Purely additive and it back-fills NOTHING:
+        // DEFAULT 0 = option off / not a transporter / not exempt = every pre-v73 row (ER-13). See
+        // Schema.MigrateV72ToV73Steps. Each ALTER is guarded on its table's presence, exactly as the v71 rung is, for
+        // the MINIMAL legacy fixtures that build only the tables their own rung reads and then climb the ladder.
+        if (version == 72)
+        {
+            using var tx = _connection.BeginTransaction();
+            foreach (var (table, sql) in Schema.MigrateV72ToV73Steps)
+            {
+                using var probe = _connection.CreateCommand();
+                probe.Transaction = tx;
+                probe.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $t;";
+                probe.Parameters.AddWithValue("$t", table);
+                if (Convert.ToInt64(probe.ExecuteScalar()) == 0) continue;
+                using var mig = _connection.CreateCommand();
+                mig.Transaction = tx;
+                mig.CommandText = sql;
+                mig.ExecuteNonQuery();
+            }
+            using (var bump = _connection.CreateCommand())
+            {
+                bump.Transaction = tx;
+                bump.CommandText = "UPDATE schema_version SET version = $v;";
+                bump.Parameters.AddWithValue("$v", 73);
+                bump.ExecuteNonQuery();
+            }
+            tx.Commit();
+            version = 73;
+        }
+
         if (version != Schema.CurrentVersion)
             throw new InvalidOperationException(
                 $"Database schema version {version} is not supported by this adapter (expected {Schema.CurrentVersion}). " +
@@ -2797,7 +2828,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                    credit_limit_paisa, check_credit_days_on_entry, override_credit_limit_post_dated,
                    bank_account_number, bank_branch, bank_ifsc,
                    cheque_adjust_top_tmm, cheque_adjust_left_tmm, print_company_name_on_cheque,
-                   vat_applicable, vat_tax_rate_bp, party_vat_tin, party_cst_number, party_vat_dealer_type
+                   vat_applicable, vat_tax_rate_bp, party_vat_tin, party_cst_number, party_vat_dealer_type,
+                   is_transporter
             FROM ledgers WHERE company_id = $cid ORDER BY rowid;
             """;
         cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
@@ -2865,6 +2897,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 PartyVatTin = r.IsDBNull(72) ? null : r.GetString(72),
                 PartyCstNumber = r.IsDBNull(73) ? null : r.GetString(73),
                 PartyVatDealerType = r.IsDBNull(74) ? null : (VatDealerType)r.GetInt64(74),
+                // v73 (T2-188): the party is a declared transporter; 0 on every pre-v73 ledger (ER-13).
+                IsTransporter = r.GetInt64(75) != 0,
             });
         }
 
@@ -4089,7 +4123,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
         cmd.CommandText = """
             SELECT id, section_code, name, rate_with_pan_bp, rate_without_pan_bp,
                    single_threshold_micro, cumulative_threshold_micro, fvu_code, effective_from, is_predefined,
-                   nature_of_remittance
+                   nature_of_remittance, allow_transporter_category
             FROM nature_of_payment WHERE company_id = $cid ORDER BY rowid;
             """;
         cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
@@ -4106,7 +4140,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 isPredefined: r.GetInt64(9) != 0,
                 // v71 (census 6.28 clause i).
                 natureOfRemittance: r.IsDBNull(10) ? null : r.GetString(10),
-                rateHistory: lines.TryGetValue(r.GetString(0), out var ls) ? ls : null));
+                rateHistory: lines.TryGetValue(r.GetString(0), out var ls) ? ls : null,
+                allowTransporterCategory: r.GetInt64(11) != 0));   // v73 (T2-188)
         return list;
     }
 
@@ -5596,7 +5631,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = """
             SELECT nature_id, section_code, assessable_value_micro, rate_bp, tds_amount_micro,
-                   deductee_ledger_id, pan_applied
+                   deductee_ledger_id, pan_applied, exempt_in_lieu_of_pan
             FROM tds_lines WHERE entry_line_id = $lid LIMIT 1;
             """;
         cmd.Parameters.AddWithValue("$lid", entryLineId);
@@ -5609,7 +5644,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             (int)r.GetInt64(3),
             new Money(r.GetInt64(4) / 1_000_000m),
             Guid.Parse(r.GetString(5)),
-            r.GetInt64(6) != 0);
+            r.GetInt64(6) != 0,
+            r.GetInt64(7) != 0);   // v73 (T2-188): reported under Exempt in lieu of PAN
     }
 
     private List<BillAllocation> ReadBillAllocations(long entryLineId)
@@ -6688,8 +6724,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                     INSERT INTO nature_of_payment
                         (id, company_id, section_code, name, rate_with_pan_bp, rate_without_pan_bp,
                          single_threshold_micro, cumulative_threshold_micro, fvu_code, effective_from, is_predefined,
-                         nature_of_remittance)
-                    VALUES ($id, $cid, $sec, $name, $wp, $np, $single, $cum, $fvu, $eff, $pre, $nor);
+                         nature_of_remittance, allow_transporter_category)
+                    VALUES ($id, $cid, $sec, $name, $wp, $np, $single, $cum, $fvu, $eff, $pre, $nor, $atc);
                     """;
                 s.Parameters.AddWithValue("$id", n.Id.ToString("D"));
                 s.Parameters.AddWithValue("$cid", c.Id.ToString("D"));
@@ -6703,6 +6739,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 s.Parameters.AddWithValue("$eff", n.EffectiveFrom is { } ef ? FormatDate(ef) : (object)DBNull.Value);
                 s.Parameters.AddWithValue("$pre", n.IsPredefined ? 1 : 0);
                 s.Parameters.AddWithValue("$nor", (object?)n.NatureOfRemittance ?? DBNull.Value); // v71
+                s.Parameters.AddWithValue("$atc", n.AllowTransporterCategory ? 1 : 0);              // v73 (T2-188)
                 s.ExecuteNonQuery();
 
                 // v72 (census 6.28 clause ii): the nature's dated rate lines (TDS Details (History)).
@@ -6858,7 +6895,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                      credit_limit_paisa, check_credit_days_on_entry, override_credit_limit_post_dated,
                      bank_account_number, bank_branch, bank_ifsc,
                      cheque_adjust_top_tmm, cheque_adjust_left_tmm, print_company_name_on_cheque,
-                     vat_applicable, vat_tax_rate_bp, party_vat_tin, party_cst_number, party_vat_dealer_type)
+                     vat_applicable, vat_tax_rate_bp, party_vat_tin, party_cst_number, party_vat_dealer_type,
+                     is_transporter)
                 VALUES ($id, $cid, $name, $gid, $ob, $od, $alias, $pre, $bbb, $dcp, $cca, $ecp, $cbn,
                         $ien, $irate, $iper, $ion, $iapp, $icf, $istyle, $irm, $ird, $curid,
                         $pgreg, $pgstin, $pgstate, $sphsn, $sptax, $sprate, $spsup, $gthead, $gtdir, $moa, $dpl,
@@ -6869,7 +6907,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                         $mailname, $mailaddr, $mailcountry, $mailpin,
                         $climit, $ccheckdays, $coverridepd,
                         $bankacct, $bankbranch, $bankifsc, $chqadjtop, $chqadjleft, $chqprintcoy,
-                        $vatap, $vatrate, $pvattin, $pcstno, $pvatdealer);
+                        $vatap, $vatrate, $pvattin, $pcstno, $pvatdealer,
+                        $istransporter);
                 """;
             cmd.Parameters.AddWithValue("$id", l.Id.ToString("D"));
             cmd.Parameters.AddWithValue("$cid", c.Id.ToString("D"));
@@ -6991,6 +7030,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             cmd.Parameters.AddWithValue("$pcstno", (object?)l.PartyCstNumber ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$pvatdealer",
                 l.PartyVatDealerType is { } pvd ? (int)pvd : (object)DBNull.Value);
+            cmd.Parameters.AddWithValue("$istransporter", l.IsTransporter ? 1 : 0);   // v73 (T2-188)
             cmd.ExecuteNonQuery();
         }
 
@@ -9062,8 +9102,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
         cmd.CommandText = """
             INSERT INTO tds_lines
                 (entry_line_id, nature_id, section_code, assessable_value_micro, rate_bp,
-                 tds_amount_micro, deductee_ledger_id, pan_applied)
-            VALUES ($lid, $nat, $sec, $asv, $rate, $tds, $ded, $pan);
+                 tds_amount_micro, deductee_ledger_id, pan_applied, exempt_in_lieu_of_pan)
+            VALUES ($lid, $nat, $sec, $asv, $rate, $tds, $ded, $pan, $eilp);
             """;
         cmd.Parameters.AddWithValue("$lid", entryLineId);
         cmd.Parameters.AddWithValue("$nat", t.NatureId.ToString("D"));
@@ -9073,6 +9113,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
         cmd.Parameters.AddWithValue("$tds", (long)(t.TdsAmount.Amount * 1_000_000m));
         cmd.Parameters.AddWithValue("$ded", t.DeducteeLedgerId.ToString("D"));
         cmd.Parameters.AddWithValue("$pan", t.PanApplied ? 1 : 0);
+        cmd.Parameters.AddWithValue("$eilp", t.ExemptInLieuOfPan ? 1 : 0);   // v73 (T2-188)
         cmd.ExecuteNonQuery();
     }
 

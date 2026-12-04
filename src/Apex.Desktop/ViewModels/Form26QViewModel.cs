@@ -114,6 +114,21 @@ public sealed partial class Form26QViewModel : ViewModelBase
     /// <summary>The deductee-wise rows of the selected quarter (kept selectable in a ListBox).</summary>
     public ObservableCollection<Form26QDeducteeRowVm> Deductees { get; } = new();
 
+    /// <summary>
+    /// T2-188 (wave 15, track kb) — the quarter's transactions reported under <b>Exempt in lieu of PAN</b>
+    /// (help.tallysolutions.com/create-tds-masters/: <i>"to capture the value of transaction recorded with party having
+    /// PAN, under Exempt in lieu of PAN available in Form 26Q"</i>), one display line each, read off
+    /// <see cref="Form26Q.ExemptInLieuOfPan"/>. Kept apart from <see cref="Deductees"/>, the challans, the control
+    /// totals and the FVU file (IV-444).
+    /// </summary>
+    public ObservableCollection<string> ExemptInLieuOfPanRows { get; } = new();
+
+    /// <summary>True when the quarter has any Exempt-in-lieu-of-PAN transaction (the block is collapsed otherwise).</summary>
+    [ObservableProperty] private bool _hasExemptInLieuOfPan;
+
+    /// <summary>The block's heading: the vendor's category name, the count and the value.</summary>
+    [ObservableProperty] private string _exemptInLieuOfPanHeading = string.Empty;
+
     public Form26QViewModel(Company company)
     {
         _company = company ?? throw new ArgumentNullException(nameof(company));
@@ -215,6 +230,19 @@ public sealed partial class Form26QViewModel : ViewModelBase
                 PanApplied = r.PanApplied,
             });
 
+        // T2-188: the Exempt-in-lieu-of-PAN block (transporter with PAN, nothing deducted).
+        ExemptInLieuOfPanRows.Clear();
+        foreach (var r in q.ExemptInLieuOfPan)
+            ExemptInLieuOfPanRows.Add(
+                $"{r.DeducteeName}  ·  PAN {r.DeducteePan}  ·  {r.SectionCode}  ·  {ApexDate.Format(r.DeductionDate)}  ·  "
+                + $"₹{IndianFormat.AmountAlways(r.AmountPaid)}  ·  TDS ₹{IndianFormat.AmountAlways(r.TdsAmount)}");
+        HasExemptInLieuOfPan = q.ExemptInLieuOfPan.Count > 0;
+        ExemptInLieuOfPanHeading = HasExemptInLieuOfPan
+            ? $"{Form26QDeducteeRow.ExemptInLieuOfPanLabel} (transporter with PAN, no TDS): "
+              + $"{q.ExemptInLieuOfPan.Count} transaction{(q.ExemptInLieuOfPan.Count == 1 ? "" : "s")}, "
+              + $"₹{IndianFormat.AmountAlways(q.TotalExemptInLieuOfPan)}"
+            : string.Empty;
+
         var totals = q.ControlTotals;
         DeducteeRecordCount = totals.DeducteeRecordCount.ToString(CultureInfo.InvariantCulture);
         ChallanRecordCount = totals.ChallanRecordCount.ToString(CultureInfo.InvariantCulture);
@@ -225,11 +253,12 @@ public sealed partial class Form26QViewModel : ViewModelBase
         IsEmpty = q.IsEmpty;
 
         var problems = totals.Validate();
-        StatusText = q.IsEmpty
+        StatusText = (q.IsEmpty
             ? "Nothing to file this quarter — no TDS deducted and no challan attributed."
             : problems.Count == 0
                 ? "Control totals tally — the return is ready to export to FVU."
-                : string.Join("  ", problems);
+                : string.Join("  ", problems))
+            + FvuOmissionNote(q);   // T2-188 (wave 15 kb review): say what the FVU file leaves out (IV-444)
 
         HighlightedIndex = Deductees.Count > 0 ? 0 : -1;
         Message = null;
@@ -272,7 +301,7 @@ public sealed partial class Form26QViewModel : ViewModelBase
             if (writeBytes is not null) writeBytes(path, bytes);
             else File.WriteAllBytes(path, bytes);
 
-            ExportStatus = $"Exported {bytes.Length:#,0} bytes to {path}";
+            ExportStatus = $"Exported {bytes.Length:#,0} bytes to {path}" + FvuOmissionNote(Return);
             return true;
         }
         catch (Exception ex)
@@ -280,6 +309,21 @@ public sealed partial class Form26QViewModel : ViewModelBase
             ExportStatus = "Could not export FVU file: " + ex.Message;
             return false;
         }
+    }
+
+    /// <summary>
+    /// T2-188 (wave 15 kb review) — the sentence that tells the operator the FVU file does NOT carry the quarter's
+    /// Exempt-in-lieu-of-PAN transactions (IV-444: no e-return record is written for them), or empty when there are
+    /// none. Without it the page said "ready to export to FVU" and the export reported success over a file that
+    /// silently left the transporter payments out.
+    /// </summary>
+    internal static string FvuOmissionNote(Form26Q? q)
+    {
+        var n = q?.ExemptInLieuOfPan.Count ?? 0;
+        return n == 0
+            ? string.Empty
+            : $"  The FVU file does NOT include the {n} Exempt in lieu of PAN transaction{(n == 1 ? "" : "s")} "
+              + "listed below the deductees — no e-return record is written for them.";
     }
 
     private static string BuildResponsibleLine(Form26QDeductor d)

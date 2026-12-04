@@ -64,9 +64,14 @@ public static class VoucherAlterationDerivedLegs
     /// </param>
     /// <param name="RestoredGross">The party's gross obligation as KEYED — the net credit plus the withheld
     /// amount. This is the figure the re-opened grid shows and the base the re-carve works from.</param>
+    /// <param name="PostedExemptInLieuOfPan">T2-188 (wave 15 kb review) — the posted line's
+    /// <see cref="TdsLineTax.ExemptInLieuOfPan"/> stamp. Read, like <paramref name="PostedTdsAmount"/>: a voucher
+    /// posted below threshold and one posted as an exempt transporter payment both carry TDS 0, so without this
+    /// the re-carve could move a posted voucher between Form 26Q's Exempt in lieu of PAN block and the TDS Not
+    /// Deducted report on a narration-only alteration.</param>
     public sealed record TdsPin(
         Guid NatureId, Guid DeducteeLedgerId, int RateBasisPoints, string SectionCode,
-        Money PostedTdsAmount, Money RestoredGross);
+        Money PostedTdsAmount, Money RestoredGross, bool PostedExemptInLieuOfPan = false);
 
     /// <summary>
     /// The reverse-charge shape read off the POSTED voucher, as a sorted multiset of per-line signatures
@@ -182,7 +187,7 @@ public static class VoucherAlterationDerivedLegs
             var index = lines.IndexOf(carveLine);
             lines[index] = Untagged(carveLine);
             pin = new TdsPin(detail.NatureId, detail.DeducteeLedgerId, detail.RateBasisPoints, detail.SectionCode,
-                Money.Zero, carveLine.Amount);
+                Money.Zero, carveLine.Amount, detail.ExemptInLieuOfPan);
             return null;
         }
 

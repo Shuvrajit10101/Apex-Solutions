@@ -4189,6 +4189,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public event EventHandler? WorkingDateEditRequested;
 
     /// <summary>
+    /// T2-187 / T2-188 (wave 15, track kb) — asks the view to put the caret in the visible, enabled control whose
+    /// <c>Name</c> is the argument (on the Loaded pass). Raised when a key opens an inline panel whose first field is
+    /// where the operator types next: Ctrl+I's Applicable-from box, F12's Allow transporter category option.
+    /// </summary>
+    public event EventHandler<string>? NamedFocusRequested;
+
+    private void RequestNamedFocus(string name) => NamedFocusRequested?.Invoke(this, name);
+
+    /// <summary>
     /// <b>F2 — Date.</b> On an entry screen this puts the caret in the working-date field so the operator types
     /// the date (read by the one shared day-first parser, echoed canonically). Everywhere else it reports the
     /// current working date. Reports never reach here — their bare F2 is intercepted earlier and sets the
@@ -4915,8 +4924,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Census 6.28 (ii) / 6.36: on a statutory master's Alteration screen Ctrl+I is the dated rate history.
         if (CanOpenRateHistory)
         {
-            if (CurrentScreen == Screen.NatureOfPaymentMaster) NatureOfPaymentMaster?.ToggleRateHistory();
-            else NatureOfGoodsMaster?.ToggleRateHistory();
+            // T2-187 (wave 15, track kb): opening the panel puts the caret in its Applicable-from box (it took nine
+            // Tabs on TDS and six on TCS to reach it before).
+            if (CurrentScreen == Screen.NatureOfPaymentMaster)
+            {
+                if (NatureOfPaymentMaster?.ToggleRateHistory() == true && NatureOfPaymentMaster.IsRateHistoryOpen)
+                    RequestNamedFocus("NopRateHistoryFrom");
+            }
+            else if (NatureOfGoodsMaster?.ToggleRateHistory() == true && NatureOfGoodsMaster.IsRateHistoryOpen)
+                RequestNamedFocus("NogRateHistoryFrom");
             return;
         }
         if (!CanOpenMoreDetails || VoucherEntry is not { } entry) return;
@@ -5922,6 +5938,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         || (CurrentScreen == Screen.PrintPreview && PrintPreview is not null)  // print-config F12 (RQ-12), via the tunnel
         || CurrentScreen == Screen.VoucherNumberingConfig                      // F12 pops the open numbering column
         || (CurrentScreen == Screen.LedgerMaster && LedgerMaster is not null)  // the ledger master's own config block
+        || (CurrentScreen == Screen.NatureOfPaymentMaster && NatureOfPaymentMaster is not null)  // T2-188: F12 option
         || (Company is not null && IsVoucherNumberingContext(out _));          // per-type voucher numbering
 
     // =============================================================== screens: Security Control (census 16.2)
@@ -8861,11 +8878,33 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private bool OpenNatureOfPaymentAlteration(Guid natureId)
     {
         if (Company is not { TdsEnabled: true }) return false;
-        if (NatureOfPaymentMasterViewModel.ForAlter(Company, _storage, natureId, onChanged: () => { })
+        // T2-186 (4) (wave 15, track kb): a save re-labels the Alter Master picker beneath, so after Esc it shows the
+        // nature's NEW code and name and Enter resolves it (IV-446).
+        if (NatureOfPaymentMasterViewModel.ForAlter(Company, _storage, natureId,
+                onChanged: () => RefreshAlterPicker(AlterNatureOfPaymentLabel, BuildNatureOfPaymentAlterPickerColumn,
+                    Company?.FindNatureOfPayment(natureId) is { } n ? NatureOfPaymentPickerLabel(n) : null))
             is not { } m) return false;
         OpenPageColumn(new GatewayColumn(m.Caption, m), Screen.NatureOfPaymentMaster, m.Caption,
             () => NatureOfPaymentMaster = m);
         return true;
+    }
+
+    /// <summary>
+    /// T2-186 (4) (wave 15, track kb) — rebuilds the rows of every open Alter Master picker column titled
+    /// <paramref name="title"/> from the book, and puts the highlight on <paramref name="selectLabel"/> (the altered
+    /// nature's label as it now reads). The pickers were built once, so after an alteration renamed a nature and the
+    /// operator pressed Esc the picker still showed the OLD label, and Enter on it matched no nature and did nothing.
+    /// </summary>
+    private void RefreshAlterPicker(string title, Func<GatewayColumn> build, string? selectLabel)
+    {
+        foreach (var col in Columns.Where(c => c.IsMenu && c.Kind == GatewayColumnKind.DataDriven && c.Title == title))
+        {
+            var fresh = build();
+            col.Items.Clear();
+            foreach (var item in fresh.Items) col.Items.Add(item);
+            var at = selectLabel is null ? -1 : col.Items.ToList().FindIndex(i => i.IsSelectable && i.Label == selectLabel);
+            if (at >= 0) col.SetSelected(at); else col.SelectFirstSelectable();
+        }
     }
 
     /// <summary>Opens <paramref name="natureId"/> on the Nature of Goods master in ALTER mode — the one opener for
@@ -8873,7 +8912,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     private bool OpenNatureOfGoodsAlteration(Guid natureId)
     {
         if (Company is not { TcsEnabled: true }) return false;
-        if (NatureOfGoodsMasterViewModel.ForAlter(Company, _storage, natureId, onChanged: () => { })
+        if (NatureOfGoodsMasterViewModel.ForAlter(Company, _storage, natureId,
+                onChanged: () => RefreshAlterPicker(AlterNatureOfGoodsLabel, BuildNatureOfGoodsAlterPickerColumn,
+                    Company?.FindNatureOfGoods(natureId) is { } n ? NatureOfGoodsPickerLabel(n) : null))
             is not { } m) return false;
         OpenPageColumn(new GatewayColumn(m.Caption, m), Screen.NatureOfGoodsMaster, m.Caption,
             () => NatureOfGoodsMaster = m);
@@ -15712,6 +15753,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (CurrentScreen == Screen.LedgerMaster && LedgerMaster is { } lm)
         {
             lm.ToggleConfiguration();
+            return;
+        }
+
+        // T2-188 (wave 15, track kb): F12 on the Nature of Payment master opens its Configure panel — the vendor's
+        // "Press F12 (Configure)" … "Set Allow transporter category to Yes" (help.tallysolutions.com/create-tds-masters/)
+        // — with the caret on the option, so Space sets it and Ctrl+A saves it with the master.
+        if (CurrentScreen == Screen.NatureOfPaymentMaster && NatureOfPaymentMaster is { } nopm)
+        {
+            if (nopm.ToggleConfiguration()) RequestNamedFocus("NopAllowTransporterCategory");
             return;
         }
 
