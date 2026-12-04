@@ -3282,3 +3282,35 @@ inward RCM purchase in Accounting-Invoice mode — unmeasured).
 
 **▶ NEXT.** Put `T2-190` (`IV-303`) and `T2-183` to the user as decisions; probe `T2-191`; `T2-188` is a possible
 denominator move. **v73 is the next free migration.** Evidence: `Apex-Review-Artifacts/w14land/census.md`.
+
+## 2026-12-04 — PLAN WAVE 15 (A12): FOUR TRACKS LANDED (PRs #226-#229), CENSUS GRADED — `C=88` UNCHANGED, SCHEMA **v73**
+
+**▶ WHAT LANDED** (all merged before this census; `origin/main` `e8d9e32`). `ka` (legacy credit-note direction:
+import refusal, *Credit Notes against Purchases* finder, `T2-191` probe; `IV-438`..`IV-442`) **PR #226**, merge
+`bb3b389`. `kd` (Ledger + Group Outstandings, advances on their own side, 11.13 windows re-proof; `IV-453`..`IV-457`)
+**PR #229**, merge `2715f27`. `kc` (month-wise Memorandum Register, convert by changing the voucher type in
+alteration; `IV-448`..`IV-452`) **PR #228**, merge `651d498`. `kb` (F12 *Allow transporter category*, Exempt in lieu
+of PAN, **schema v73**; `IV-443`..`IV-447`) **PR #227**, merge `e8d9e32`. Verdicts READY
+(`Apex-Review-Artifacts/w15-verify-ka.json`, `w15-rereview-kd.json`, `w15-verify-kc.json`, `w15-verify-kb.json`).
+Gates per track: ka 881/3276/490/5650, kd 877/3276/483/5668, kc 877/3276/483/5663, kb 880/3288/487/5647.
+
+**▶ GRADES (A12's, on `main` `e8d9e32`).** Awk before and after: **`TOTAL rows=219 C=88 P=126 A=5 U=0 sum=219`**.
+**NO ROW MOVED. TWO `COMPLETE` PROPOSALS REFUSED under one rule — a divergence label cannot cover what a vendor
+source speaks to (A12 re-read both pages by content):** **11.13** (F6 windows proven built; held on Enter show/hide,
+`IV-246` reclassified divergence → open gap, `T2-199`, same sentence `kd` already treats as a gap on 11.9) and
+**4.17** (vendor route clause (2) proven built; held on the same page's F8 Columnar / Ctrl+H Columnar-Extract / Ctrl+J
+on the register, `T2-198`). **Held `PARTIAL`:** 6.12 (O1-O4 + `T2-176`), 6.35 (`IV-444` recorded), 11.9 (ledger-/
+group-wise view struck as built; F5/Ctrl+F8/Enter show-hide/F12/Alt+F12 open), 12.7 (note: `T2-194`).
+
+**▶ T2 REGISTER.** **Closed:** `T2-179`, `T2-187`, `T2-189`, `T2-191` (probe); `T2-166` purchase limb BY DECISION
+(`IV-439`; legacy 9C 5R still files −370.35, explained by the finder); `T2-24` windows half; `T2-186` (2)-(4).
+**Still open:** `T2-188` (built; §194C(6)/§393(4) never read by content — 403/504 — and code comments present the quote
+as read), `T2-186` (5). **Filed:** `T2-192` MEDIUM (Rule 47A RCM self-invoice ignored on Accounting Invoice), `T2-193`
+MEDIUM (26Q e-return omits exempt transporter payments, row 6.35), `T2-194` MEDIUM (Confirmation of Accounts omits
+advances/On Account, 12.7), `T2-195` HIGH-for-keyboard (Up/Down dead on every report but the Memorandum Register),
+`T2-196` NIT ("Ctrl+A converts" badge), `T2-197` LOW (finder cannot drill), `T2-198` MEDIUM (holds 4.17), `T2-199`
+MEDIUM (holds 11.13).
+
+**▶ NEXT.** Cut wave 16. Cheapest row moves: `T2-199` (in-place expand/collapse on outstandings, regrades 11.13 and
+helps 11.9) and `T2-198` (register F8/Ctrl+H/Ctrl+J, regrades 4.17); `T2-195` underpins every "Enter drills" grade.
+**v74 is the next free migration.** Evidence: `Apex-Review-Artifacts/w15land/census.md`.
