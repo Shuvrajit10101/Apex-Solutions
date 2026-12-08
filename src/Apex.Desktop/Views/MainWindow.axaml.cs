@@ -2103,13 +2103,10 @@ public partial class MainWindow : Window
                     vm.ReportCycleChequeStatusFilter();
                     e.Handled = true;
                     return;
-                // F8 on the Memorandum Register is the vendor's "Columnar" (census 4.17, wave 16 lb;
-                // help.tallysolutions.com/memorandum-voucher/: "press F8 (Columnar)"). Same door and ordering as the
-                // three arms above; IsMemorandumRegisterReport is Screen.Report only, so it never fires under a menu.
-                case Key.F8 when vm.IsMemorandumRegisterReport:
-                    vm.ReportToggleMemorandumColumnar();
-                    e.Handled = true;
-                    return;
+                // F8 on the Memorandum Register (census 4.17, wave 16 lb, "press F8 (Columnar)") needs NO arm here:
+                // the button bar's single F8 row IS "Columnar" on that report (BuildButtonBar), and the bare-F8
+                // Fire(vm, "F8") below runs it. An arm here was measured redundant (disabling it left every
+                // F8 test green), so it is not kept as a second, unpinnable door.
                 // F5 on the Deposit Slip switches Cash ⇄ Cheque (census 8.6;
                 // help.tallysolutions.com/deposit-slips/). 🔴 SCOPED TO THAT REPORT AND CHECKED FIRST, because
                 // the global F5 is the Payment voucher — without this guard F5 would open a Payment over the
