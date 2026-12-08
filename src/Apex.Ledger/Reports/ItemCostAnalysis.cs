@@ -186,6 +186,7 @@ public static class ItemCostAnalysis
             foreach (var line in v.InventoryLines)
             {
                 if (line.CostTrackingNumber is not { } tracking) continue;
+                if (line.IsValueOnly) continue;   // T2-176: no quantity moved; not a lot movement
                 var lot = Slot(lots, line.StockItemId, tracking);
                 var qty = BaseQuantity(company, line.StockItemId, line.UnitId, line.Quantity);
                 // Value is BilledQuantity × Rate in the LINE's unit and needs no unit conversion — see

@@ -3833,6 +3833,21 @@
                                                keyed here is netted against the same number on the Receipt or
                                                Delivery Note by the Bills Pending reports. -->
                                           <StackPanel Orientation="Horizontal" Spacing="8" Margin="8,3,0,1">
+                                            <!-- T2-176 (wave 16, track ld): the value-only Amount of a section 34
+                                                 debit note to a customer - "Do not specify Quantity and Rate." then
+                                                 "In Amount, enter the additional sale value."
+                                                 (help.tallysolutions.com/increase-in-sale-value/). Shown only on
+                                                 that note (AllowsValueOnly); leave Quantity and Rate blank. -->
+                                            <StackPanel Orientation="Horizontal" Spacing="4"
+                                                        IsVisible="{Binding AllowsValueOnly}">
+                                              <TextBlock Text="Amount (no Qty/Rate)" VerticalAlignment="Center"
+                                                         FontSize="11" Foreground="{StaticResource BrandNavy}"/>
+                                              <TextBox Name="ItemValueOnlyAmount" Width="110" FontSize="11.5"
+                                                       Text="{Binding ValueOnlyAmountText, Mode=TwoWay}"
+                                                       TextAlignment="Right"
+                                                       ToolTip.Tip="A price revision: the additional value only - leave Quantity and Rate blank and no stock moves"
+                                                       PlaceholderText="0.00"/>
+                                            </StackPanel>
                                             <StackPanel Orientation="Horizontal" Spacing="4"
                                                         IsVisible="{Binding ShowTrackingNumber}">
                                               <TextBlock Text="Tracking No." VerticalAlignment="Center"

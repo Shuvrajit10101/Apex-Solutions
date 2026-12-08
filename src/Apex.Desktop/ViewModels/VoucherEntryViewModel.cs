@@ -4729,6 +4729,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var posted in voucher.InventoryLines)
         {
             var row = AddInventoryLine();
+            // T2-176: the §34 details were rehydrated first, so the value-only gate is already decidable here.
+            row.AllowsValueOnly = IsOutwardSection34DebitNote;
             if (row.RehydrateFrom(posted) is { } lineRefusal) return lineRefusal;
         }
         AddInventoryLine();   // one blank trailing row, so the grid is ready to type into (as a fresh entry is)
@@ -6702,7 +6704,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var taxable = new List<GstService.TaxableLine>();
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
         {
-            if (l.ParsedRate is not { } rate || rate <= 0m) continue;
+            // T2-176: a value-only line carries no rate; its taxable value is its amount (LineValue), and its item
+            // still resolves the GST rate below exactly as a goods line's does.
+            if (!l.IsValueOnlyEntry && (l.ParsedRate is not { } rate || rate <= 0m)) continue;
             // GST taxable value derives from Billed, NOT Actual (RQ-23) — a short-billed line taxes only the
             // billed quantity, and a zero-valued (rate 0) free line is skipped above so it bears no GST. The
             // value uses the NET (after Price-Level discount) rate (DP-A); equals raw when no discount (ER-13).
@@ -7553,6 +7557,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var l in InventoryLines)
             l.WantsBatchAllocation = LineWantsBatchAllocation(l);
 
+        // 🔴 T2-176 (wave 16, track ld): the value-only Amount is offered on an outward §34 debit note ONLY — the
+        // vendor's price-revision note ("Do not specify Quantity and Rate."). Re-synced on every pass, so turning
+        // §34 off, or changing the party to a supplier, withdraws it from every row.
+        var allowsValueOnly = IsItemInvoice && IsOutwardSection34DebitNote;
+        foreach (var l in InventoryLines)
+            l.AllowsValueOnly = allowsValueOnly;
+
         // W-K1 (census 9.8 / 9.7): keep the two tracking columns in sync with their F11 gates on every item
         // line, for the same reason as the batch affordance above — a construction-time-only assignment leaves a
         // line posting a value from a column the operator has since switched off.
@@ -7653,7 +7664,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var allowZero = _type.AllowZeroValuedTransactions;
         var everyLineRateOk = InventoryLines
             .Where(l => l.IsComplete)
-            .All(l => l.ParsedRate is { } r && (r > 0m || (allowZero && r >= 0m)));
+            .All(l => l.IsValueOnlyEntry || (l.ParsedRate is { } r && (r > 0m || (allowZero && r >= 0m))));
 
         CanAccept =
             SelectedParty?.Ledger is not null
@@ -7740,6 +7751,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var l in completeItems)
         {
             // Wait for every item line to be valid; a ₹0 rate is only valid on a zero-valued-enabled type (RQ-21).
+            if (l.IsValueOnlyEntry) return;   // T2-176: a value-only line moves no goods, so there is nothing to land
             if (l.ParsedRate is not { } rate || rate < 0m || (rate == 0m && !allowZero)) return;
             // Actual drives stock; Billed drives value — the landed apportionment uses each line's billed value.
             // The rate is the NET (after Price-Level discount) rate (DP-A); equals raw when no discount (ER-13).
@@ -7876,6 +7888,23 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var inventoryLines = new List<VoucherInventoryLine>(complete.Count);
         foreach (var l in complete)
         {
+            // 🔴 T2-176 (wave 16, track ld) — THE VALUE-ONLY LINE: the item named, no Quantity, no Rate, an Amount
+            // (help.tallysolutions.com/increase-in-sale-value/: "Do not specify Quantity and Rate."). It posts as a
+            // zero-quantity line whose value is the amount, so the item (and its HSN and rate) stays on the note for
+            // the returns while NO stock moves (VoucherInventoryLine.IsValueOnly; every stock engine skips it).
+            if (l.IsValueOnlyEntry)
+            {
+                if (!IsOutwardSection34DebitNote)
+                {
+                    Message = $"Item '{l.SelectedItem!.Name}' has an Amount but no Quantity or Rate. A value-only "
+                            + "line is accepted only on a section 34 debit note to a customer (a price revision).";
+                    return null;
+                }
+                inventoryLines.Add(new VoucherInventoryLine(
+                    l.SelectedItem!.Id, l.SelectedGodown!.Id, 0m, new Money(l.ParsedValueOnlyAmount!.Value),
+                    direction: ItemInvoiceStockDirection));
+                continue;
+            }
             if (l.ParsedRate is not { } rate || rate < 0m || (rate == 0m && !allowZero))
             {
                 Message = $"Item '{l.SelectedItem!.Name}' needs a rate greater than zero " +
