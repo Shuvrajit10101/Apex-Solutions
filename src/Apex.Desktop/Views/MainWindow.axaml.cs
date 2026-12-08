@@ -1680,6 +1680,20 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Census 4.17, wave 16 lb (T2-198) — Ctrl+J on the MEMORANDUM REGISTER opens its two exception views,
+        // cancelled and post-dated (help.tallysolutions.com/memorandum-voucher/, last updated 2026-10-22: "To view
+        // the list of cancelled vouchers and post-dated vouchers, press Ctrl+J (Exception Reports)."). A third arm on
+        // the chord; disjoint from both above (the register is neither the Chart of Accounts nor the Day Book), and
+        // guarded on the exact predicate OpenMemorandumExceptionReports refuses on, so it is never swallowed.
+        if (e.Key == Key.J && e.KeyModifiers.HasFlag(KeyModifiers.Control)
+            && !e.KeyModifiers.HasFlag(KeyModifiers.Alt)
+            && vm.IsMemorandumRegisterReport)
+        {
+            vm.OpenMemorandumExceptionReports();
+            e.Handled = true;
+            return;
+        }
+
         // ── 🔴 THE Alt+K SAVED-VIEWS ARM WAS DELETED HERE, AND THE HOLE IS LEFT LABELLED ON PURPOSE. ──────────
         // It read `Key.K && Alt && vm.IsReportContext` -> `vm.OpenSavedViews()`. Two things were wrong with it
         // at once, and both are fixed rather than traded:
@@ -2087,6 +2101,13 @@ public partial class MainWindow : Window
                 // same ordering as the two arms above.
                 case Key.F8 when vm.IsChequeRegisterReport:
                     vm.ReportCycleChequeStatusFilter();
+                    e.Handled = true;
+                    return;
+                // F8 on the Memorandum Register is the vendor's "Columnar" (census 4.17, wave 16 lb;
+                // help.tallysolutions.com/memorandum-voucher/: "press F8 (Columnar)"). Same door and ordering as the
+                // three arms above; IsMemorandumRegisterReport is Screen.Report only, so it never fires under a menu.
+                case Key.F8 when vm.IsMemorandumRegisterReport:
+                    vm.ReportToggleMemorandumColumnar();
                     e.Handled = true;
                     return;
                 // F5 on the Deposit Slip switches Cash ⇄ Cheque (census 8.6;

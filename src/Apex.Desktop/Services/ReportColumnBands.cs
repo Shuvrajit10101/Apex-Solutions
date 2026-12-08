@@ -320,7 +320,28 @@ public static class ReportColumnBands
                 Num("Gross Amount", C5), Text("Form", C6), Text("Form No.", C7), Text("Form Date", C8),
             },
 
+            // Wave 16 lb (census 4.17, T2-198) — the Memorandum Register's COLUMNAR view, and only that view: the
+            // register's other views are accounting-shaped (Particulars / Amount or Debit / Credit) and take no band.
+            // The ledger captions are the view model's own (one per ledger the period's memoranda touch), and an
+            // unused slot is left out rather than printed as an empty captioned column.
+            ReportKind.MemorandumRegister when vm.IsMemorandumColumnar => MemorandumColumnarBand(vm),
+
             _ => None,
         };
+    }
+
+    private static Spec[] MemorandumColumnarBand(ReportsViewModel vm)
+    {
+        var band = new List<Spec>
+        {
+            Text("Date", C1), Text("Vch No.", C2), Text("Particulars", C3), Num("Amount", C4),
+        };
+        foreach (var (caption, cell) in new[]
+                 {
+                     (vm.MemoColumnarHeader5, C5), (vm.MemoColumnarHeader6, C6), (vm.MemoColumnarHeader7, C7),
+                     (vm.MemoColumnarHeader8, C8), (vm.MemoColumnarHeader9, C9),
+                 })
+            if (!string.IsNullOrEmpty(caption)) band.Add(Num(caption, cell));
+        return band.ToArray();
     }
 }
