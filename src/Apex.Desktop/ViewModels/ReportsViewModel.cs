@@ -9862,13 +9862,19 @@ public sealed partial class ReportsViewModel : ViewModelBase
         if (GstRegistrationScopeNote is { } scopeNote) Footnote(scopeNote);
 
         var rows = Apex.Ledger.Reports.CreditNotesAgainstPurchases.Build(_company, from, to, GstScopedRegistrationId);
+        // Wave 16 (lc, T2-197): each row carries its note's id, so Up / Down then Enter opens the note — the finder's
+        // remedy (cancel it, re-enter it as a Debit Note) starts from the note itself.
         foreach (var r in rows)
-            PayrollRows.Add(WideRow(false,
-                FormatDate(r.Date), r.NoteNumber, r.Party, r.Original,
-                r.FiledAsOutwardNote ? "Our outward note" : "Supplier's document",
-                IndianFormat.AmountAlways(r.Outward31aTaxable), IndianFormat.AmountAlways(r.Outward31aTax),
-                IndianFormat.AmountAlways(r.Exempt31c), IndianFormat.AmountAlways(r.BooksTurnover),
-                IndianFormat.AmountAlways(r.Gstr9c5REffect)));
+            PayrollRows.Add(new PayrollMatrixRowVm
+            {
+                Cells = WideRow(false,
+                    FormatDate(r.Date), r.NoteNumber, r.Party, r.Original,
+                    r.FiledAsOutwardNote ? "Our outward note" : "Supplier's document",
+                    IndianFormat.AmountAlways(r.Outward31aTaxable), IndianFormat.AmountAlways(r.Outward31aTax),
+                    IndianFormat.AmountAlways(r.Exempt31c), IndianFormat.AmountAlways(r.BooksTurnover),
+                    IndianFormat.AmountAlways(r.Gstr9c5REffect)).Cells,
+                DrillVoucherId = r.NoteVoucherId,
+            });
 
         if (rows.Count > 0)
         {

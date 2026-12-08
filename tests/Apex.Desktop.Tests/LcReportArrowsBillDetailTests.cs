@@ -503,6 +503,109 @@ public sealed class LcReportArrowsBillDetailTests : IDisposable
     }
 }
 
+/// <summary>
+/// Wave 16, track lc — <b>T2-197</b>: on the Credit Notes against Purchases finder (ours, IV-439) Up / Down move the
+/// row highlight and Enter opens the NOTE the row stands for. Before this the matrix rows carried no voucher id, so
+/// the finder named a note the operator could not reach from it. The book is the ka finder's legacy shape (a Credit
+/// Note returning 3 @ 123.45 against Sales, linked to a purchase), saved and reopened through a fresh store.
+/// </summary>
+public sealed class LcCreditNoteFinderEnterTests : IDisposable
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "ApexLcCn_" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        try
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            if (Directory.Exists(_dir)) Directory.Delete(_dir, recursive: true);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    private (string Name, Guid NoteId) Seed()
+    {
+        var storage = new CompanyStorage(_dir);
+        var vm = new MainWindowViewModel(storage);
+        vm.NewCompanyName = "Lc Finder " + Guid.NewGuid().ToString("N")[..6];
+        vm.CreateCompany();
+        var c = vm.Company!;
+        var start = c.BooksBeginFrom;
+        new GstService(c).EnableGst(new GstConfig
+        {
+            HomeStateCode = "27", Gstin = "27AAPFU0939F1ZV", RegistrationType = GstRegistrationType.Regular,
+            ApplicableFrom = start, Periodicity = GstReturnPeriodicity.Monthly,
+        });
+        var inv = new InventoryService(c);
+        var item = inv.CreateStockItem("Fresh Milk", inv.CreateStockGroup("Goods").Id,
+            inv.CreateSimpleUnit("Nos", "Numbers", unitQuantityCode: "NOS").Id);
+        item.Gst = new StockItemGstDetails { HsnSac = "040110", Taxability = GstTaxability.Exempt };
+        DomainLedger Add(string n, string g, bool dr)
+        {
+            var l = new DomainLedger(Guid.NewGuid(), n, c.FindGroupByName(g)!.Id, Money.Zero, dr);
+            c.AddLedger(l);
+            return l;
+        }
+        var purchase = Add("Purchase", "Purchase Accounts", true);
+        var sales = Add("Sales", "Sales Accounts", false);
+        var supplier = Add("Supplier", "Sundry Creditors", false);
+        supplier.PartyGst = new PartyGstDetails
+        { RegistrationType = GstRegistrationType.Regular, Gstin = "27AAACR5055K1Z5", StateCode = "27" };
+        Guid TypeOf(VoucherBaseType b) => c.VoucherTypes.First(t => t.BaseType == b).Id;
+        var svc = new LedgerService(c);
+        var pDate = start.AddDays(10);
+        var p = svc.Post(new Voucher(Guid.NewGuid(), TypeOf(VoucherBaseType.Purchase), pDate,
+            new List<EntryLine> { new(purchase.Id, new Money(864.15m), DrCr.Debit), new(supplier.Id, new Money(864.15m), DrCr.Credit) },
+            number: 1, partyId: supplier.Id,
+            inventoryLines: new[] { new VoucherInventoryLine(item.Id, c.MainLocation!.Id, 7m, new Money(123.45m)) }));
+        var noteId = Guid.NewGuid();
+        c.AddCreditDebitNoteLink(new GstCreditDebitNoteLink(Guid.NewGuid(), noteId, CdnType.Credit, p.Id, "1", pDate, "01 Sales return"));
+        svc.Post(new Voucher(noteId, TypeOf(VoucherBaseType.CreditNote), start.AddDays(40),
+            new List<EntryLine> { new(sales.Id, new Money(370.35m), DrCr.Debit), new(supplier.Id, new Money(370.35m), DrCr.Credit) },
+            number: 1, partyId: supplier.Id,
+            inventoryLines: new[] { new VoucherInventoryLine(item.Id, c.MainLocation!.Id, 3m, new Money(123.45m)) }));
+        storage.Save(c);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        return (c.Name, noteId);
+    }
+
+    [AvaloniaFact]
+    public void Down_then_Enter_on_a_finder_row_opens_the_credit_note_it_names()
+    {
+        var (name, noteId) = Seed();
+        var vm = new MainWindowViewModel(new CompanyStorage(_dir));
+        var w = new MainWindow { DataContext = vm, Width = 1920, Height = 1080 };
+        w.Show();
+        try
+        {
+            vm.ShowCompanySelect();
+            LcKeys.Pump(w);
+            for (var i = 0; i < vm.Menu.Count + 2 && vm.Menu[vm.SelectedIndex].Label != name; i++)
+                LcKeys.Press(w, PhysicalKey.ArrowDown);
+            Assert.Equal(name, vm.Menu[vm.SelectedIndex].Label);
+            LcKeys.Press(w, PhysicalKey.Enter);
+            Assert.NotNull(vm.Company);
+
+            LcKeys.GoTo(w, vm, "Credit Notes against Purchases");
+            var r = vm.Reports!;
+            Assert.Equal(ReportKind.CreditNotesAgainstPurchases, r.Kind);
+
+            LcKeys.Press(w, PhysicalKey.ArrowDown);
+            Assert.Equal(noteId, r.SelectedMatrixRow!.DrillVoucherId);
+            Assert.Equal("Supplier", r.SelectedMatrixRow.Cells[2].Text);
+            // The total row is stepped over: a second Down stays on the one note.
+            LcKeys.Press(w, PhysicalKey.ArrowDown);
+            Assert.Equal(noteId, r.SelectedMatrixRow!.DrillVoucherId);
+
+            LcKeys.Press(w, PhysicalKey.Enter);
+            Assert.Equal(Screen.VoucherDetail, vm.CurrentScreen);
+            Assert.Equal(noteId, vm.VoucherDetail!.VoucherId);
+        }
+        finally { w.Close(); }
+    }
+}
+
 internal static class LcKeysRows
 {
     public static bool IsContent(ReportRow r) => ReportsViewModel.IsKeyboardRow(r);

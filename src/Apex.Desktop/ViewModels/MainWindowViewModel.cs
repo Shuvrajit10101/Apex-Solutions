@@ -14084,10 +14084,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Wave 16 (track lc, T2-195): EVERY OTHER REPORT PAGE. Before this arm the Memorandum Register above was the
         // only report the arrows moved on; on Day Book, Trial Balance, Bills Receivable and the rest the keys fell to
         // the IsGatewayCascade branch below, which returns without acting on a page column — so the row Enter drills
-        // could not be reached from the keyboard. Same placement rule as the page-column arms above. Guarded on the
-        // ACTIVE column being the page, not a menu: with the operator standing in a menu column to the left of a live
-        // report, the arrows still belong to that menu.
-        if (IsLiveReportPage && ActiveColumn is { IsMenu: false })
+        // could not be reached from the keyboard. Same placement rule as the page-column arms above. No active-column
+        // guard: every opener sets ActiveColumnIndex to the LAST column, and Left pops (Back) rather than moving into
+        // an earlier column, so while the report is the live page it is always the active column.
+        if (IsLiveReportPage)
         {
             Reports!.MoveReportHighlight(direction);
             return;
