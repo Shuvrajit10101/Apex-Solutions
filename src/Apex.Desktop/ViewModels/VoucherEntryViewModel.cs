@@ -7331,6 +7331,28 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         {
             var posted = _service.Post(voucher); // enforces pairing/atomicity — never persisted on failure
 
+            // 🔴 T2-192 (wave 16, track ld) — the Rule-47A self-invoice / Rule-52 payment voucher on THIS path too.
+            // Until now only the As Voucher accept called GenerateRcmDocuments, so an operator who keyed a
+            // reverse-charge purchase here (the mode the vendor's own unregistered-dealer RCM steps use) and ticked
+            // the box got NO self-invoice and no message. Same gate as the As Voucher path: only when a
+            // reverse-charge pair actually posted, and only after the post succeeded (the documents link to the
+            // posted id). Each document's undo is pushed so a refused save below unwinds it WITH the voucher.
+            var rcmDocUndo = new Stack<Action>();
+            string rcmDocNote;
+            try
+            {
+                rcmDocNote = rcmPostings.Any(p => p.Applies) && rcmShape is { } shapeForDocs
+                    ? GenerateRcmDocuments(posted.Id, shapeForDocs, rcmDocUndo)
+                    : string.Empty;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                while (rcmDocUndo.Count > 0) rcmDocUndo.Pop()();
+                _company.RemoveVoucher(posted);
+                Message = $"Cannot accept: {ex.Message}";
+                return false;
+            }
+
             // W0-13 S2b — THE SAVE GETS ITS OWN GUARD, and the restore runs FIRST and UNCONDITIONALLY. This is the
             // shape PostAndSave already had; the two invoice Accepts never got it. Post has appended the voucher to
             // the shared Company, Save is transactional, and the narrow filter below matches neither a
@@ -7343,6 +7365,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             }
             catch (Exception ex)
             {
+                while (rcmDocUndo.Count > 0) rcmDocUndo.Pop()();
                 _company.RemoveVoucher(posted);
                 if (!SaveFailure.IsReportable(ex)) throw;
                 Message = $"Could not save the company: {ex.Message} " +
@@ -7352,7 +7375,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
             SavedNumber = posted.Number;
             SavedVoucherId = posted.Id;              // census 5.11 — see SavedVoucherId
-            Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.";
+            Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
             _onSaved();
             return true;
         }
