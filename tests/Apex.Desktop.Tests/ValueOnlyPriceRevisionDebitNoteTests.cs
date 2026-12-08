@@ -303,5 +303,52 @@ public sealed class ValueOnlyPriceRevisionDebitNoteTests : IDisposable
         finally { w.Close(); }
     }
 
+    /// <summary>
+    /// The note re-opens for ALTERATION on the reloaded book as it was keyed — the Amount alone, no Quantity, no
+    /// Rate — and an amended amount re-posts value-only: ₹130.00 on the Sales ledger, stock still 94.
+    /// </summary>
+    [AvaloniaFact]
+    public void Value_only_debit_note_reopens_for_alteration_with_its_amount_and_reposts_value_only()
+    {
+        const string name = "Value Only DN Alter Co";
+        var k = Seed(name);
+        var w = new MainWindow { DataContext = k.Vm, Width = 1440, Height = 900 };
+        Guid noteId;
+        try
+        {
+            w.Show();
+            Pump(w);
+            var sale = PostSale(w, k);
+            var e = OpenValueNote(w, k, k.CustomerId, sale);
+            TypeAmount(w, "125.01");
+            w.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+            Pump(w);
+            noteId = k.Vm.Company!.Vouchers.Last(v => v.TypeId == e.Type.Id).Id;
+        }
+        finally { w.Close(); }
+
+        var book = Reload(name);
+        var open = VoucherEntryViewModel.ForAlter(book, noteId, new CompanyStorage(_dir), () => { }, () => { });
+        Assert.True(open.Refusal is null, "the value-only note did not re-open: " + open.Refusal);
+        var alter = open.Entry!;
+        var row = alter.InventoryLines.First(l => !l.IsBlank);
+        Assert.True(row.IsValueOnlyEntry);
+        Assert.Equal(string.Empty, row.QuantityText);
+        Assert.Equal(string.Empty, row.RateText);
+        Assert.Equal(125.01m, row.ParsedValueOnlyAmount);
+
+        row.ValueOnlyAmountText = "130.00";
+        alter.RecalculateItemInvoice();
+        Assert.True(alter.AcceptAlteration(), "alteration not accepted: " + alter.Message);
+
+        var c = Reload(name);
+        var note = c.FindVoucher(noteId)!;
+        var il = Assert.Single(note.InventoryLines);
+        Assert.True(il.IsValueOnly);
+        Assert.Equal(130.00m, il.Value.Amount);
+        Assert.Equal((DrCr.Credit, 130.00m), Pair(Assert.Single(note.Lines, l => l.LedgerId == k.SalesId)));
+        Assert.Equal(94m, new InventoryLedger(c).OnHand(k.WidgetId, c.FinancialYearStart.AddYears(1).AddDays(-1)));
+    }
+
     private static (DrCr, decimal) Pair(EntryLine l) => (l.Side, l.Amount.Amount);
 }
