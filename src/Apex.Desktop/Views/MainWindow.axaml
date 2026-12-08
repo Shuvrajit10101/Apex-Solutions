@@ -2427,7 +2427,11 @@
                               <ItemsControl ItemsSource="{Binding PayrollRows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:PayrollMatrixRowVm">
+                                    <!-- Wave 16 (lc, T2-195): the keyboard highlight (SelectedMatrixRow) paints the
+                                         row amber, the same brush the cascade menus use for their highlight. -->
                                     <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Classes="matrixRow"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}"
                                             TextElement.FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}">
                                       <ItemsControl ItemsSource="{Binding Cells}" Height="24">
                                         <ItemsControl.ItemsPanel>
