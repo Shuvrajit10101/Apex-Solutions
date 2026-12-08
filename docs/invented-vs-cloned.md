@@ -5020,6 +5020,72 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | The picker lists the ledgers under Sundry Debtors or Sundry Creditors at any depth, plus any other ledger that keeps bill-by-bill. A bare letter filters it, as on the Account Books pickers. The Group picker lists every group. The picker column titles are "Ledger Outstandings" and "Group Outstandings", because "Ledger" already names the Account Books picker. **Known gap:** like Group Summary, an Alt+K saved view stores the kind token but not the ledger or group. Re-applying it opens the kind with a "Choose a ledger / group" line, so the operator must go through the picker again. Fixing this needs a master field on `SavedReportView`, which was out of scope here. |
 | **Tests** | `Outstandings_Ledger_picker_then_F6_criteria_re_age_and_Ctrl_E_writes_the_csv_on_a_fresh_store` (asserts the Sales ledger is not offered; mutation M9 reddens it). |
 
+## 2AW. ADDED 2026-12-08 — WAVE 16 TRACK `ld`: THE VALUE-ONLY §34 PRICE-REVISION DEBIT NOTE (T2-176) AND THE RULE 47A SELF-INVOICE ON THE ACCOUNTING INVOICE PATH (T2-192) (census 6.12; IV-488..IV-497)
+
+> **This track's block is IV-488..IV-497**, assigned by the wave-16 build task (it overrides the plan file's
+> IV-473..477). IV-488..IV-492 are used; **IV-493..IV-497 are unused and stay free.** **No schema change: v74 stays
+> free.** The value-only line rides on the existing `voucher_inventory_lines` columns (IV-489).
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-08:
+> - `help.tallysolutions.com/increase-in-sale-value/` (Debit Note; last updated November 23, 2026): "Press Ctrl+H
+>   (Change Mode) and select **Item Invoice** mode."; "Select the Sales ledger."; "Under **Name of Item**, select the
+>   stock item sold originally. **Do not specify Quantity and Rate.**"; "In **Amount**, enter the additional sale
+>   value."; "In the Bill-wise Details screen, select New Ref." The page does not say whether stock is affected and does
+>   not mention GSTR-1 or any return.
+> - `help.tallysolutions.com/tally-prime/gst-reverse-charge-transactions/india-gst-inward-supply-from-unregistered-dealers-rcm-tally/`
+>   (last updated March 31, 2026): "Press Ctrl+H (Change Mode) to select the required voucher mode (**Accounting
+>   Invoice**, in this case)." and, in the Raise Tax Liability steps, "report this transaction to the department as a
+>   **self-invoice**". The page does not mention Rule 47A or a "generate self-invoice" option; its own liability step
+>   is a Stat Adjustment journal (Alt+J).
+>
+> **Statutory ground — NOT re-verified this wave.** Rule 47A (CGST Rules) could not be opened by content: the CBIC
+> rule page `taxinformation.cbic.gov.in/.../rule47A_v1.00.html` returned HTTP 500 and then "Request Rejected", and the
+> consolidated CGST Rules copies the search returned predate the rule. The engine's existing 30-day check
+> (`RcmService.GenerateSelfInvoice`) is unchanged and rests on its earlier grounding; this track did not re-verify it.
+
+### IV-488 · **The Rule 47A self-invoice is now raised on the Accounting Invoice accept path (T2-192)** (wave 16, track ld)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: defect fixed. Area: GST.** |
+| **What TallyPrime does** | Its own steps for a reverse-charge purchase from an unregistered dealer use **Accounting Invoice** mode, and say the transaction is reported "as a self-invoice". |
+| **What we ship** | `AcceptAccountingInvoice` now calls `GenerateRcmDocuments` after a successful post, under the same gate as the As Voucher path (a reverse-charge pair actually posted). A ticked "Generate self-invoice (Rule 47A)" box raises the self-invoice; a ticked "Generate payment voucher (Rule 52)" box raises the payment voucher; the accept message names the document. Each document is unwound with the voucher if the save is refused. The automatic document itself is **ours** (the vendor page raises the liability by a Stat Adjustment journal) — that is the pre-existing As Voucher behaviour, now consistent on both paths. |
+| **Tests** | `AccountingInvoiceRcmSelfInvoiceKeysTests` — Ctrl+H to Accounting Invoice, Space on the realised checkbox, Ctrl+A, read back through a fresh `CompanyStorage`: `Ticked_self_invoice_box_on_accounting_invoice_raises_the_rule_47a_document_on_the_reloaded_book` (one SelfInvoice, series 1, the voucher date, linked to the purchase and the advocate; RCM CGST+SGST ₹777.79 on ₹4,321.07), `Ticked_payment_voucher_box_..._rule_52_...`, and the control `Unticked_box_on_accounting_invoice_raises_no_rcm_document`. Mutation M1 (the generate gate forced false) reddens the two ticked tests. **Not pinned:** the refused-save unwind of the documents. |
+
+### IV-489 · **A value-only line is a zero-quantity item line whose Rate field holds the amount** (wave 16, track ld)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent (storage encoding). Area: GST / INV.** |
+| **What TallyPrime does** | The note names the item, leaves Quantity and Rate blank, and takes an Amount. How it is stored is not documented. |
+| **What we ship** | `VoucherInventoryLine` with `Quantity` = 0 and `BilledQuantity` = 0 is a value-only line (`IsValueOnly`); its `Rate` field carries the amount and `Value` returns it. The constructor accepts quantity 0 only with no billed quantity and a positive amount. This uses the existing `quantity_micro` / `rate_paisa` columns, so **no migration**; SQLite and canonical JSON/XML round-trip it unchanged. Every stock engine that turns item-invoice lines into movements skips it (`ItemInvoiceStock`, `InventoryMovements`, `ItemCostAnalysis`), so on-hand and stock value do not move. The validator accepts a value-only line on a **Debit Note only** and refuses it by name on any other voucher. The item stays on the note, so its HSN and GST rate reach GSTR-1 (cdnr and the HSN summary at quantity 0). |
+| **Tests** | `ValueOnlyInventoryLineTests` (Apex.Ledger.Tests): stock unchanged on a posted value-only debit note, no movement row, refusal on a Sales invoice (mutations M2 stock skip removed, M3 validator guard off, M4 movement skip removed each redden one test); `CanonicalValueOnlyLineRoundTripTests` (Apex.Ledger.Io.Tests, JSON and XML, byte-stable, imported book still stock-unchanged). |
+
+### IV-490 · **The Amount box is on the item row's second line, captioned "Amount (no Qty/Rate)", only on an outward §34 debit note** (wave 16, track ld)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: layout, and a gate that is ours. Area: VCH.** |
+| **What TallyPrime does** | The item invoice has an Amount column; the vendor page uses it with Quantity and Rate left blank. |
+| **What we ship** | Our item grid has no Amount column (the value is derived). On a §34 debit note to a customer (`IsOutwardSection34DebitNote`, from T2-163) each item row shows an **"Amount (no Qty/Rate)"** box on its second line, beside the tracking fields. With Quantity and Rate blank and an amount typed, the row is value-only. Typing a quantity or a rate makes it an ordinary goods row again. The box is **not** offered on a debit note to a supplier (a purchase return) or on any other voucher. The godown is still required on the row (the vendor page does not mention one). The note posts to the Sales ledger as T2-165 already allows. |
+| **Tests** | `ValueOnlyPriceRevisionDebitNoteTests` (Apex.Desktop.Tests), keyed through the real window (Alt+F5, Ctrl+H, the amount typed into the realised box, Ctrl+A) and read off a fresh `CompanyStorage`: `Value_only_debit_note_moves_no_stock_and_files_the_revision_on_the_reloaded_book` (item on the note at quantity 0, value ₹125.01, Widget on hand 94, Sales Cr ₹125.01, Output CGST/SGST ₹11.25 each, customer Dr ₹147.51; GSTR-1 cdnr Debit ₹125.01 / CGST ₹11.25, GSTR-3B 3.1(a) ₹375.03 / CGST ₹33.75, GSTR-9C 5R 0, off JSON bytes), `Value_only_debit_note_carries_the_item_hsn_into_the_gstr1_hsn_summary_with_no_quantity` (847130 at quantity 6, ₹375.03), `Debit_note_to_a_supplier_offers_no_value_only_amount`, `Value_only_debit_note_reopens_for_alteration_with_its_amount_and_reposts_value_only`. Mutations: M5 (the value-only arm posts quantity 1) reddens two; M6 (the row's value-only completeness arm removed) reddens two; M7 (the gate drops the outward-§34 condition) reddens the supplier test; M8 (GST skips the value-only line) reddens the filing test; M9/M10 (the rehydration arm or its gate removed) redden the alteration test. |
+
+### IV-491 · **What the value-only note does not cover yet** (wave 16, track ld)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps, measured or not examined. Area: GST / PRN.** |
+| **What we ship** | (a) **Print:** a §34 note prints through the credit/debit-note projection, which reads the posted ledger legs and shows no item rows (read from source, `VoucherPrintProjector.ProjectInvoice` routes a note to `ProjectCreditDebitNote`; not run); that is unchanged, so the printed note does not name the item. (b) **e-Invoice / e-Way JSON** for a value-only line were **not examined**: the line's quantity is 0 and its Rate field holds the amount. (c) Only the **Item Invoice** path is built; the vendor page uses that mode alone. (d) The tests focus the realised Amount box directly and type into it; the Tab order from the Rate cell to it is **not tested**, and no dedicated chord was added. |
+| **Tests** | None for (a)-(d); they are recorded as gaps, not closures. |
+
+### IV-492 · **Rule 47A was not re-verified from an official source this wave** (wave 16, track ld)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: grounding gap, reported. Area: GST.** |
+| **What we ship** | T2-192 is grounded on the vendor page above (Accounting Invoice mode; "report ... as a self-invoice"). The Rule 47A text itself (time limit for a recipient-issued invoice) could not be opened by content on a CBIC host this wave (HTTP 500, then "Request Rejected"). No statutory claim is added by this track; the existing 30-day check in `RcmService.GenerateSelfInvoice` is unchanged and was not re-checked here. |
+| **Tests** | None (a grounding note). |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where
