@@ -3487,9 +3487,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// <summary>True once a memorandum's type was changed on this alteration screen (drives the header badge).</summary>
     public bool IsConvertingMemorandum => _memorandumConvertTarget is not null;
 
-    /// <summary>The header badge: the type the memorandum becomes, and the key that does it.</summary>
+    /// <summary>The header badge: the type the memorandum becomes, and the key that ASKS to convert it — Ctrl+A raises
+    /// the Y/N question, it does not convert on the keystroke (T2-196, wave 16 lb; IV-469).</summary>
     public string MemorandumConvertCaption => _memorandumConvertTarget is { } t
-        ? $"→ {t.Name} (Ctrl+A converts)"
+        ? $"→ {t.Name} (Ctrl+A asks to convert)"
         : string.Empty;
 
     /// <summary>
@@ -3573,13 +3574,22 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         }
 
         // Wave 15 kc verifier: the HEADER sibling of review R1. Ctrl+T is live on this screen (an ordinary alteration
-        // carries it through LedgerService.SetPostDated), but ConvertToRegular always posts postDated: false — so a
-        // mark pressed here before the type key would vanish without a word. Refused by name instead.
-        if (IsPostDated != memo.PostDated)
+        // carries it through LedgerService.SetPostDated), but ConvertToRegular always posts postDated: false.
+        // Wave 16 lb: the guard used to read `IsPostDated != memo.PostDated`, which was wrong BOTH ways round —
+        //   (a) a post-dated memo UN-marked here (Ctrl+T cleared) was refused, although the conversion posts exactly
+        //       the un-marked voucher the operator asked for; and
+        //   (b) a post-dated memo LEFT marked passed the guard and ConvertToRegular dropped the mark without a word.
+        // The rule is now the screen's own state: whatever the memo held, a conversion that would post a mark the
+        // operator is looking at as SET is refused by name; one the operator has cleared goes through (IV-468).
+        if (IsPostDated)
         {
-            refusal = "The post-dated mark (Ctrl+T) was changed. A memorandum is converted as a regular voucher, so "
-                    + "the mark would be lost: press Ctrl+T again to put it back, convert, then open the converted "
-                    + "voucher and press Ctrl+T there.";
+            refusal = memo.PostDated
+                ? "This memorandum is marked post-dated (Ctrl+T). A memorandum is converted as a regular voucher, so "
+                  + "the mark would be lost: press Ctrl+T to clear it, convert, then open the converted voucher and "
+                  + "press Ctrl+T there."
+                : "The post-dated mark (Ctrl+T) was set on this screen. A memorandum is converted as a regular "
+                  + "voucher, so the mark would be lost: press Ctrl+T again to clear it, convert, then open the "
+                  + "converted voucher and press Ctrl+T there.";
             return false;
         }
 
