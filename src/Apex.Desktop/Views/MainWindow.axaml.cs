@@ -2097,6 +2097,14 @@ public partial class MainWindow : Window
                     vm.ReportToggleDepositSlipKind();
                     e.Handled = true;
                     return;
+                // Wave 16 la (census 6.12 O2/O3): F5 on the GST Annual Computation's HSN/SAC summary switches
+                // Summary View ⇄ Registration Period View (help.tallysolutions.com/tally-prime/india-gst/
+                // gst-annual-computation-tally/: "Press F5 to switch between Summary View and Registration Period
+                // View."). Scoped and checked before the global F5 (Payment) for the Deposit Slip's reason.
+                case Key.F5 when vm.IsGstAnnualComputationHsnViewReport:
+                    vm.ReportToggleGstAnnualComputationHsnView();
+                    e.Handled = true;
+                    return;
             }
         }
 
