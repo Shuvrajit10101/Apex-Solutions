@@ -5023,7 +5023,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 ## 2AW. ADDED 2026-12-08 — WAVE 16 TRACK `ld`: THE VALUE-ONLY §34 PRICE-REVISION DEBIT NOTE (T2-176) AND THE RULE 47A SELF-INVOICE ON THE ACCOUNTING INVOICE PATH (T2-192) (census 6.12; IV-488..IV-497)
 
 > **This track's block is IV-488..IV-497**, assigned by the wave-16 build task (it overrides the plan file's
-> IV-473..477). IV-488..IV-492 are used; **IV-493..IV-497 are unused and stay free.** **No schema change: v74 stays
+> IV-473..477). IV-488..IV-494 are used (IV-493/494 by the finish pass of 2026-12-09); **IV-495..IV-497 are unused
+> and stay free.** **No schema change: v74 stays
 > free.** The value-only line rides on the existing `voucher_inventory_lines` columns (IV-489).
 >
 > **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-08:
@@ -5050,7 +5051,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **MEDIUM (closed). Class: defect fixed. Area: GST.** |
 | **What TallyPrime does** | Its own steps for a reverse-charge purchase from an unregistered dealer use **Accounting Invoice** mode, and say the transaction is reported "as a self-invoice". |
 | **What we ship** | `AcceptAccountingInvoice` now calls `GenerateRcmDocuments` after a successful post, under the same gate as the As Voucher path (a reverse-charge pair actually posted). A ticked "Generate self-invoice (Rule 47A)" box raises the self-invoice; a ticked "Generate payment voucher (Rule 52)" box raises the payment voucher; the accept message names the document. Each document is unwound with the voucher if the save is refused. The automatic document itself is **ours** (the vendor page raises the liability by a Stat Adjustment journal) — that is the pre-existing As Voucher behaviour, now consistent on both paths. |
-| **Tests** | `AccountingInvoiceRcmSelfInvoiceKeysTests` — Ctrl+H to Accounting Invoice, Space on the realised checkbox, Ctrl+A, read back through a fresh `CompanyStorage`: `Ticked_self_invoice_box_on_accounting_invoice_raises_the_rule_47a_document_on_the_reloaded_book` (one SelfInvoice, series 1, the voucher date, linked to the purchase and the advocate; RCM CGST+SGST ₹777.79 on ₹4,321.07), `Ticked_payment_voucher_box_..._rule_52_...`, and the control `Unticked_box_on_accounting_invoice_raises_no_rcm_document`. Mutation M1 (the generate gate forced false) reddens the two ticked tests. **Not pinned:** the refused-save unwind of the documents. |
+| **Tests** | `AccountingInvoiceRcmSelfInvoiceKeysTests` — Ctrl+H to Accounting Invoice, Space on the realised checkbox, Ctrl+A, read back through a fresh `CompanyStorage`: `Ticked_self_invoice_box_on_accounting_invoice_raises_the_rule_47a_document_on_the_reloaded_book` (one SelfInvoice, series 1, the voucher date, linked to the purchase and the advocate; RCM CGST+SGST ₹777.79 on ₹4,321.07), `Ticked_payment_voucher_box_..._rule_52_...`, and the control `Unticked_box_on_accounting_invoice_raises_no_rcm_document`. Mutation M1 (the generate gate forced false) reddens the two ticked tests. The refused-save unwind of the documents (left unpinned by the first pass) is pinned by the finish pass, see IV-494. |
 
 ### IV-489 · **A value-only line is a zero-quantity item line whose Rate field holds the amount** (wave 16, track ld)
 
@@ -5076,7 +5077,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW. Class: known gaps, measured or not examined. Area: GST / PRN.** |
 | **What we ship** | (a) **Print:** a §34 note prints through the credit/debit-note projection, which reads the posted ledger legs and shows no item rows (read from source, `VoucherPrintProjector.ProjectInvoice` routes a note to `ProjectCreditDebitNote`; not run); that is unchanged, so the printed note does not name the item. (b) **e-Invoice / e-Way JSON** for a value-only line were **not examined**: the line's quantity is 0 and its Rate field holds the amount. (c) Only the **Item Invoice** path is built; the vendor page uses that mode alone. (d) The tests focus the realised Amount box directly and type into it; the Tab order from the Rate cell to it is **not tested**, and no dedicated chord was added. |
-| **Tests** | None for (a)-(d); they are recorded as gaps, not closures. |
+| **Tests** | None for (a)-(d) in the first pass; they were recorded as gaps, not closures. **Finish pass (2026-12-09):** (a) and (d) are now run and pinned (IV-494); the e-Way half of (b) was a defect and is fixed (IV-493); the e-Invoice half of (b) remains OPEN — read from source only (not run), `EInvoiceJson` appears to emit a value-only line as `Qty` 0 with `UnitPrice` = the amount and `TotAmt` = the amount, so its own Qty × UnitPrice = AssAmt identity does not hold. No vendor or NIC page was found that says how a price-revision DBN item should be declared, so nothing was changed. |
 
 ### IV-492 · **Rule 47A was not re-verified from an official source this wave** (wave 16, track ld)
 
@@ -5085,6 +5086,23 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: grounding gap, reported. Area: GST.** |
 | **What we ship** | T2-192 is grounded on the vendor page above (Accounting Invoice mode; "report ... as a self-invoice"). The Rule 47A text itself (time limit for a recipient-issued invoice) could not be opened by content on a CBIC host this wave (HTTP 500, then "Request Rejected"). No statutory claim is added by this track; the existing 30-day check in `RcmService.GenerateSelfInvoice` is unchanged and was not re-checked here. |
 | **Tests** | None (a grounding note). |
+
+### IV-493 · **A debit note whose every item line is value-only needs no e-Way Bill** (wave 16, track ld, finish pass)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: defect fixed; the rule is ours where the vendor is silent. Area: GST / EWB.** |
+| **What TallyPrime does** | The vendor's price-revision page (re-opened by content 2026-12-09) does not mention an e-Way Bill for the note at all. No official e-Way Bill source could be opened by content this pass (the CBIC rules PDF returned unreadable streams; the NIC docs host returned 403), so the rule below is **ours**, not a cited statute. |
+| **What we ship** | `EWayBillService.CoverageOf` counts a Debit Note with item lines as a goods-movement document. A value-only note (IV-489) moves no stock, yet before this fix an inter-state ₹59,374.80 price revision read **Required**. Now, when every item line on the document is value-only, coverage is **NotApplicable**. A note that carries even one goods line is judged as before. |
+| **Tests** | `ValueOnlyDebitNoteEWayCoverageTests` (Apex.Ledger.Tests): `A_value_only_price_revision_debit_note_needs_no_e_way_bill` and the control `Control_the_same_debit_note_carrying_one_unit_of_goods_still_needs_an_e_way_bill` (Required). Mutation MX1 (the new arm removed) reddens the first test; the control stays green. |
+
+### IV-494 · **Finish pass: the Amount box reached by Tab, the printed note run, and the RCM refused-save unwind pinned** (wave 16, track ld, finish pass)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: verification of shipped behaviour (no new behaviour). Area: VCH / PRN / GST.** |
+| **What we ship** | Unchanged code, now proven. (1) From the item row's Rate cell, **Tab** alone reaches the "Amount (no Qty/Rate)" box (bounded at 16 presses), the amount is typed, and Ctrl+A posts the value-only note. (2) The printed §34 debit note, projected from the reloaded book, shows no item row, taxable ₹125.01, CGST ₹11.25, SGST ₹11.25 and grand total ₹147.51 (the posted party leg). It does **not** name the item, as IV-491(a) says. (3) On the Accounting Invoice path, a refused save removes the purchase **and** both RCM documents; after the PIN is repaired and the book saved, a fresh store reads back no voucher and no document. |
+| **Tests** | `ValueOnlyDebitNoteKeyboardAndPrintTests.Tab_from_the_rate_cell_reaches_the_amount_box_and_the_keyed_note_prints_from_the_reloaded_book` — mutation MX3 (`IsTabStop="False"` on the Amount box) reddens it; `AccountingInvoiceRcmSaveRefusalTests.A_refused_save_on_accounting_invoice_unwinds_the_self_invoice_and_payment_voucher_with_the_purchase` — mutation MX2 (the document unwind in the save-failure catch removed) reddens it. |
 
 ## 3. Grouped by area
 
