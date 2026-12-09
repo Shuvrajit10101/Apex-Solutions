@@ -5092,6 +5092,15 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | No code change. A credit note linked to a sale (§34) and an unlinked credit note (a return note) each stand in the voucher register and in their rate row's transactions as a NEGATIVE row, and the rate rows net them. For a quarterly (QRMP) filer, GSTR-9 is built from four quarterly returns while the monthly summary shows twelve months; the months still sum to every GSTR-9 section, and every month's register sums to its month with nothing unattributed. |
 | **Tests** | `GstAnnualComputationNotesQuarterlyReloadTests.Quarterly_filer_months_and_registers_foot_to_gstr9_with_both_credit_notes_netted` (Table 4 2,666.67 / CGST 210.00; June register = the linked note at −555.55 / −50.00; July = the unlinked note at −111.11 / −6.67) and `Quarterly_filer_rate_rows_net_their_notes_and_foot_to_table_17` (998313 @ 12% 1,000.00 / 60.00, @ 18% 1,666.67 / 150.00; Σ = Table 17). Both on a book reloaded through a fresh `SqliteCompanyStore`. Mutations: M8 (unlinked return-note sign forced +1) and M9 (linked credit-note sign forced +1) redden the first; M10 (`Gstr1.HsnKey` ignores the voucher key) reddens the second. |
 
+### IV-464 · **The annual computation's own pane is in the on-screen band sweep** (wave 16, track la, finish pass)
+
+| | |
+|---|---|
+| **Severity** | **None (a guard the first build broke, now restored). Area: GST / reports.** |
+| **What TallyPrime does** | Not applicable (a test guard: what prints and exports is what the grid shows). |
+| **What we ship** | The first build drew the GST Annual Computation in a new named pane, `GstAnnualComputationPane`. The sweep `ReportBandOnScreenAgreementTests.Every_report_prints_and_exports_the_column_headings_its_own_grid_shows` reads headings only from the panes it names, so it reported this report as "NO column heading laid out on screen" and the full Desktop gate went red (1 of 5740). The pane is now in the sweep's list. The sweep then compares the seven on-screen headings with the printed and exported bands, and they agree. The key-driven tests in IV-458 found the realised `ListBox` but never checked that it was visible. This sweep does check that. |
+| **Tests** | `ReportBandOnScreenAgreementTests.Every_report_prints_and_exports_the_column_headings_its_own_grid_shows` (green). Mutation M11 forces the pane's `IsVisible` to `False`, and the sweep reddens with "GstAnnualComputation: NO column heading laid out on screen". |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where
