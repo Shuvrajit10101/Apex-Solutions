@@ -6027,9 +6027,10 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// report moves <see cref="SelectedRow"/> over <see cref="Rows"/>. Totals, headings and blank spacer rows are
     /// stepped over (<see cref="IsKeyboardRow"/>). From no highlight, Down takes the first row and Up the last; the
     /// highlight clamps at either end rather than wrapping — the Memorandum Register's existing rule, kept so the two
-    /// arms cannot disagree. Vendor (help.tallysolutions.com/working-with-reports/, quoted at the census 11.13 Drill
-    /// arm above): <i>"You can drill down on any line by simply pressing Enter"</i> — which needs the line to be
-    /// reachable first.</para>
+    /// arms cannot disagree. Vendor (help.tallysolutions.com/working-with-reports/, re-opened by content 2026-12-09,
+    /// last updated October 30, 2026): <i>"you can drill down from any report line to view detailed information for
+    /// deeper analysis."</i> — which needs the line to be reachable first. (The older quote at the census 11.13 Drill
+    /// arm above, "You can drill down on any line by simply pressing Enter", is no longer on that page.)</para>
     /// </summary>
     public void MoveReportHighlight(int direction)
     {

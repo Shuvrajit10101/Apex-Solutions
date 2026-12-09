@@ -5033,8 +5033,12 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 > Payables, Ledger Outstandings and Group Outstandings sections), **"Press Enter on the transaction details to view
 > the voucher in alteration mode."** and, for Group Outstandings, **"Press Enter on a ledger to drill down and view
 > the list of outstanding transactions."** The generic report drill is attested on
-> `help.tallysolutions.com/working-with-reports/` (quoted at the census 11.13 arm of `ReportsViewModel.Drill`):
-> *"You can drill down on any line by simply pressing Enter"*.
+> `help.tallysolutions.com/working-with-reports/` (re-opened by content 2026-12-09 by the wave-16 `lc` reviewer, last
+> updated October 30, 2026): *"you can drill down from any report line to view detailed information for deeper
+> analysis."* **Corrected by that review:** this block first quoted *"You can drill down on any line by simply
+> pressing Enter"*, copied from the census 11.13 arm of `ReportsViewModel.Drill` (opened there 2026-10-13); that
+> sentence is NOT on the page as it reads today, and the page names no arrow keys, so how Up / Down move is ours
+> (`IV-478`).
 >
 > **What is cloned:** Enter on an outstanding bill shows its transaction details in place, and a second Enter hides
 > them. This works on Bills Receivable, Bills Payable, Overdue Receivables, Overdue Payables and Ledger Outstandings.
