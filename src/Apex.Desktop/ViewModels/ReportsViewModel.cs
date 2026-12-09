@@ -5795,8 +5795,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// the due date and the overdue days. The bill date rides beside the due date as one of the "other details".</para>
     ///
     /// <para><b>Drill.</b> The same page: <i>"Select any outstanding line and press Enter to show/hide the
-    /// transaction details."</i> A bill row's Enter opens the voucher that raised the bill; a party row's Enter
-    /// opens that party's ledger vouchers. Show/hide IN PLACE is not cloned — see IV-246.</para>
+    /// transaction details."</i> Since wave 16 (track lc) a bill row's Enter shows / hides its transaction details
+    /// in place (<see cref="ToggleBillTransactions"/>, IV-479; IV-246 is superseded) and Enter on a detail opens
+    /// that voucher in alteration; a party row's Enter opens that party's ledger vouchers.</para>
     ///
     /// <para>🔴 <b>A bill due exactly ON the as-of date is NOT listed</b> (<see cref="OutstandingBill.IsOverdue"/>,
     /// IV-245). It has fallen due, it is not yet late.</para>
