@@ -82,18 +82,15 @@ public static class ChangeViewMenu
     /// Extract"</i>. Wave 16 lb.</summary>
     public const string ExtractVerb = "Extract";
 
-    /// <summary>Builds the Ctrl+H column.</summary>
-    public static GatewayColumn BuildColumn(Action savedViews, Action deleteSavedViews, Action showOriginalView)
-        => BuildColumn(savedViews, deleteSavedViews, showOriginalView, reportViews: null);
-
     /// <summary>
-    /// Builds the Ctrl+H column with the open report's OWN views listed first (wave 16 lb: the Memorandum Register's
-    /// <see cref="ColumnarVerb"/> and <see cref="ExtractVerb"/>). A report with no views of its own passes null and
-    /// gets exactly <see cref="OfferedVerbs"/>.
+    /// Builds the Ctrl+H column, with the open report's OWN views listed first (wave 16 lb: the Memorandum Register's
+    /// <see cref="ColumnarVerb"/> and <see cref="ExtractVerb"/>). A report with no views of its own passes null (the
+    /// default) and gets exactly <see cref="OfferedVerbs"/>. ONE method, not an overload pair: a 3-argument overload
+    /// forwarding here had no production caller and tripped the reachability lock.
     /// </summary>
     public static GatewayColumn BuildColumn(
         Action savedViews, Action deleteSavedViews, Action showOriginalView,
-        IReadOnlyList<(string Label, Action Activate)>? reportViews)
+        IReadOnlyList<(string Label, Action Activate)>? reportViews = null)
     {
         if (savedViews is null) throw new ArgumentNullException(nameof(savedViews));
         if (deleteSavedViews is null) throw new ArgumentNullException(nameof(deleteSavedViews));
