@@ -995,8 +995,7 @@ public static class VoucherPrintProjector
             // determine the place of supply of a supply made TO us.
             PlaceOfSupply = record ? string.Empty : StateText(GstReportSupport.IssuedPlaceOfSupply(company, voucher)),
             IsInterState = money.InterState,
-            // 🔴 EMPTY, and CORRECT: Rule 53 requires no per-item detail. (A value-only §34 debit note, T2-176,
-            // does carry an item line; it is still printed from the posted legs, so the item is not named - IV-491(a).)
+            // 🔴 EMPTY, and CORRECT: Rule 53 requires no per-item detail (a value-only debit note, T2-176, is printed from its legs).
             Items = Array.Empty<InvoiceItemRow>(),
             TaxRows = money.TaxRows,
             TotalTaxable = adjustedValue,
