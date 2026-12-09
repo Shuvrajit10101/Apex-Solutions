@@ -65,6 +65,11 @@ public sealed class EWayBillService
         var type = _company.FindVoucherType(voucher.TypeId);
         if (type is null || !IsGoodsMovementDocument(type.BaseType) || !voucher.HasInventoryLines)
             return EWayCoverage.NotApplicable;
+        // T2-176 (wave 16, track ld): a document whose every item line is VALUE-ONLY (a §34 price-revision debit
+        // note: no Quantity, no Rate) moves no goods, so there is no consignment for an e-Way Bill to cover. Treating
+        // it as a movement would demand an e-Way Bill for a ₹50,000+ price revision. Ours (IV-493).
+        if (voucher.InventoryLines.All(l => l.IsValueOnly))
+            return EWayCoverage.NotApplicable;
 
         // W0-15 — THE shared routing rule, three-valued: null = this book cannot route the supply (no home State).
         // Every test below is written so that UNKNOWN buys NOTHING. Rule 138's flat ₹50,000 is the BASELINE; the
