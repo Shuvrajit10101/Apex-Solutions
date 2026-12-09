@@ -12674,6 +12674,16 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return false;
         }
 
+        // Wave 16 lb finish (IV-474) — the bare-C sibling of IV-468. ConvertToRegular always posts postDated: false,
+        // so a post-dated memo converted from this chooser lost its mark without a word — and Ctrl+J > Post-Dated
+        // Vouchers now lists exactly those memos under this key. Refused by name, the alteration screen's own rule.
+        if (voucher.PostDated)
+        {
+            RaiseLifecycleNotice($"{VoucherLabel(voucher)} is marked post-dated; converting would lose the mark. "
+                + "Press Enter to open it, press Ctrl+T to clear the mark, convert, then mark the converted voucher.");
+            return false;
+        }
+
         // Census 4.17 clause (1): the target is no longer hard-coded to Journal. The chooser offers every ACTIVE
         // accounting voucher type (ConvertMemorandumViewModel.TargetTypes) — an inactive series is never offered,
         // the same rule every other route applies, so a provisional voucher cannot silently become a real one under

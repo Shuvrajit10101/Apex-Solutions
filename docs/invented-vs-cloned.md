@@ -5020,10 +5020,10 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | The picker lists the ledgers under Sundry Debtors or Sundry Creditors at any depth, plus any other ledger that keeps bill-by-bill. A bare letter filters it, as on the Account Books pickers. The Group picker lists every group. The picker column titles are "Ledger Outstandings" and "Group Outstandings", because "Ledger" already names the Account Books picker. **Known gap:** like Group Summary, an Alt+K saved view stores the kind token but not the ledger or group. Re-applying it opens the kind with a "Choose a ledger / group" line, so the operator must go through the picker again. Fixing this needs a master field on `SavedReportView`, which was out of scope here. |
 | **Tests** | `Outstandings_Ledger_picker_then_F6_criteria_re_age_and_Ctrl_E_writes_the_csv_on_a_fresh_store` (asserts the Sales ledger is not offered; mutation M9 reddens it). |
 
-## 2AU. ADDED 2026-12-08 — WAVE 16 TRACK `lb`: MEMORANDUM REGISTER VIEWS (census 4.17, T2-198), THE MEMO POST-DATED GUARD, T2-196, AND CONFIRMATION OF ACCOUNTS (census 12.7, T2-194) (IV-468..IV-473)
+## 2AU. ADDED 2026-12-08 — WAVE 16 TRACK `lb`: MEMORANDUM REGISTER VIEWS (census 4.17, T2-198), THE MEMO POST-DATED GUARD, T2-196, AND CONFIRMATION OF ACCOUNTS (census 12.7, T2-194) (IV-468..IV-474)
 
 > **This track's block is IV-468..IV-477**, as assigned by the wave-16 build brief (which overrode the plan file's
-> IV-463..467); IV-474..IV-477 are unused. No schema change.
+> IV-463..467); IV-474 was added by the finish builder (2026-12-09); IV-475..IV-477 are unused. No schema change.
 >
 > **Vendor ground** (TallyPrime), `help.tallysolutions.com/memorandum-voucher/` (last updated October 22, 2026),
 > opened BY CONTENT 2026-12-08: **"To view the Voucher Register in column-based format, press F8 (Columnar) and enable
@@ -5088,6 +5088,15 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | "To view the list of cancelled vouchers and post-dated vouchers, press Ctrl+J (Exception Reports)." |
 | **What we ship** | Ctrl+J on the register opens an "Exception Reports" menu column of exactly "Cancelled Vouchers" and "Post-Dated Vouchers" (`Screen.MemorandumExceptionReportsMenu`, an action menu, so no bare-letter report arm claims a key while it is up; a second Ctrl+J does not stack another). Choosing one re-projects the register in place over the level's own period: the cancelled memoranda, or the live ones marked post-dated. Post-dated memoranda remain in the register itself too (as before). Enter on a CANCELLED memo opens the read-only voucher detail, not the alteration screen, and bare C on one is refused by name ("… is cancelled; a cancelled memorandum is not converted.") — before this view a cancelled memo was never reachable under C. The Ctrl+J badge is enabled on exactly the predicate the door accepts. |
 | **Tests** | `MemorandumRegisterViewsTests.Ctrl_J_offers_cancelled_and_post_dated_and_each_lists_exactly_those_memoranda`, `Ctrl_J_on_a_months_list_level_lists_that_months_cancelled_memo_and_Enter_opens_it_read_only`. Mutations V2 (no Ctrl+J arm), V4 (cancelled scope inverted), V5 (cancelled row opens alteration), V6 (no cancelled-convert refusal) each redden. |
+
+### IV-474 · **Bare C on a post-dated memorandum is refused by name** (wave 16, track lb finish; the bare-C sibling of IV-468)
+
+| | |
+|---|---|
+| **Severity** | **LOW (was: a post-dated memo converted from the register lost its mark without a word). Class: ours where the vendor is silent. Area: RPT.** |
+| **What TallyPrime does** | The vendor lists post-dated memoranda under Ctrl+J and names no conversion key (IV-450); nothing is said about converting a post-dated memo. |
+| **What we ship** | `MainWindowViewModel.RequestConvertHighlightedMemorandum` (the bare-C chooser, IV-428) refuses a memo whose `PostDated` is set, with a notice naming the memo and the way through (open it, Ctrl+T to clear, convert, then mark the converted voucher). `LedgerService.ConvertToRegular` always posts `postDated: false`, so before this the chooser dropped the mark silently; IV-468 closed only the alteration-screen route, and Ctrl+J > Post-Dated Vouchers (IV-473) put exactly these memos under bare C. Refusal rather than carrying the mark keeps one rule on both routes; carrying it would be an engine change outside this track. |
+| **Tests** | `MemorandumPostDatedBareConvertTests.Bare_C_on_a_post_dated_memo_is_refused_by_name_and_the_memo_survives_marked` (real keys: Alt+G > Memorandum Register > Ctrl+J > Post-Dated Vouchers > C; the memo is read back off a fresh store, still a post-dated memorandum, and no regular voucher exists) and the control `Bare_C_on_an_unmarked_memo_still_opens_the_convert_chooser`. Mutation F1 (`if (false && voucher.PostDated)`) reddens the first by its own message ("bare C opened the convert chooser on a post-dated memorandum"). |
 
 ## 3. Grouped by area
 

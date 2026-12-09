@@ -6170,7 +6170,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
     /// <summary>Ctrl+J: the cancelled, or the post-dated, memoranda of the period, listed as the list level lists
     /// them. A cancelled row drills to the read-only voucher detail (it cannot be altered or converted); a
-    /// post-dated row behaves as any live memo does.</summary>
+    /// post-dated row opens in alteration like any live memo, but bare C on it is refused by name (IV-474: the
+    /// conversion would drop the mark).</summary>
     private void BuildMemorandumExceptionList(PeriodRange period, MemorandumScope scope, string heading, string empty)
     {
         var report = MemorandumRegister.Build(_company, period.From, period.To, scope);
