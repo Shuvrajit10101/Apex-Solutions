@@ -6071,6 +6071,15 @@ public sealed partial class ReportsViewModel : ViewModelBase
         MemoColumnarHeader7 = At(2);
         MemoColumnarHeader8 = At(3);
         MemoColumnarHeader9 = At(4);
+        // Wave 16 lb review R1: notified HERE, on every build, not only by SetMemorandumView. Alt+F2 (SetPeriod), F2,
+        // and the Show(Kind) that follows an alteration or a conversion re-slot the ledgers through this method too;
+        // without these the realised header kept the previous build's captions, so a figure stood under the wrong
+        // ledger's name (measured: Courier 100.01 Dr under "Office Rent" after Alt+F2).
+        OnPropertyChanged(nameof(MemoColumnarHeader5));
+        OnPropertyChanged(nameof(MemoColumnarHeader6));
+        OnPropertyChanged(nameof(MemoColumnarHeader7));
+        OnPropertyChanged(nameof(MemoColumnarHeader8));
+        OnPropertyChanged(nameof(MemoColumnarHeader9));
     }
 
     /// <summary>Columnar: Date | Vch No. | Particulars | Amount | one column per ledger (net Dr/Cr per memo).</summary>

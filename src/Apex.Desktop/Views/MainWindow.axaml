@@ -972,12 +972,17 @@
                                   "Other Ledgers", IV-471). The ledger captions are bound to the view model
                                   (MemoColumnarHeader5..9) because they are the company's own ledger names.
                                MinWidth-pinned with a fluid Width, the Order Register's shape, so the one "*"
-                               (Particulars) column keeps >= 150px in a narrow pane and the grid scrolls instead. -->
+                               (Particulars) column keeps >= 150px in a narrow pane and the grid scrolls instead.
+                               Wave 16 lb review R2: the five LEDGER tracks are 130px, not 110. A ledger cell carries
+                               a Dr/Cr suffix, and at the 11.5pt cell advance (6.3228) "12,34,56,789.01 Dr" needs
+                               113.8px + the 8px right margin; at 110 every figure of one crore or more was drawn
+                               with an ellipsis (MemorandumColumnarRebuildTests, crore test). 130 states
+                               "99,99,99,999.99 Dr" in full. 90+90+150+110+5x130 = 1090. -->
                           <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
                                         IsVisible="{Binding IsMemorandumColumnar}">
-                          <Grid x:Name="MemorandumColumnarGrid" RowDefinitions="Auto,*" Width="{Binding #InventoryReportPane.Bounds.Width}" MinWidth="1020">
+                          <Grid x:Name="MemorandumColumnarGrid" RowDefinitions="Auto,*" Width="{Binding #InventoryReportPane.Bounds.Width}" MinWidth="1090">
                             <Border Grid.Row="0" Background="{StaticResource BrandNavy}">
-                              <Grid ColumnDefinitions="90,90,*,110,110,110,110,110,110" MinWidth="1020">
+                              <Grid ColumnDefinitions="90,90,*,110,130,130,130,130,130" MinWidth="1090">
                                 <TextBlock Grid.Column="0" Text="Date" Classes="colHdr"/>
                                 <TextBlock Grid.Column="1" Text="Vch No." Classes="colHdr"/>
                                 <TextBlock Grid.Column="2" Text="Particulars" Classes="colHdr"/>
@@ -1007,7 +1012,7 @@
                               <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ReportRow">
                                   <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
-                                    <Grid ColumnDefinitions="90,90,*,110,110,110,110,110,110" MinWidth="1020" MinHeight="24">
+                                    <Grid ColumnDefinitions="90,90,*,110,130,130,130,130,130" MinWidth="1090" MinHeight="24">
                                       <TextBlock Grid.Column="0" Grid.ColumnSpan="9" Text="{Binding Col1}" Margin="8,3"
                                                  IsVisible="{Binding IsHeader}" TextWrapping="Wrap"
                                                  VerticalAlignment="Center" FontSize="12"/>
