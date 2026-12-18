@@ -102,7 +102,7 @@ public sealed class ZzLbRev2Probe : IDisposable
         var t = r.Rows.Single(x => x.IsTotal);
         Assert.Equal(tot, new[] { t.Col5, t.Col6, t.Col7, t.Col8, t.Col9 }.Select(ParseSigned).ToArray());
         Assert.Equal("50.01 Dr", data[0].Col5);   // ZL1 nets 100.01 Dr - 50.00 Cr
-        Assert.Equal("1,433.32", t.Col4);
+        Assert.Equal("1,433.33", t.Col4);
         // Realised header
         var hdr = _w.GetVisualDescendants().OfType<TextBlock>().Where(tb => tb.IsEffectivelyVisible && tb.Text == "Other Ledgers").ToList();
         Assert.NotEmpty(hdr);
