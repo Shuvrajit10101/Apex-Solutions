@@ -3503,6 +3503,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         ArgumentNullException.ThrowIfNull(target);
         if (!IsAltering || _type.BaseType != VoucherBaseType.Memorandum)
             return "Only a memorandum being altered can have its voucher type changed.";
+        // Wave 16 lb review 2 (IV-473): Ctrl+J > Cancelled Vouchers lists cancelled memoranda, and Ctrl+Enter (on the
+        // row, or on the read-only detail Enter opens) brings one to this screen. Refused at the type key, by name.
+        if (_company.FindVoucher(_alteringVoucherId) is { Cancelled: true })
+            return "This memorandum is cancelled; a cancelled memorandum is not converted.";
         if (!target.IsActive)
             return $"'{target.Name}' is inactive; activate it before converting a memorandum into it.";
         if (!LedgerService.IsConvertibleTargetBaseType(target.BaseType) || VoucherTypeResolver.IsSpecialisedVariant(target))

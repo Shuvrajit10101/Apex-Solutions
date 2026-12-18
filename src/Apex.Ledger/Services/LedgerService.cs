@@ -973,6 +973,12 @@ public sealed class LedgerService
         if (sourceType.BaseType != VoucherBaseType.Memorandum)
             throw new InvalidOperationException(
                 $"Voucher {memorandumVoucherId} is a '{sourceType.Name}', not a Memorandum; only memoranda are converted.");
+        // Wave 16 lb review 2: a CANCELLED memo affects nothing, and the regular voucher below is posted live
+        // (cancelled: false) from its lines — converting one would resurrect an entry the operator cancelled as real
+        // money. Ctrl+J > Cancelled Vouchers on the register (IV-473) lists exactly these memos.
+        if (memo.Cancelled)
+            throw new InvalidOperationException(
+                $"Voucher {memorandumVoucherId} is a cancelled memorandum; a cancelled memorandum is not converted.");
 
         var targetType = _company.FindVoucherType(targetTypeId)
             ?? throw new InvalidOperationException($"Target voucher type {targetTypeId} not found.");
