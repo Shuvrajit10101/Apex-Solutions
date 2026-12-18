@@ -5020,9 +5020,11 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | The picker lists the ledgers under Sundry Debtors or Sundry Creditors at any depth, plus any other ledger that keeps bill-by-bill. A bare letter filters it, as on the Account Books pickers. The Group picker lists every group. The picker column titles are "Ledger Outstandings" and "Group Outstandings", because "Ledger" already names the Account Books picker. **Known gap:** like Group Summary, an Alt+K saved view stores the kind token but not the ledger or group. Re-applying it opens the kind with a "Choose a ledger / group" line, so the operator must go through the picker again. Fixing this needs a master field on `SavedReportView`, which was out of scope here. |
 | **Tests** | `Outstandings_Ledger_picker_then_F6_criteria_re_age_and_Ctrl_E_writes_the_csv_on_a_fresh_store` (asserts the Sales ledger is not offered; mutation M9 reddens it). |
 
-## 2AT. ADDED 2026-12-08 — WAVE 16 TRACK `la`: GST ANNUAL COMPUTATION — DRILL-DOWN, F5 SUMMARY / REGISTRATION PERIOD VIEW, ONE HSN ROW PER RATE (census 6.12 O1-O4; IV-458..IV-462)
+## 2AT. ADDED 2026-12-08 — WAVE 16 TRACK `la`: GST ANNUAL COMPUTATION — DRILL-DOWN, F5 SUMMARY / REGISTRATION PERIOD VIEW, ONE HSN ROW PER RATE (census 6.12 O1-O4; IV-458..IV-465)
 
-> **This track's block is IV-458..IV-462**, pre-assigned by the wave plan. No schema change.
+> **This track's entries are IV-458..IV-465.** The wave plan pre-assigned IV-458..IV-462; the finish pass added
+> IV-463 and IV-464 and the review added IV-465. The sibling tracks' entries begin at IV-468, so the three do not
+> collide. No schema change.
 >
 > **Vendor ground** (TallyPrime), `help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/`
 > ("Last updated on: April 15, 2026"), opened BY CONTENT 2026-12-08 (IV-442 is the wave-15 grounding note):
