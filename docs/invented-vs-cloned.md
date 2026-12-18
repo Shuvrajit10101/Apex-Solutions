@@ -5023,8 +5023,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 ## 2AW. ADDED 2026-12-08 — WAVE 16 TRACK `ld`: THE VALUE-ONLY §34 PRICE-REVISION DEBIT NOTE (T2-176) AND THE RULE 47A SELF-INVOICE ON THE ACCOUNTING INVOICE PATH (T2-192) (census 6.12; IV-488..IV-497)
 
 > **This track's block is IV-488..IV-497**, assigned by the wave-16 build task (it overrides the plan file's
-> IV-473..477). IV-488..IV-494 are used (IV-493/494 by the finish pass of 2026-12-09); **IV-495..IV-497 are unused
-> and stay free.** **No schema change: v74 stays
+> IV-473..477). IV-488..IV-495 are used (IV-493/494 by the finish pass of 2026-12-09, IV-495 by the second review of 2026-12-18);
+> **IV-496..IV-497 are unused and stay free.** **No schema change: v74 stays
 > free.** The value-only line rides on the existing `voucher_inventory_lines` columns (IV-489).
 >
 > **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-08:
@@ -5077,7 +5077,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW. Class: known gaps, measured or not examined. Area: GST / PRN.** |
 | **What we ship** | (a) **Print:** a §34 note prints through the credit/debit-note projection, which reads the posted ledger legs and shows no item rows (read from source, `VoucherPrintProjector.ProjectInvoice` routes a note to `ProjectCreditDebitNote`; not run); that is unchanged, so the printed note does not name the item. (b) **e-Invoice / e-Way JSON** for a value-only line were **not examined**: the line's quantity is 0 and its Rate field holds the amount. (c) Only the **Item Invoice** path is built; the vendor page uses that mode alone. (d) The tests focus the realised Amount box directly and type into it; the Tab order from the Rate cell to it is **not tested**, and no dedicated chord was added. |
-| **Tests** | None for (a)-(d) in the first pass; they were recorded as gaps, not closures. **Finish pass (2026-12-09):** (a) and (d) are now run and pinned (IV-494); the e-Way half of (b) was a defect and is fixed (IV-493); the e-Invoice half of (b) remains OPEN — read from source only (not run), `EInvoiceJson` appears to emit a value-only line as `Qty` 0 with `UnitPrice` = the amount and `TotAmt` = the amount, so its own Qty × UnitPrice = AssAmt identity does not hold. No vendor or NIC page was found that says how a price-revision DBN item should be declared, so nothing was changed. |
+| **Tests** | None for (a)-(d) in the first pass; they were recorded as gaps, not closures. **Finish pass (2026-12-09):** (a) and (d) are now run and pinned (IV-494); the e-Way half of (b) was a defect and is fixed (IV-493); the e-Invoice half of (b) remains OPEN — read from source only (not run), `EInvoiceJson` appears to emit a value-only line as `Qty` 0 with `UnitPrice` = the amount and `TotAmt` = the amount, so its own Qty × UnitPrice = AssAmt identity does not hold. No vendor or NIC page was found that says how a price-revision DBN item should be declared, so nothing was changed. **Second review (2026-12-18): closed by IV-495.** |
 
 ### IV-492 · **Rule 47A was not re-verified from an official source this wave** (wave 16, track ld)
 
@@ -5103,6 +5103,15 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: verification of shipped behaviour (no new behaviour). Area: VCH / PRN / GST.** |
 | **What we ship** | Unchanged code, now proven. (1) From the item row's Rate cell, **Tab** alone reaches the "Amount (no Qty/Rate)" box (bounded at 16 presses), the amount is typed, and Ctrl+A posts the value-only note. (2) The printed §34 debit note, projected from the reloaded book, shows no item row, taxable ₹125.01, CGST ₹11.25, SGST ₹11.25 and grand total ₹147.51 (the posted party leg). It does **not** name the item, as IV-491(a) says. (3) On the Accounting Invoice path, a refused save removes the purchase **and** both RCM documents; after the PIN is repaired and the book saved, a fresh store reads back no voucher and no document. |
 | **Tests** | `ValueOnlyDebitNoteKeyboardAndPrintTests.Tab_from_the_rate_cell_reaches_the_amount_box_and_the_keyed_note_prints_from_the_reloaded_book` — mutation MX3 (`IsTabStop="False"` on the Amount box) reddens it; `AccountingInvoiceRcmSaveRefusalTests.A_refused_save_on_accounting_invoice_unwinds_the_self_invoice_and_payment_voucher_with_the_purchase` — mutation MX2 (the document unwind in the save-failure catch removed) reddens it. |
+
+### IV-495 · **The e-Invoice (INV-01) item of a value-only debit note declares no Qty/Unit** (wave 16, track ld, second review)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: an IRP payload that declared a false quantity, closed. Area: GST / e-Invoice.** |
+| **What TallyPrime does** | Not stated. The vendor's price-revision page (`help.tallysolutions.com/increase-in-sale-value/`, re-opened by content 2026-12-18) says "Do not specify Quantity and Rate." and does not mention the e-Invoice. No NIC page was opened for this entry; the rule applied is the writer's own, already cited in `EInvoiceJson` (the "Validations" sheet of the NIC INV-01 schema it transcribes). |
+| **What we ship** | **Ours.** Before this fix the IV-491(b) gap was real: `EInvoiceJson.BuildItems` sent a value-only line through `UqcResolver.Declare` with quantity 0 and emitted `"Qty": 0` and a `Unit` beside `UnitPrice` = `TotAmt` = the amount. That makes "Gross Amount of Item = Quantity X Selling Unit Price" computable and false, which the writer already refuses for a ledger leg. A value-only line now follows the ledger-leg rule: `Qty` and `Unit` are omitted, `UnitPrice` = `TotAmt` = `AssAmt` = the posted line value, and HSN, `GstRt` and tax are unchanged. Like the ledger-only goods line in the writer's "not yet conformant" list, a goods item with no `Qty` still falls short of "Validations on Items" rule 5. An absent quantity is incomplete; a zero quantity is false. |
+| **Tests** | `ValueOnlyDebitNoteInv01Tests` (Apex.Ledger.Io.Tests): `A_value_only_debit_note_line_declares_no_quantity_and_its_unit_price_is_its_amount`, the control `Control_the_same_note_as_one_unit_of_goods_still_declares_its_quantity`, and `A_value_only_debit_note_leaves_stock_in_hand_and_the_balance_sheet_gap_unchanged`. Reverting the fix reddens the first test by name (review2 mutation R2-M1). |
 
 ## 3. Grouped by area
 
