@@ -494,15 +494,18 @@ public static partial class GstAnnualComputation
             total -= value;
         }
 
+        // A LABEL only: the value is the posted line's, and the resolved rate is never multiplied by anything
+        // (OneRuleDriftLockTests' ResolveRate inventory records this call).
         var gst = new GstService(company);
+        GstAnnualCategory Labelled(StockItem? item, Domain.Ledger? valueLedger) =>
+            UntaxedCategoryOf(gst.ResolveRate(item, valueLedger, v.Date));
         if (v.InventoryLines.Count > 0)
         {
             var valueLedger = GstReportSupport.BucketingValueLedger(company, v);
             var untaxed = !v.Lines.Any(l => l.HasGst);
             foreach (var il in v.InventoryLines)
                 if (untaxed || GstReportSupport.IsNonTaxableStockLine(company, v, valueLedger, il))
-                    Add(UntaxedCategoryOf(gst.ResolveRate(company.FindStockItem(il.StockItemId), valueLedger, v.Date)),
-                        il.Value.Amount);
+                    Add(Labelled(company.FindStockItem(il.StockItemId), valueLedger), il.Value.Amount);
         }
         else
         {
@@ -510,7 +513,7 @@ public static partial class GstAnnualComputation
                 if (Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
                     Add(ledger.SalesPurchaseGst is { IsTaxable: false } block
                         ? UntaxedCategoryOf(GstService.RateResolution.NonTaxable(block.Taxability))
-                        : UntaxedCategoryOf(gst.ResolveRate(null, ledger, v.Date)), value);
+                        : Labelled(null, ledger), value);
         }
         if (total != 0m) Add(GstAnnualCategory.UntaxedRateNotResolved, total);
         return parts.Where(p => p.Value != 0m).Select(p => (p.Key, p.Value)).ToList();
