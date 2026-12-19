@@ -166,11 +166,15 @@ public sealed class ReportBandOnScreenAgreementTests
     /// the CST report's own "Set / Alter Form No." editor below the grid, cannot be mistaken for part of the
     /// band. Ordered by laid-out position — the order an operator reads them in — rather than by visual-tree
     /// order, so the assertion is about the band as it appears and not about XAML declaration order.</para>
+    ///
+    /// <para>Wave 16 la (census 6.12, IV-464): the GST Annual Computation draws in its own named pane, so it is
+    /// listed here — without it the sweep cannot see that pane's headings, or that the pane is collapsed.</para>
     /// </summary>
     private static IReadOnlyList<string> VisibleColumnHeadings(MainWindow window) =>
         Descendants(window).OfType<Grid>()
             .Where(g => g.IsEffectivelyVisible
-                && g.Name is "InventoryReportPane" or "GstReportPane" or "StatutoryReportPane")
+                && g.Name is "InventoryReportPane" or "GstReportPane" or "StatutoryReportPane"
+                    or "GstAnnualComputationPane")
             .SelectMany(pane => Descendants(pane).OfType<TextBlock>())
             .Where(t => t.IsEffectivelyVisible && t.Classes.Contains("colHdr"))
             .Select(t => (Text: t.Text ?? string.Empty, Point: t.TranslatePoint(default, window) ?? default))

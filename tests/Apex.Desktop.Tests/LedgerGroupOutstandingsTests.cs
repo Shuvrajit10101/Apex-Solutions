@@ -499,13 +499,14 @@ public sealed class LedgerGroupOutstandingsTests : IDisposable
             Assert.Equal(ReportKind.LedgerOutstandings, vm.Reports!.Kind);
             Assert.Equal("11,290.50", vm.Reports.Rows.Single(x => x.IsTotal).Debit);
 
+            // Wave 16 (lc): Enter on a bill shows its transaction details IN PLACE (vendor: "Select any outstanding
+            // line and press Enter to show/hide the transaction details."); the invoice is the first detail row.
             KdKeys.HighlightRowAndEnter(w, vm.Reports, x => x.Particulars.EndsWith("  INV-A", StringComparison.Ordinal));
-            Assert.Equal(Screen.VoucherDetail, vm.CurrentScreen);
-            Assert.Equal(_book.InvA, vm.VoucherDetail!.VoucherId);
-
-            // Esc twice: back through the ledger view to the group view the drill started from.
-            KdKeys.Press(w, PhysicalKey.Escape);
+            Assert.Equal(Screen.Report, vm.CurrentScreen);
             Assert.Equal(ReportKind.LedgerOutstandings, vm.Reports!.Kind);
+            Assert.Contains(vm.Reports.Rows, x => x.IsBillTransaction && x.DrillVoucherId == _book.InvA);
+
+            // Esc once: back from the ledger view to the group view the drill started from.
             KdKeys.Press(w, PhysicalKey.Escape);
             Assert.Same(group, vm.Reports);
             Assert.Equal("11,795.55", vm.Reports!.Rows.Single(x => x.IsTotal).Debit);

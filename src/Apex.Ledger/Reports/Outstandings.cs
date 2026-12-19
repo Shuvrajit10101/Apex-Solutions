@@ -149,6 +149,22 @@ public sealed record AgeingPeriod(int From, int? To);
 public sealed record AgeingBucket(string Label, int LowerInclusive, int? UpperInclusive, Money Pending);
 
 /// <summary>
+/// Census 11.9 / 11.13 (wave 16, track lc) — ONE transaction behind an open bill: a bill allocation on the bill's
+/// party ledger naming the bill's reference, on a voucher that counts as of the report date. The rows the vendor's
+/// "show/hide the transaction details" reveals under an outstanding line (help.tallysolutions.com/
+/// manage-receivables-outstanding-tally/, by content, last updated 2026-11-23: <i>"Select any outstanding line and
+/// press Enter to show/hide the transaction details."</i>). <see cref="Side"/> is the side of the LEDGER line the
+/// allocation sits on and <see cref="Amount"/> the allocation's own amount (not the line's).
+/// </summary>
+public sealed record BillTransaction(
+    Guid VoucherId,
+    DateOnly Date,
+    Guid VoucherTypeId,
+    BillRefType RefType,
+    DrCr Side,
+    Money Amount);
+
+/// <summary>
 /// The whole Outstandings result as of a date (catalog §5): the open bills split into
 /// <see cref="Receivables"/> and <see cref="Payables"/>, plus simple ageing buckets over each.
 /// </summary>
@@ -662,6 +678,41 @@ public static class Outstandings
             if (!result.ContainsKey(ledger.Id))
                 result[ledger.Id] = BillsOf(ledger, sets[ledger.Id], KindOf(company, ledger), includeOppositeSide: true);
         return result;
+    }
+
+    /// <summary>
+    /// Census 11.9 / 11.13 (wave 16, track lc) — the <b>transaction details</b> of one bill: every allocation on
+    /// <paramref name="ledgerId"/> that names <paramref name="reference"/> (case-insensitively, exactly as the bill
+    /// projection keys a bill) on a voucher that counts as of <paramref name="asOf"/>, in voucher order. The voucher
+    /// rule is the bill projection's own (<see cref="CountsUnder"/>, actual books), and On Account allocations are
+    /// skipped exactly as <see cref="Accumulate"/> skips them — so the signed sum of what this returns IS the bill's
+    /// pending amount on the projection's own basis, and the expanded rows can never disagree with the bill line they
+    /// sit under. A read-only detail projection: <see cref="Build"/> and <see cref="OpenBillsFor"/> are untouched.
+    /// </summary>
+    public static IReadOnlyList<BillTransaction> TransactionsOf(
+        Company company, Guid ledgerId, string reference, DateOnly asOf)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        var result = new List<BillTransaction>();
+        if (ledgerId == Guid.Empty || reference is null) return result;
+
+        foreach (var v in company.Vouchers)
+        {
+            if (!CountsUnder(company, v, asOf, scenario: null)) continue;
+            foreach (var line in v.Lines)
+            {
+                if (line.LedgerId != ledgerId || !line.HasBillAllocations) continue;
+                foreach (var a in line.BillAllocations)
+                {
+                    if (a.RefType == BillRefType.OnAccount) continue;
+                    if (!string.Equals(a.Name, reference, StringComparison.OrdinalIgnoreCase)) continue;
+                    result.Add(new BillTransaction(v.Id, v.Date, v.TypeId, a.RefType, line.Side, a.Amount));
+                }
+            }
+        }
+        // Date order (stable, so same-day vouchers keep their book order) — the order the operator reads a bill's
+        // history in: the invoice first, then what settled it.
+        return result.OrderBy(t => t.Date).ToList();
     }
 
     /// <summary>Emits one ledger's accumulated state as bills, first-opened order, dropping settled ones. With

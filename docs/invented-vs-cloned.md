@@ -2991,6 +2991,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 ### IV-246 · **Enter drills to the voucher (bill row) or the ledger (party row) in a NEW column, instead of showing/hiding details in place** (wave 8, track ed)
 
+> 🟢 **SUPERSEDED 2026-12-08 (wave 16, track `lc`, T2-199).** A bill row's Enter now shows / hides its transaction details in place, and Enter on a detail opens the voucher in alteration: see **IV-479..IV-481**. The party-row drill described below still stands. The test named below was renamed to `Enter_on_a_bill_row_shows_its_transactions_and_on_a_party_row_opens_the_ledger`.
+
 | | |
 |---|---|
 | **Severity** | **LOW. Class B (shape divergence). Area: RPT.** |
@@ -4999,7 +5001,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW. Class: partial clone. Area: RPT.** |
 | **What TallyPrime does** | The group view has an **F5 (Ledger-wise)** toggle to show the amount per customer or supplier, then Enter on a ledger drills to its transactions. |
-| **What we ship** | The group view always shows the ledger-wise level: every ledger under the group, at any depth, whose closing is non-zero or which still has an open bill, in name order. Each row shows the closing in Debit or Credit, the open-bill count and the overdue part. Below the total is the ageing of all those bills, each in the Debit or Credit column by the side its money sits on (receivable bills in Debit, payable bills and a debtor's advance in Credit — IV-454). **F5 does not toggle a level here.** It keeps its app-wide meaning and opens a new Payment voucher, which replaces the report column (measured by the wave-15 reviewer with the real F5 key on a fresh shell). Likewise F4 on Ledger Outstandings opens a Contra voucher, where the 2022 vendor page lists *F4 (Ledger)* to change the party. Both belong to the chord-map ruling U-6. Enter on a ledger opens its Ledger Outstandings as a drill column, carrying the group view's as-of date and F6 basis and windows, so the ledger total matches the row. Esc returns to the group. **OPEN — not built (wave-15 review G1; vendor `help.tallysolutions.com/manage-receivables-outstanding-tally/`, reopened by content 2026-12-04, last updated November 23, 2026):** (a) on Group Outstandings, *"Press Ctrl+F8 (Bill-wise) to view the due date, number of days overdue, and so on for each bill."* — there is no bill-wise level on the group view; the per-bill facts are reached only by Enter into a ledger. Ctrl+F8 keeps its app-wide meaning here and opens a new Sales Order voucher, which replaces the report column (measured by the wave-15 re-reviewer with the real key on a fresh shell). (b) On both views, *"Select any outstanding line and press Enter to show/hide the transaction details."* — Enter here DRILLS (to the ledger, to the voucher, or to the ledger's vouchers from the On Account row); there is no in-place show/hide of transaction detail. (c) On both views, *"Press F12 (Configure) to set the values you want to view."* — F12 here has only the app-wide period half; no outstandings-specific value configuration exists, and Alt+F12 (Range, the 2022 page) says it cannot act. These three are **open gaps, not divergences we chose**; 11.9 stays **PARTIAL** until they are built or ruled. |
+| **What we ship** | The group view always shows the ledger-wise level: every ledger under the group, at any depth, whose closing is non-zero or which still has an open bill, in name order. Each row shows the closing in Debit or Credit, the open-bill count and the overdue part. Below the total is the ageing of all those bills, each in the Debit or Credit column by the side its money sits on (receivable bills in Debit, payable bills and a debtor's advance in Credit — IV-454). **F5 does not toggle a level here.** It keeps its app-wide meaning and opens a new Payment voucher, which replaces the report column (measured by the wave-15 reviewer with the real F5 key on a fresh shell). Likewise F4 on Ledger Outstandings opens a Contra voucher, where the 2022 vendor page lists *F4 (Ledger)* to change the party. Both belong to the chord-map ruling U-6. Enter on a ledger opens its Ledger Outstandings as a drill column, carrying the group view's as-of date and F6 basis and windows, so the ledger total matches the row. Esc returns to the group. **OPEN — not built (wave-15 review G1; vendor `help.tallysolutions.com/manage-receivables-outstanding-tally/`, reopened by content 2026-12-04, last updated November 23, 2026):** (a) on Group Outstandings, *"Press Ctrl+F8 (Bill-wise) to view the due date, number of days overdue, and so on for each bill."* — there is no bill-wise level on the group view; the per-bill facts are reached only by Enter into a ledger. Ctrl+F8 keeps its app-wide meaning here and opens a new Sales Order voucher, which replaces the report column (measured by the wave-15 re-reviewer with the real key on a fresh shell). ~~(b) On both views, *"Select any outstanding line and press Enter to show/hide the transaction details."* — Enter here DRILLS (to the ledger, to the voucher, or to the ledger's vouchers from the On Account row); there is no in-place show/hide of transaction detail~~ 🟢 **(b) BUILT 2026-12-08 (wave 16, track `lc`): Enter on a Ledger Outstandings bill shows / hides its transactions in place (IV-479); a Group Outstandings ledger row still drills to its Ledger Outstandings, which the vendor's own Group section describes.** (c) On both views, *"Press F12 (Configure) to set the values you want to view."* — F12 here has only the app-wide period half; no outstandings-specific value configuration exists, and Alt+F12 (Range, the 2022 page) says it cannot act. These three are **open gaps, not divergences we chose**; 11.9 stays **PARTIAL** until they are built or ruled. |
 | **Tests** | `Group_outstandings_lists_every_ledger_under_the_group_with_its_debit_or_credit_closing_and_ageing` (M7), `Outstandings_Group_then_Enter_on_a_ledger_then_Enter_on_a_bill_by_keyboard_on_a_fresh_store` (M4, M6c), `A_group_drill_carries_the_F2_as_of_and_the_F6_windows_into_the_ledger_view_on_a_fresh_store` (M8). Reviewer: `KdReviewerOutstandingsTests.Group_outstandings_reaches_a_sub_group_party_and_drops_a_memorandum_from_the_closing` (MR1, MR2 each redden it). |
 
 ### IV-456 · **The six bill facts sit in one label plus a Dr/Cr column, not six grid columns** (wave 15, track kd)
@@ -5019,6 +5021,98 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | "Select the required customer/supplier ledger from the List of Ledgers." |
 | **What we ship** | The picker lists the ledgers under Sundry Debtors or Sundry Creditors at any depth, plus any other ledger that keeps bill-by-bill. A bare letter filters it, as on the Account Books pickers. The Group picker lists every group. The picker column titles are "Ledger Outstandings" and "Group Outstandings", because "Ledger" already names the Account Books picker. **Known gap:** like Group Summary, an Alt+K saved view stores the kind token but not the ledger or group. Re-applying it opens the kind with a "Choose a ledger / group" line, so the operator must go through the picker again. Fixing this needs a master field on `SavedReportView`, which was out of scope here. |
 | **Tests** | `Outstandings_Ledger_picker_then_F6_criteria_re_age_and_Ctrl_E_writes_the_csv_on_a_fresh_store` (asserts the Sales ledger is not offered; mutation M9 reddens it). |
+
+## 2AT. ADDED 2026-12-08 — WAVE 16 TRACK `la`: GST ANNUAL COMPUTATION — DRILL-DOWN, F5 SUMMARY / REGISTRATION PERIOD VIEW, ONE HSN ROW PER RATE (census 6.12 O1-O4; IV-458..IV-465)
+
+> **This track's entries are IV-458..IV-465.** The wave plan pre-assigned IV-458..IV-462; the finish pass added
+> IV-463 and IV-464 and the review added IV-465. The sibling tracks' entries begin at IV-468, so the three do not
+> collide. No schema change.
+>
+> **Vendor ground** (TallyPrime), `help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/`
+> ("Last updated on: April 15, 2026"), opened BY CONTENT 2026-12-08 (IV-442 is the wave-15 grounding note):
+> - **O1:** *"You can drill down from any section to view the overall summary, monthly-summary, voucher register, and
+>   vouchers"*; from a Liability category to a "month-wise summary" and "voucher-level transactions".
+> - **O2 / O3:** *"Drill down from Outward or Inward Supplies, and then select the required GST registration."* and
+>   *"Press F5 to switch between Summary View and Registration Period View."* In Summary View you see the HSN/SAC
+>   summary and drill to the transactions; in Registration Period View you see a period-wise view, drill from a period,
+>   select the HSN/SAC and drill to the transactions.
+> - **O4:** *"In case a HSN/SAC has multiple tax rates, each rate is shown separately."*
+> - The page's top-level sections are Total Vouchers, Liability, Input Tax Credit, ITC Reversal and Ineligible ITC
+>   Declared, and HSN/SAC Summary; its columns are the taxable value and the tax values. It also names **Alt+J** (Stat
+>   Adjustment) and **Ctrl+J** (Exception Reports). Its breadcrumb is "GST Reports > GST Annual Computation"; it states
+>   no Gateway menu path.
+
+### IV-458 · **GST Annual Computation: overall summary → monthly summary → voucher register → voucher** (wave 16, track la — census 6.12 O1)
+
+| | |
+|---|---|
+| **Severity** | **None for what is built (clone). LOW for the sections not built. Area: GST.** |
+| **What TallyPrime does** | The O1 sentence above, on the report that feeds GSTR-9. |
+| **What we ship** | `ReportKind.GstAnnualComputation`, reached at Statutory Reports > Annual Returns > **GST Annual Computation** (a Regular GST dealer only; the menu path is ours — the vendor gives a breadcrumb only). The overall summary shows, under Liability, **4** (outward, tax payable), **4G** (inward on reverse charge) and **5** (outward, tax not payable); under Input Tax Credit, **6** (ITC availed) and **7** (ITC reversed, shown, not drillable); under HSN/SAC Summary, **17** (outward) and **18** (inward). Columns: Particulars, Taxable Value, IGST, CGST, SGST/UTGST, Cess, Total Tax — on screen, in print and in export (one `ReportColumnBands` declaration). 🔴 **No figure is a second aggregation:** the summary IS `Gstr9.Build`; a month IS that month's `Gstr3b.Build` (the returns GSTR-9 sums); each level opens as its own drill column, so Esc returns one level. Enter on a voucher row opens the voucher's detail. **Ours / not built:** the Total Vouchers section (included / incomplete HSN / not relevant / uncertain), the place-of-supply and supply-type breakup, the per-category rows of Liability (B2C, B2B, exports, SEZ, advances, notes as separate rows) and of ITC (imports, ISD, all other ITC as separate rows), Table 7's drill, and Alt+J / Ctrl+J on this report. The monthly summary is twelve calendar months even for a quarterly (QRMP) filer — it still foots, because a GSTR-3B figure is a sum of posted amounts with no rounding step (proved on a quarterly book in IV-463). |
+| **Tests** | `GstAnnualComputationTests.Section_to_month_to_register_to_voucher_by_keys_foots_to_gstr9_table_4_on_a_fresh_store` (menu walk, Down and Enter by real keys in a second shell over a fresh store; April CGST 251.85 = 111.11 + 140.74; Table 4 7,037.03; Esc returns to the register); `Every_level_of_every_section_foots_to_gstr9_on_the_reloaded_book_for_both_registrations`. Mutations (log `Apex-Review-Artifacts/w16/la/mutations.log`): M3 StepActive arm removed → both key tests red; M5 the Drill arm removed → both key tests red; M7 months shifted one month → all five red. |
+
+### IV-459 · **The voucher register reads each document by GSTR-3B's own rule, and shows any remainder instead of hiding it** (wave 16, track la)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: GST.** |
+| **What TallyPrime does** | Drills from the monthly summary to a voucher register. The page does not say how a voucher's share is computed. |
+| **What we ship** | `GstAnnualComputation.Register` reads each document's posted tax lines by the same rules `Gstr3b` applies to that section: 4 = forward Output lines signed by the return-note rule plus §34-linked outward notes signed by note type; 4G = the RCM liability legs; 5 = `Gstr3b.ExemptValueOf` on both sweeps; 6 = 4(A)(5) signed by `SignOf` (a purchase-linked credit note subtracts), the RCM ITC legs and the ISD receipts. The register's total is the month's GSTR-3B figure, and **any part of it no voucher row carries is shown as a "Not attributed to a voucher" row**; the monthly summary likewise shows a "Difference from the annual return" row if its months do not reach the GSTR-9 figure. Neither appears on the test book (asserted). Cess is not in 4's register for the reason it is not in 3.1(a) here: `Gstr3b.ReadSide` reads no cess head. |
+| **Tests** | `Every_level_of_every_section_foots_to_gstr9_on_the_reloaded_book_for_both_registrations` (Unattributed is zero in every month of every section for both registrations; Σ registers = GSTR-9). Mutation M2 (the outward register's sign set to 0.5) reddens it and the key test (the "Not attributed" row appears). |
+
+### IV-460 · **One HSN/SAC row per rate, built by the filed Table-12 rule with a finer key** (wave 16, track la — census 6.12 O4)
+
+| | |
+|---|---|
+| **Severity** | **None (clone) for the annual computation; LOW for the GSTR-9 screen, which keeps one row per HSN. Area: GST.** |
+| **What TallyPrime does** | *"In case a HSN/SAC has multiple tax rates, each rate is shown separately."* |
+| **What we ship** | `Gstr1.HsnSummaryByRate`, `Gstr1.InwardHsnSummaryByRate` and `Gstr1.HsnByVoucher` run the SAME accumulation as GSTR-1 Table 12 / GSTR-9 Table 18, with an accumulator keyed by (HSN/SAC, rate) — and, for the transactions level, by voucher. The rate is the integrated rate of the posted rate group the line's tax came from; an exempt / nil line is the 0% row. Per HSN, the money of its rate rows sums to the filed row exactly. **The filed Table 12 / 17 / 18 and the GSTR-9 screen are unchanged** (still one row per HSN): `Gstr1.Build` passes a plain dictionary, and the new `RateBasisPoints` / `VoucherId` members of `Gstr1HsnRow` stay null there. Whether the filed tables should carry a rate column is not decided here. The annual Summary View sums the months' rate rows by (HSN, rate) with GSTR-9's own unit rule (incommensurable months fall back to the base-unit quantity). The quantity rides in the Particulars cell beside the rate (no quantity column on this grid). |
+| **Tests** | `Each_rate_of_an_hsn_is_its_own_row_and_the_rate_rows_foot_to_tables_17_and_18` (SAC 998313 at 12% 2,345.67 / 140.74 and 18% 4,691.36 / 422.22; Σ rate rows = Table 17 / 18 for both registrations; Σ vouchers = each rate row); `The_summary_view_csv_carries_one_row_per_rate_under_the_seven_captions` (CSV bytes). Mutation M1 (rate dropped from the key) reddens both. |
+
+### IV-461 · **F5 Summary View / Registration Period View, and choosing the GST registration** (wave 16, track la — census 6.12 O2 / O3, 6.23)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: partial clone. Area: GST.** |
+| **What TallyPrime does** | The O2 / O3 sentences above. |
+| **What we ship** | Enter on **17** or **18** opens a "Select GST Registration" level listing every registration except an Input Service Distributor's (which files GSTR-6) when the book holds more than one, else the Summary View directly. **F5** on the Summary View or the Registration Period View switches the column between the two in place (scoped ahead of the app-wide F5 = Payment, as on the Deposit Slip). The Summary View lists each (HSN/SAC, rate) for the year and drills to its vouchers; the Registration Period View lists the twelve months and drills to that month's HSN/SAC rows and on to their vouchers. **Ours:** the overall summary and the section drills (4 / 4G / 5 / 6) are scoped to the PRIMARY registration, as the GSTR-9 screen is, and say so in a line when the book has more than one; a branch's section drill is **not reachable** from this report (its HSN/SAC summary is). The vendor's sentence places the registration choice on the HSN/SAC branch only. |
+| **Tests** | `Hsn_summary_choose_registration_then_F5_period_view_then_rate_row_to_voucher_by_keys_on_a_fresh_store` (real keys: 17 → Gujarat → Summary View with a 12% and an 18% row → F5 → Registration Period View, total = branch Table 17, F5 did not open a Payment → June → the 12% row → its voucher, 567.81 / 34.07). Mutations M4 (the F5 arm disabled) and M6 (the registration level skipped) each redden it. |
+
+### IV-462 · **What the levels do not carry** (wave 16, track la)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps. Area: GST.** |
+| **What TallyPrime does** | After drilling to vouchers "you can correct entries if needed"; names Alt+J and Ctrl+J. |
+| **What we ship** | Enter on a voucher row opens the read-only voucher detail (the product's drill target everywhere); correction is the operator's next step from there, not from this report. Alt+J / Ctrl+J are not bound on this report. An Alt+K saved view of any level reopens the overall summary (the token stores the kind, not the level — the IV-457 limitation). F2 / Alt+F2 choose the financial year on the overall summary (the `GstAnnualReturnWindow` rule GSTR-9 uses); a drill column carries the year it was opened with. |
+| **Tests** | n/a (record). |
+
+### IV-463 · **The annual computation foots with credit notes and for a quarterly filer** (wave 16, track la, finish pass)
+
+| | |
+|---|---|
+| **Severity** | **None (proof of IV-458 / IV-459 / IV-460 on two shapes the first build's book did not hold). Area: GST.** |
+| **What TallyPrime does** | The O1 / O4 sentences above. The page says nothing about notes or the filing periodicity. |
+| **What we ship** | No code change. A credit note linked to a sale (§34) and an unlinked credit note (a return note) each stand in the voucher register and in their rate row's transactions as a NEGATIVE row, and the rate rows net them. For a quarterly (QRMP) filer, GSTR-9 is built from four quarterly returns while the monthly summary shows twelve months; the months still sum to every GSTR-9 section, and every month's register sums to its month with nothing unattributed. |
+| **Tests** | `GstAnnualComputationNotesQuarterlyReloadTests.Quarterly_filer_months_and_registers_foot_to_gstr9_with_both_credit_notes_netted` (Table 4 2,666.67 / CGST 210.00; June register = the linked note at −555.55 / −50.00; July = the unlinked note at −111.11 / −6.67) and `Quarterly_filer_rate_rows_net_their_notes_and_foot_to_table_17` (998313 @ 12% 1,000.00 / 60.00, @ 18% 1,666.67 / 150.00; Σ = Table 17). Both on a book reloaded through a fresh `SqliteCompanyStore`. Mutations: M8 (unlinked return-note sign forced +1) and M9 (linked credit-note sign forced +1) redden the first; M10 (`Gstr1.HsnKey` ignores the voucher key) reddens the second. |
+
+### IV-464 · **The annual computation's own pane is in the on-screen band sweep** (wave 16, track la, finish pass)
+
+| | |
+|---|---|
+| **Severity** | **None (a guard the first build broke, now restored). Area: GST / reports.** |
+| **What TallyPrime does** | Not applicable (a test guard: what prints and exports is what the grid shows). |
+| **What we ship** | The first build drew the GST Annual Computation in a new named pane, `GstAnnualComputationPane`. The sweep `ReportBandOnScreenAgreementTests.Every_report_prints_and_exports_the_column_headings_its_own_grid_shows` reads headings only from the panes it names, so it reported this report as "NO column heading laid out on screen" and the full Desktop gate went red (1 of 5740). The pane is now in the sweep's list. The sweep then compares the seven on-screen headings with the printed and exported bands, and they agree. The key-driven tests in IV-458 found the realised `ListBox` but never checked that it was visible. This sweep does check that. |
+| **Tests** | `ReportBandOnScreenAgreementTests.Every_report_prints_and_exports_the_column_headings_its_own_grid_shows` (green). Mutation M11 forces the pane's `IsVisible` to `False`, and the sweep reddens with "GstAnnualComputation: NO column heading laid out on screen". |
+
+### IV-465 · **Review record: the goods and ITC shapes, and the HSN/SAC columns the vendor names that we do not show** (wave 16, track la, reviewer)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps (the columns) plus a proof (the goods and ITC shapes). Area: GST.** |
+| **What TallyPrime does** | The same page, re-opened by content 2026-12-09, says the outward HSN/SAC summary shows, for each HSN/SAC, "the corresponding Type of Supply", the UQC, the quantity and the tax values, and says the same of the inward summary (re-opened by content 2026-12-19). Both of our HSN/SAC summaries draw their rows through the one label, so the gap below applies to outward and inward alike. |
+| **What we ship** | **Not shown:** the Type of Supply (goods / services) of an HSN/SAC row. The UQC and quantity are shown, but inside the Particulars cell beside the rate (IV-460), not in columns of their own. The Table 7 row on the overall summary shows its Total Tax, while its IGST / CGST / SGST cells are blank, because GSTR-9 Table 7 here is kept by rule (7A..7H), not by tax head. **Proved here:** the branch's own books were services-only and held no purchase return, reverse-charge purchase or ISD receipt. A goods book reloaded through a fresh `SqliteCompanyStore` now holds a two-rate invoice, an inter-state sale, a mixed taxable / exempt invoice, a linked and an unlinked credit note, a purchase, a purchase return, an RCM purchase and an ISD receipt. Every section foots month by month and voucher by voucher, with nothing unattributed. HSN 847130 shows as a 12% row and an 18% row whose money and quantity sum to the Table-17 row. |
+| **Tests** | `GstAnnualComputationGoodsItcReloadTests.Goods_book_with_purchase_return_rcm_and_isd_foots_every_register_to_gstr9` (Table 4 3,012.33 / IGST 82.22 / CGST 213.33; 4G 900.00 / 900.00; Table 6 CGST 2,602.55, cess 50.05; the purchase return at −22.51 / −22.50) and `Goods_hsn_rows_split_by_rate_and_foot_to_tables_17_and_18`. Reviewer mutations (log `Apex-Review-Artifacts/w16/la-review/rmutations.log`): RM1 (the goods line passes rate 0 to the HSN key) reddens the second; RM2 (the 4G register skips the RCM liability legs), RM3 (the Table-6 register ignores `SignOf`), RM4 (ISD receipts dropped from the register) and RM5 (RCM ITC legs dropped from the register) each redden the first. All five survived every test the branch shipped. |
 
 ## 2AU. ADDED 2026-12-08 — WAVE 16 TRACK `lb`: MEMORANDUM REGISTER VIEWS (census 4.17, T2-198), THE MEMO POST-DATED GUARD, T2-196, AND CONFIRMATION OF ACCOUNTS (census 12.7, T2-194) (IV-468..IV-474)
 
@@ -5097,6 +5191,75 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | The vendor lists post-dated memoranda under Ctrl+J and names no conversion key (IV-450); nothing is said about converting a post-dated memo. |
 | **What we ship** | `MainWindowViewModel.RequestConvertHighlightedMemorandum` (the bare-C chooser, IV-428) refuses a memo whose `PostDated` is set, with a notice naming the memo and the way through (open it, Ctrl+T to clear, convert, then mark the converted voucher). `LedgerService.ConvertToRegular` always posts `postDated: false`, so before this the chooser dropped the mark silently; IV-468 closed only the alteration-screen route, and Ctrl+J > Post-Dated Vouchers (IV-473) put exactly these memos under bare C. Refusal rather than carrying the mark keeps one rule on both routes; carrying it would be an engine change outside this track. |
 | **Tests** | `MemorandumPostDatedBareConvertTests.Bare_C_on_a_post_dated_memo_is_refused_by_name_and_the_memo_survives_marked` (real keys: Alt+G > Memorandum Register > Ctrl+J > Post-Dated Vouchers > C; the memo is read back off a fresh store, still a post-dated memorandum, and no regular voucher exists) and the control `Bare_C_on_an_unmarked_memo_still_opens_the_convert_chooser`. Mutation F1 (`if (false && voucher.PostDated)`) reddens the first by its own message ("bare C opened the convert chooser on a post-dated memorandum"). |
+
+## 2AV. ADDED 2026-12-08 — WAVE 16 TRACK `lc`: ARROWS ON EVERY REPORT PAGE (T2-195), AND AN OUTSTANDING BILL'S TRANSACTION DETAILS SHOWN AND HIDDEN IN PLACE (T2-199; census 11.13, 11.9; T2-197; IV-478..IV-482)
+
+> **This track's block is IV-478..IV-487** (the orchestrator's assignment, which overrides the wave plan's
+> IV-468..IV-472). IV-478..IV-482 are used; IV-483..IV-487 are unused. No schema change.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-08:
+> `help.tallysolutions.com/manage-receivables-outstanding-tally/` (last updated November 23, 2026):
+> **"Select any outstanding line and press Enter to show/hide the transaction details."** (in its Receivables,
+> Payables, Ledger Outstandings and Group Outstandings sections), **"Press Enter on the transaction details to view
+> the voucher in alteration mode."** and, for Group Outstandings, **"Press Enter on a ledger to drill down and view
+> the list of outstanding transactions."** The generic report drill is attested on
+> `help.tallysolutions.com/working-with-reports/` (re-opened by content 2026-12-09 by the wave-16 `lc` reviewer, last
+> updated October 30, 2026): *"you can drill down from any report line to view detailed information for deeper
+> analysis."* **Corrected by that review:** this block first quoted *"You can drill down on any line by simply
+> pressing Enter"*, copied from the census 11.13 arm of `ReportsViewModel.Drill` (opened there 2026-10-13); that
+> sentence is NOT on the page as it reads today, and the page names no arrow keys, so how Up / Down move is ours
+> (`IV-478`).
+>
+> **What is cloned:** Enter on an outstanding bill shows its transaction details in place, and a second Enter hides
+> them. This works on Bills Receivable, Bills Payable, Overdue Receivables, Overdue Payables and Ledger Outstandings.
+> Enter on a transaction detail opens that voucher in alteration. Group Outstandings keeps its ledger drill (the
+> vendor's next level), and the show/hide then works on the Ledger Outstandings it opens.
+> **`IV-246` is superseded and `IV-455` (b) is closed by this block.**
+
+### IV-478 · **Up / Down on every report page: what they stop on, and where they stop** (wave 16, track lc, T2-195)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent, plus a recorded residue. Area: NAV / RPT.** |
+| **What TallyPrime does** | Every report line can be selected and drilled with Enter (`working-with-reports`). The page does not say how the highlight treats totals or the ends of the list. |
+| **What we ship** | `MainWindowViewModel.StepActive` has one generic report arm after the Memorandum Register arm and before `IsGatewayCascade`. It applies whenever a report is the live page (`IsLiveReportPage`). `ReportsViewModel.MoveReportHighlight` does the move. On a matrix report (`IsPayrollMatrix`: Bills Receivable / Payable, the cost-centre, payroll and annual-GST matrices, the credit-note finder) it moves `SelectedMatrixRow` over the non-total rows. The row template paints that row amber (`PayrollMatrixRowVm.IsSelected`, the brush the cascade menus use). On every other report it moves `SelectedRow` over `Rows`. **OURS:** totals, headings and blank spacer rows are skipped (`IsKeyboardRow`: a row stops the highlight if it drills, or if it is a content line that is not a total or heading). From no highlight, Down takes the first row and Up the last. The highlight stops at either end instead of wrapping; this is the Memorandum Register's existing rule, so the two arms behave the same. **RESIDUE (not built):** (1) report families drawn by a plain ItemsControl over `Rows` show no highlight. Their `SelectedRow` moves, and Enter drills it, but nothing is painted. Only the accounting grid (TB, BS, P&L, Day Book and the two-column reports), Stock Summary, the Reorder grid and the ledger-vouchers column are ListBoxes. (2) On a matrix report the painted row is not scrolled into view, so on a list longer than the pane the highlight can move off screen. (3) Reports whose rows live in their own collections (Comparative, the Payslip, the second matrix band) do not move. |
+| **Tests** | `LcReportArrowsBillDetailTests.Down_and_Enter_on_the_Day_Book_reach_and_open_a_voucher`, `Down_on_the_Trial_Balance_steps_over_totals_and_Enter_opens_the_ledger`, `Bills_receivable_Enter_shows_and_hides_a_bills_transactions_and_Enter_on_one_opens_it_in_alteration` (asserts the realised amber row). Mutations (log `Apex-Review-Artifacts/w16/lc-mut/log.txt`): M1, removing the StepActive arm, turns six tests red. M6, making `IsKeyboardRow` always true, turns the Trial Balance test red. M7, removing the row template's Background binding, turns the Bills Receivable test red. |
+
+### IV-479 · **Show / hide is in place, the detail rows are laid out by us, and any rebuild collapses them** (wave 16, track lc, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: cloned behaviour, ours where the vendor is silent. Area: RPT.** |
+| **What TallyPrime does** | Enter on an outstanding line shows or hides its transaction details. The page does not describe how the detail lines are laid out. |
+| **What we ship** | `ReportsViewModel.ToggleBillTransactions` handles the two-column and single-amount reports, and `ToggleMatrixBillTransactions` handles Bills Receivable / Payable. Each inserts the bill's transaction rows directly under the bill row, or removes them if they are already showing. The highlight stays on the bill. The screen and the cascade do not change, and no column opens. **OURS, the layout:** on Overdue Receivables / Payables, a detail row reads "date  Voucher-type No. n" with the ref type (New Ref / Agst Ref / Advance) beside it and "amount Dr/Cr" in the Amount column. On Ledger Outstandings the amount sits in the Debit or Credit column of the side its ledger line is on. On Bills Receivable / Payable the voucher identity goes in Party, the ref type in Ref. No., the voucher date in Date, and "amount Dr/Cr" in Original. **OURS, the lifetime:** expansion is not remembered. Anything that rebuilds the report collapses every bill: F2 / Alt+F2, F6, Ctrl+B and re-opening the report (measured for a re-applied as-of on Overdue Receivables and Bills Receivable, `LcBillDetailEgressTests`; the other triggers share the same rebuild and were not measured one by one). Print and export write what is on screen, expanded rows included. **Fixed in the finish pass:** on Overdue Receivables / Payables a detail row's "7,777.77 Dr" was exported as an EMPTY Amount cell, because the CSV/XLSX projector's money parser refuses a letter, so the detail money silently vanished from Ctrl+E while screen and print showed it. Such a row now travels as the text on screen (`ReportTabularProjector.BillDetailAwareAmount`); every other row is unchanged. **OURS, the rows that do not toggle:** a party heading row on Overdue Receivables / Payables and the On Account row on Ledger Outstandings still open the ledger's vouchers from books-begin. A bill row keeps its opening voucher id, so the voucher verbs that resolve it (Alt+X, Alt+D, Ctrl+Enter) work from that row as they did before. |
+| **Tests** | `LcBillDetailEgressTests.Overdue_receivables_csv_carries_the_expanded_details_and_a_rebuild_collapses_them` and `Bills_receivable_csv_carries_the_expanded_details_of_the_matrix_row` read the emitted CSV bytes (the Overdue one was RED on the unfixed projector, measured before the fix; a formal revert-mutation F1 was started but aborted before its test ran). `Overdue_receivables_Enter_on_a_bill_shows_its_transactions_in_place_and_Enter_on_one_alters_it`, `Overdue_receivables_second_Enter_on_the_bill_hides_the_details`, `Group_then_ledger_outstandings_by_keys_expand_a_bill_on_the_ledger_side_columns`, `Bills_receivable_Enter_shows_and_hides_…`. The two earlier tests that pinned `IV-246` now pin this behaviour: `OverdueExceptionReportsTests.Enter_on_a_bill_row_shows_its_transactions_and_on_a_party_row_opens_the_ledger` and `LedgerGroupOutstandingsTests.Outstandings_Group_then_Enter_on_a_ledger_then_Enter_on_a_bill_by_keyboard_on_a_fresh_store`. Mutations: M4 (the Drill arm's toggle removed) turns 3 tests red, and M8 (the shell's matrix Enter arm removed) turns 1 red. |
+
+### IV-480 · **What "the transaction details" of a bill are** (wave 16, track lc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: RPT.** |
+| **What TallyPrime does** | It shows "the transaction details" and does not say which transactions they are. |
+| **What we ship** | `Outstandings.TransactionsOf(company, ledgerId, reference, asOf)` is a new read-only entry point; `Build`, `OpenBillsFor` and `AllOpenBillsFor` are untouched. It returns every bill allocation on the bill's party ledger that names the bill's reference, on a voucher counted by the bill projection's own voucher rule (`CountsUnder`, actual books). On Account allocations are skipped. References are matched case-insensitively, exactly as the projection keys a bill. Results are in date order, and same-day vouchers keep their book order. Because the rules are the projection's own, the signed sum of the details **is** the bill's pending amount, so the expanded rows can never disagree with the line they sit under. A Memorandum or Reversing Journal that names the bill is not listed. |
+| **Tests** | `Transactions_of_a_bill_are_its_allocations_in_date_order_memo_excluded_and_foot_to_its_pending`, on a reloaded book. Its fixture: ORB-1 7,777.77 less 2,222.21 less 1,111.11 keyed "orb-1" = 4,444.45, plus a memo naming ORB-1 for 999.99. Mutations: M2 (the voucher rule removed) turns 5 tests red, and M3 (the match made case-sensitive) turns 5 red. |
+
+### IV-481 · **Enter on a transaction detail goes through the Ctrl+Enter alteration door** (wave 16, track lc)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: cloned, with one inherited limit. Area: RPT / ENT.** |
+| **What TallyPrime does** | "Press Enter on the transaction details to view the voucher in alteration mode." |
+| **What we ship** | Enter on a detail row raises `ReportsViewModel.AlterVoucherRequested`. The shell's handler, which the Memorandum Register's drill already used, calls the same `ShowVoucherAlteration` that Ctrl+Enter uses. So a POS bill opens on the POS screen, and a voucher shape the alteration screen cannot carry is refused by name on the notice bar rather than opened wrong. That refusal is the same one Ctrl+Enter gives on the same voucher, and it is inherited, not introduced here. What happens to the expansion after the alteration is SAVED was not measured by this track. |
+| **Tests** | The Bills Receivable, Overdue and Ledger Outstandings tests above each open the voucher in alteration by real Enter and assert `IsAltering` and the voucher's id. The Ledger test also reads the reloaded invoice's odd-paisa amount off the alteration grid. Mutations: M5 (the matrix detail sent to the read-only drill) turns 1 test red, and M9 (the two-column detail's alteration arm removed) turns 2 red. |
+
+### IV-482 · **Enter on a Credit Notes against Purchases row opens the note's read-only detail** (wave 16, track lc, T2-197)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours (the finder itself is ours, IV-439). Area: RPT.** |
+| **What TallyPrime does** | Nothing; the vendor has no such report. |
+| **What we ship** | Each finder row carries its note's voucher id (`PayrollMatrixRowVm.DrillVoucherId`). Down moves the matrix highlight over the notes and skips the total; Enter opens the note's read-only voucher detail as a drill column, and Esc returns. **OURS:** the target is the detail, not the alteration screen. The finder's remedy is to cancel the note and re-enter it as a Debit Note, so the operator needs to see the note, not edit it. **Not built:** Alt+X / Alt+D straight from a finder row. Those verbs resolve `SelectedRow`, which a matrix report does not set. |
+| **Tests** | `LcCreditNoteFinderEnterTests.Down_then_Enter_on_a_finder_row_opens_the_credit_note_it_names` (a book saved and reopened through a fresh store). Mutation M10, which drops the row's note id, turns it red. |
 
 ## 3. Grouped by area
 

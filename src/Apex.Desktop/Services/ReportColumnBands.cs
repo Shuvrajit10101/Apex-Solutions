@@ -271,6 +271,14 @@ public static class ReportColumnBands
                 Num("SGST", C4), Num("IGST", C5), Num("Cess", C6),
             },
 
+            // Wave 16 la (census 6.12 O1-O4) — GST Annual Computation, every level: the vendor's "breakup of
+            // taxable value, and tax values in the relevant columns". The grid binds the same seven cells.
+            ReportKind.GstAnnualComputation => new[]
+            {
+                Text("Particulars", C1), Num("Taxable Value", C2), Num("IGST", C3), Num("CGST", C4),
+                Num("SGST/UTGST", C5), Num("Cess", C6), Num("Total Tax", C7),
+            },
+
             // ---------------------------------------------------------------- statutory TDS/TCS (Phase 7 slice 8)
             // The captions that differ between the TDS and TCS twins come from the view model's own properties,
             // which are what the shared XAML grid binds, so grid and document cannot drift.

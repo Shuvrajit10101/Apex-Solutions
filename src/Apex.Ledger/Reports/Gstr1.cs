@@ -136,6 +136,18 @@ public sealed record Gstr1HsnRow(
     /// fold and the cross-period fold, so a stored copy could only ever drift out of agreement with them.</para>
     /// </summary>
     public Money TotalValue => new(TaxableValue.Amount + TotalTax.Amount + Cess.Amount);
+
+    /// <summary>
+    /// Wave 16 track la (census 6.12 O4, IV-460) — the integrated GST rate (basis points) this row is keyed by, or
+    /// <c>null</c> on the filed Table-12 / Table-17 shape, which keys by HSN alone. Set only by
+    /// <see cref="Gstr1.HsnSummaryByRate"/> and <see cref="Gstr1.HsnByVoucher"/>, which run the SAME accumulation
+    /// keyed by (HSN, rate) so the annual computation can show "each rate separately" without a second rule.
+    /// </summary>
+    public int? RateBasisPoints { get; init; }
+
+    /// <summary>Wave 16 track la (census 6.12 O1) — the voucher this row's figures came from, or <c>null</c> on every
+    /// aggregate row. Set only by <see cref="Gstr1.HsnByVoucher"/>.</summary>
+    public Guid? VoucherId { get; init; }
 }
 
 /// <summary>
@@ -238,7 +250,38 @@ public sealed record Gstr1(
     /// <summary>Builds GSTR-1 over <c>[from, to]</c> for the GST registration named by
     /// <paramref name="registrationId"/> (census 6.23; <c>null</c> ⇒ the company's only registration — and a
     /// multi-registration company REFUSES an unscoped build, see <c>GstReportSupport</c>).</summary>
-    public static Gstr1 Build(Company company, DateOnly from, DateOnly to, Guid? registrationId = null)
+    public static Gstr1 Build(Company company, DateOnly from, DateOnly to, Guid? registrationId = null) =>
+        BuildCore(company, from, to, registrationId, new Dictionary<string, HsnAcc>());
+
+    /// <summary>
+    /// Wave 16 track la (census 6.12 O4) — the outward HSN summary over <c>[from, to]</c> with one row per
+    /// <b>(HSN/SAC, integrated rate)</b>. It is <see cref="Build"/> itself, run with an accumulator keyed by the rate
+    /// group each line was attributed to, so the apportionment, the signed notes, cess and the exempt split are the
+    /// filed Table-12 rule and nothing else: per HSN, the money of its rate rows sums to the Table-12 row exactly.
+    /// </summary>
+    public static IReadOnlyList<Gstr1HsnRow> HsnSummaryByRate(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId = null) =>
+        BuildCore(company, from, to, registrationId, new HsnBook { ByRate = true }).HsnSummary;
+
+    /// <summary>
+    /// Wave 16 track la (census 6.12 O1) — the same accumulation keyed by (HSN/SAC, rate, voucher): one row per
+    /// document's contribution, on the outward (<paramref name="inward"/> false, Table 12 / 17) or inward
+    /// (Table 18) side. The rows of one (HSN, rate) sum to that rate row of <see cref="HsnSummaryByRate"/> /
+    /// <see cref="InwardHsnSummaryByRate"/> by construction — it is one pass with a finer key.
+    /// </summary>
+    public static IReadOnlyList<Gstr1HsnRow> HsnByVoucher(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, bool inward) =>
+        inward
+            ? InwardHsnCore(company, from, to, registrationId, new HsnBook { ByRate = true, ByVoucher = true })
+            : BuildCore(company, from, to, registrationId, new HsnBook { ByRate = true, ByVoucher = true }).HsnSummary;
+
+    /// <summary>Wave 16 track la (census 6.12 O4) — <see cref="InwardHsnSummary"/> with one row per (HSN/SAC, rate).</summary>
+    public static IReadOnlyList<Gstr1HsnRow> InwardHsnSummaryByRate(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId = null) =>
+        InwardHsnCore(company, from, to, registrationId, new HsnBook { ByRate = true });
+
+    private static Gstr1 BuildCore(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, Dictionary<string, HsnAcc> hsnAcc)
     {
         // Phase 9 slice 3 (RQ-16): a Composition dealer files CMP-08 / GSTR-4, NOT GSTR-1 — early-return an empty return
         // so it never emits an outward-supplies return (the Desktop routes it to the CMP-08/GSTR-4 screens). The inward
@@ -254,7 +297,6 @@ public sealed record Gstr1(
         var unlinked9B = new List<Gstr1Table9BRow>();
         var b2cAcc = new Dictionary<int, HeadAmounts>();       // by integrated rate
         var rateAcc = new Dictionary<int, (decimal Taxable, decimal Tax)>();
-        var hsnAcc = new Dictionary<string, HsnAcc>();
         var exempt = 0m;
         var totalCgst = 0m; var totalSgst = 0m; var totalIgst = 0m;
 
@@ -742,8 +784,41 @@ public sealed record Gstr1(
                 h.BaseQuantity, h.BaseUqc,
                 // A degraded row declares the BASE unit, so its declared identity IS the base identity — which
                 // keeps the row self-consistent and makes a second degrade the identity operation.
-                h.MixedUnits ? h.BaseUnitId : h.DeclaredUnitId, h.BaseUnitId, h.MixedBases))
+                h.MixedUnits ? h.BaseUnitId : h.DeclaredUnitId, h.BaseUnitId, h.MixedBases)
+            {
+                // Wave 16 la: null on the filed shape (a plain dictionary), so Table 12 / 17 / 18 are unchanged.
+                RateBasisPoints = h.RateBasisPoints,
+                VoucherId = h.VoucherId,
+            })
             .ToList();
+
+    /// <summary>
+    /// Wave 16 track la (census 6.12 O1 / O4) — an HSN accumulator whose key also carries the rate group a line was
+    /// attributed to and, optionally, the voucher it came from. Passed wherever the plain dictionary is, so the
+    /// accumulation code is the one rule; only <see cref="HsnKey"/> reads the flags.
+    /// </summary>
+    private sealed class HsnBook : Dictionary<string, HsnAcc>
+    {
+        public bool ByRate;
+        public bool ByVoucher;
+        public Guid CurrentVoucherId;
+    }
+
+    /// <summary>The accumulator key for <paramref name="hsn"/> at <paramref name="rate"/>: the bare HSN on the filed
+    /// shape, otherwise HSN + rate (+ voucher) so each rate (and each document) is its own row.</summary>
+    private static string HsnKey(Dictionary<string, HsnAcc> hsnAcc, string hsn, int rate) =>
+        hsnAcc is HsnBook book
+            ? string.Concat(hsn, "\u001f", book.ByRate ? rate.ToString(System.Globalization.CultureInfo.InvariantCulture) : "",
+                "\u001f", book.ByVoucher ? book.CurrentVoucherId.ToString("N") : "")
+            : hsn;
+
+    /// <summary>Stamps a freshly created accumulator with the rate / voucher its key carries (none on the filed shape).</summary>
+    private static void StampKey(Dictionary<string, HsnAcc> hsnAcc, HsnAcc acc, int rate)
+    {
+        if (hsnAcc is not HsnBook book) return;
+        if (book.ByRate) acc.RateBasisPoints = rate;
+        if (book.ByVoucher) acc.VoucherId = book.CurrentVoucherId;
+    }
 
     /// <summary>
     /// 🔴 <b>Census 6.12 — the HSN-wise summary of INWARD supplies (GSTR-9 Table 18)</b> over <c>[from, to]</c>, for
@@ -769,10 +844,13 @@ public sealed record Gstr1(
     /// <see cref="ReadInvoiceHeads"/> would have dropped.</para>
     /// </summary>
     public static IReadOnlyList<Gstr1HsnRow> InwardHsnSummary(
-        Company company, DateOnly from, DateOnly to, Guid? registrationId = null)
+        Company company, DateOnly from, DateOnly to, Guid? registrationId = null) =>
+        InwardHsnCore(company, from, to, registrationId, new Dictionary<string, HsnAcc>());
+
+    private static IReadOnlyList<Gstr1HsnRow> InwardHsnCore(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, Dictionary<string, HsnAcc> hsnAcc)
     {
         ArgumentNullException.ThrowIfNull(company);
-        var hsnAcc = new Dictionary<string, HsnAcc>();
         if (company.Gst?.RegistrationType == GstRegistrationType.Composition) return [];
 
         bool Keep(EntryLine line) =>
@@ -909,6 +987,8 @@ public sealed record Gstr1(
         Company company, Voucher voucher, (decimal Cgst, decimal Sgst, decimal Igst) invoice,
         Dictionary<string, HsnAcc> hsnAcc, ref decimal exempt, decimal sign, Func<EntryLine, bool>? keep = null)
     {
+        // Wave 16 la: a voucher-keyed book (Gstr1.HsnByVoucher) keys every row below by this document.
+        if (hsnAcc is HsnBook book) book.CurrentVoucherId = voucher.Id;
         var invoiceTax = invoice.Cgst == 0m && invoice.Sgst == 0m && invoice.Igst == 0m;
         // Census 6.4 (ii): the value ledger is the Ledger rung of the HSN walk, so the whole-invoice exempt branch
         // needs it too. A per-VOUCHER fact, resolved once (see BucketingValueLedger).
@@ -921,7 +1001,7 @@ public sealed record Gstr1(
                 exempt += sign * il.Value.Amount;
                 // An exempt/nil supply bears no cess either — ResolveCess short-circuits on a non-taxable block
                 // ("cess never over-collects on an exempt supply"), so a zero here is the engine's own answer.
-                AddHsnRow(company, il, valueLedger, il.Value.Amount, 0m, 0m, 0m, 0m, hsnAcc, sign);
+                AddHsnRow(company, il, valueLedger, il.Value.Amount, 0m, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
             }
 
             // Accounting (service) invoice with no stock lines: attribute the service-income LEDGER legs to the exempt
@@ -938,7 +1018,7 @@ public sealed record Gstr1(
                     if (IsNonTaxableServiceLedger(company, voucher, ledger))
                     {
                         exempt += sign * value;
-                        AddServiceHsnRow(company, ledger, value, 0m, 0m, 0m, hsnAcc, sign);
+                        AddServiceHsnRow(company, ledger, value, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
                     }
             return;
         }
@@ -973,7 +1053,7 @@ public sealed record Gstr1(
             if (GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, il))
             {
                 exempt += sign * il.Value.Amount;
-                AddHsnRow(company, il, valueLedger, il.Value.Amount, 0m, 0m, 0m, 0m, hsnAcc, sign);
+                AddHsnRow(company, il, valueLedger, il.Value.Amount, 0m, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
                 continue;
             }
             taxableLines.Add(il);
@@ -1036,7 +1116,7 @@ public sealed record Gstr1(
                     igst = Apportion(group.Igst, value, groupValue);
                     runCgst += cgst; runSgst += sgst; runIgst += igst;
                 }
-                AddHsnRow(company, il, valueLedger, value, cgst, sgst, igst, cessPerLine[i], hsnAcc, sign);
+                AddHsnRow(company, il, valueLedger, value, cgst, sgst, igst, cessPerLine[i], hsnAcc, sign, rate);
             }
         }
     }
@@ -1178,7 +1258,7 @@ public sealed record Gstr1(
     /// seeing one.</param>
     private static void AddHsnRow(
         Company company, VoucherInventoryLine il, Domain.Ledger? valueLedger, decimal value, decimal cgst,
-        decimal sgst, decimal igst, decimal cess, Dictionary<string, HsnAcc> hsnAcc, decimal sign)
+        decimal sgst, decimal igst, decimal cess, Dictionary<string, HsnAcc> hsnAcc, decimal sign, int rate)
     {
         var item = company.FindStockItem(il.StockItemId);
         // Census 6.4 (ii): the HSN is the ONE hierarchy walk under SourceOfHsnSacDetails (GstReportSupport.HsnSacOf),
@@ -1190,7 +1270,8 @@ public sealed record Gstr1(
         // item's BASE UQC, which would file "2 NOS" for a Table-12 row in which 24 Nos were actually supplied.
         var decl = UqcResolver.Declare(company, il, il.Quantity);
 
-        if (!hsnAcc.TryGetValue(hsn, out var acc))
+        var key = HsnKey(hsnAcc, hsn, rate);
+        if (!hsnAcc.TryGetValue(key, out var acc))
         {
             acc = new HsnAcc
             {
@@ -1198,7 +1279,8 @@ public sealed record Gstr1(
                 Uqc = decl.Code, BaseUqc = decl.BaseCode,
                 DeclaredUnitId = decl.DeclaredUnitId, BaseUnitId = decl.BaseUnitId,
             };
-            hsnAcc[hsn] = acc;
+            StampKey(hsnAcc, acc, rate);
+            hsnAcc[key] = acc;
         }
 
         // One row per HSN means one UQC per row, so lines of the same HSN declared in DIFFERENT units cannot be
@@ -1434,7 +1516,7 @@ public sealed record Gstr1(
             if (IsNonTaxableServiceLedger(company, voucher, ledger))
             {
                 exempt += sign * value;
-                AddServiceHsnRow(company, ledger, value, 0m, 0m, 0m, hsnAcc, sign);
+                AddServiceHsnRow(company, ledger, value, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
                 continue;
             }
             taxableLegs.Add((ledger, value));
@@ -1480,7 +1562,7 @@ public sealed record Gstr1(
                     igst = Apportion(group.Igst, value, groupValue);
                     runCgst += cgst; runSgst += sgst; runIgst += igst;
                 }
-                AddServiceHsnRow(company, ledger, value, cgst, sgst, igst, hsnAcc, sign);
+                AddServiceHsnRow(company, ledger, value, cgst, sgst, igst, hsnAcc, sign, rate);
             }
         }
     }
@@ -1556,13 +1638,15 @@ public sealed record Gstr1(
     /// sign-of-a-note defect came back four times on this project.</param>
     private static void AddServiceHsnRow(
         Company company, Domain.Ledger ledger, decimal value, decimal cgst, decimal sgst, decimal igst,
-        Dictionary<string, HsnAcc> hsnAcc, decimal sign)
+        Dictionary<string, HsnAcc> hsnAcc, decimal sign, int rate)
     {
         var sac = ServiceSacOf(company, ledger) ?? "(none)";
-        if (!hsnAcc.TryGetValue(sac, out var acc))
+        var key = HsnKey(hsnAcc, sac, rate);
+        if (!hsnAcc.TryGetValue(key, out var acc))
         {
             acc = new HsnAcc { HsnSac = sac, Description = ledger.Name };
-            hsnAcc[sac] = acc;
+            StampKey(hsnAcc, acc, rate);
+            hsnAcc[key] = acc;
         }
         acc.Taxable += sign * value;
         acc.Cgst += sign * cgst; acc.Sgst += sign * sgst; acc.Igst += sign * igst;
@@ -1604,5 +1688,9 @@ public sealed record Gstr1(
         public decimal Igst;
         /// <summary>Σ Compensation-Cess attributed to this HSN — see <see cref="AccumulateHsn"/>'s cess block.</summary>
         public decimal Cess;
+        /// <summary>Wave 16 la — the rate group this accumulator is keyed by (an <see cref="HsnBook"/> only).</summary>
+        public int? RateBasisPoints;
+        /// <summary>Wave 16 la — the voucher this accumulator is keyed by (a voucher-keyed <see cref="HsnBook"/> only).</summary>
+        public Guid? VoucherId;
     }
 }
