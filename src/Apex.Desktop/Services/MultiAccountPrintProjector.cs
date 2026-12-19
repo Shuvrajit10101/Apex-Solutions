@@ -333,7 +333,7 @@ public static class MultiAccountPrintProjector
 
     private static PrintReport ReminderLetter(Company company, DomainLedger ledger, DateOnly asOf)
     {
-        var bills = Outstandings.OpenBillsFor(company, ledger, asOf);
+        var items = ItemsOf(company, ledger, asOf);
         // 🔴 THE ADDRESSEE AND THE SENTENCES ARE PROSE, NOT CELLS — see PrintRow.FullWidth. They used to be
         // cell 0 of this four-column grid, and ReportPdf clips every cell to its column's inner width: column 0
         // here is "Reference", ~190pt, so the line naming the counterparty was drawn
@@ -349,21 +349,20 @@ public static class MultiAccountPrintProjector
             PrintRow.Header("Reference", "Bill Date", "Due Date", "Amount Pending"),
         };
 
-        decimal total = 0m;
+        // Wave 16 lb (T2-194, IV-470): the letter's lines are EVERY open bill on its own side plus the On Account
+        // remainder, and its total is the ledger's own closing — so the listed amounts add up to the figure the
+        // letter states. It used to list natural-side bills only and total those, so a debtor's named advance or
+        // an unallocated receipt was left out and "Total outstanding" overstated what the party owes.
         int overdue = 0;
-        foreach (var b in bills)
+        foreach (var b in items.Bills)
         {
-            total += b.Pending.Amount;
-            if (b.OverdueDays(asOf) > 0) overdue++;
-            rows.Add(new PrintRow(
-                ReportPrintProjector.Ascii(b.Reference),
-                Day(b.Date),
-                Day(b.DueDate),
-                IndianFormat.Amount(b.Pending)));
+            if (!b.OppositeSide && b.OverdueDays(asOf) > 0) overdue++;
+            rows.Add(BillRow(b));
         }
+        if (items.SignedOnAccount != 0m)
+            rows.Add(OnAccountRow(items.SignedOnAccount));
 
-        rows.Add(PrintRow.Total("Total outstanding", string.Empty, string.Empty,
-            IndianFormat.AmountAlways(total)));
+        rows.Add(PrintRow.Total("Total outstanding", string.Empty, string.Empty, SignedCell(items.SignedBalance)));
         rows.Add(new PrintRow(string.Empty, string.Empty, string.Empty, string.Empty));
         rows.Add(PrintRow.FullWidthText(
             overdue > 0
@@ -390,12 +389,48 @@ public static class MultiAccountPrintProjector
         };
     }
 
+    // ------------------------------------------------------------------ the itemised balance (T2-194)
+
+    /// <summary>
+    /// The items a counterparty document lists for one party (wave 16 lb, T2-194, IV-470): EVERY open bill on its own
+    /// side (<see cref="Outstandings.AllOpenBillsFor"/> — natural-side bills AND named advances / over-settled bills,
+    /// flagged <see cref="OutstandingBill.OppositeSide"/>), the On Account remainder, and the ledger's signed closing.
+    /// By construction <c>Σ bill.SignedPending + SignedOnAccount == SignedBalance</c>, so a page that prints all three
+    /// can never list items that fail to add up to the figure it states.
+    /// </summary>
+    internal static (IReadOnlyList<OutstandingBill> Bills, decimal SignedOnAccount, decimal SignedBalance) ItemsOf(
+        Company company, DomainLedger ledger, DateOnly asOf)
+    {
+        var bills = Outstandings.AllOpenBillsFor(company, new[] { ledger }, asOf)[ledger.Id];
+        var balance = LedgerBalances.SignedClosing(company, ledger, asOf);
+        var billed = 0m;
+        foreach (var b in bills) billed += b.SignedPending;
+        return (bills, balance - billed, balance);
+    }
+
+    /// <summary>A signed figure with its side, always rendered (a zero total still reads "0.00 Dr").</summary>
+    private static string SignedCell(decimal signed) =>
+        IndianFormat.SignedAlways(Math.Abs(signed), signed < 0m ? DrCr.Credit : DrCr.Debit);
+
+    /// <summary>One open bill: its reference, dates and pending amount ON ITS OWN SIDE (an advance reads "Cr" on a
+    /// debtor's page), so the column can be added up by the reader.</summary>
+    private static PrintRow BillRow(OutstandingBill b) => new(
+        ReportPrintProjector.Ascii(b.Reference),
+        Day(b.Date),
+        Day(b.DueDate),
+        SignedCell(b.SignedPending));
+
+    /// <summary>The On Account line — money on the account that no bill carries (opening balance, unallocated
+    /// lines, explicit On Account).</summary>
+    private static PrintRow OnAccountRow(decimal signedOnAccount) =>
+        new("On Account", string.Empty, string.Empty, SignedCell(signedOnAccount));
+
     // ------------------------------------------------------------------ the confirmation of accounts
 
     private static PrintReport Confirmation(Company company, DomainLedger ledger, DateOnly asOf)
     {
         var balance = LedgerBalances.Closing(company, ledger, asOf);
-        var bills = Outstandings.OpenBillsFor(company, ledger, asOf);
+        var items = ItemsOf(company, ledger, asOf);
 
         var rows = new List<PrintRow>
         {
@@ -409,15 +444,21 @@ public static class MultiAccountPrintProjector
             new PrintRow(string.Empty, string.Empty, string.Empty, string.Empty),
         };
 
-        if (bills.Count > 0)
+        // 🔴 Wave 16 lb (T2-194, IV-470) — THE LISTED ITEMS NOW ADD UP TO THE BALANCE THIS DOCUMENT ASKS THE PARTY TO
+        // CONFIRM. It used to read Outstandings.OpenBillsFor, the NATURAL-SIDE projection, so a debtor's named advance
+        // (a Cr bill) and the On Account money were simply absent: measured on a reloaded book, "Balance per our
+        // books 6,210.58 Dr" over D-1 5,000.55 and D-2 1,111.14 (6,111.69), with ADV-9 777.77 Cr and 876.66 Dr On
+        // Account nowhere on the page. Outstandings.AllOpenBillsFor (census 11.9, IV-454) is the projection that
+        // keeps the opposite-side bills; the On Account line is the remainder of the ledger's own closing, the same
+        // rule Ledger Outstandings uses (PartyOutstandings.SignedOnAccount). Outstandings.cs is not changed.
+        if (items.Bills.Count > 0)
         {
             rows.Add(PrintRow.Header("Reference", "Bill Date", "Due Date", "Amount Pending"));
-            foreach (var b in bills)
-                rows.Add(new PrintRow(
-                    ReportPrintProjector.Ascii(b.Reference),
-                    Day(b.Date),
-                    Day(b.DueDate),
-                    IndianFormat.Amount(b.Pending)));
+            foreach (var b in items.Bills)
+                rows.Add(BillRow(b));
+            if (items.SignedOnAccount != 0m)
+                rows.Add(OnAccountRow(items.SignedOnAccount));
+            rows.Add(PrintRow.Total("Total", string.Empty, string.Empty, SignedCell(items.SignedBalance)));
             rows.Add(new PrintRow(string.Empty, string.Empty, string.Empty, string.Empty));
         }
 

@@ -107,6 +107,11 @@ public enum Screen
     ExportMenu,
     ShareMenu,
 
+    // Census 4.17, wave 16 lb (T2-198) — Ctrl+J (Exception Reports) over the Memorandum Register: a MENU column of
+    // the register's two exception views, treated as an action menu (IsActionMenuColumn) so no bare-letter report
+    // arm can claim a key while it is up.
+    MemorandumExceptionReportsMenu,
+
     // 14.2 — Switch To (Ctrl+G): the jump-anywhere destination list. Its own screen id (not a mode on the
     // Gateway) because it owns the keyboard while it is up: bare letters TYPE INTO ITS PREFIX FILTER rather
     // than activating a menu hotkey, which is the one thing the cascade's own columns do not do.
@@ -3964,7 +3969,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// vendor documents no menu-to-menu route.</para>
     /// </summary>
     public bool IsActionMenuColumn =>
-        CurrentScreen is Screen.ChangeViewMenu or Screen.PrintMenu or Screen.ExportMenu or Screen.ShareMenu;
+        CurrentScreen is Screen.ChangeViewMenu or Screen.PrintMenu or Screen.ExportMenu or Screen.ShareMenu
+            or Screen.MemorandumExceptionReportsMenu;   // wave 16 lb — the register's Ctrl+J menu
 
     /// <summary>
     /// True only while the report page is the <b>ACTIVE COLUMN</b> — the operator is standing ON the report, not
@@ -4668,12 +4674,74 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (Company is null) return;                         // saved views are scoped to a company
         if (CurrentScreen == Screen.ChangeViewMenu) return;  // re-press must not stack a second
 
+        // Census 4.17, wave 16 lb (T2-198): on the Memorandum Register the vendor lists the register's own views in
+        // this menu — "press Ctrl+H (Change View) and select Columnar" and "press Ctrl+H and select Extract"
+        // (help.tallysolutions.com/memorandum-voucher/, last updated 2026-10-22, by content). They come first;
+        // every other report gets exactly the three shared rows.
+        IReadOnlyList<(string, Action)>? reportViews = Reports is { Kind: ReportKind.MemorandumRegister }
+            ? new (string, Action)[]
+            {
+                (ChangeViewMenu.ColumnarVerb, () => ChooseMemorandumView(Screen.ChangeViewMenu, MemorandumRegisterView.Columnar)),
+                (ChangeViewMenu.ExtractVerb, () => ChooseMemorandumView(Screen.ChangeViewMenu, MemorandumRegisterView.Extract)),
+            }
+            : null;
+
         PushMenuColumn(
             ChangeViewMenu.BuildColumn(
                 savedViews: () => { PopMenuColumn(Screen.ChangeViewMenu); OpenSavedViews(); },
                 deleteSavedViews: () => { PopMenuColumn(Screen.ChangeViewMenu); OpenSavedViews(forDeletion: true); },
-                showOriginalView: () => { PopMenuColumn(Screen.ChangeViewMenu); ShowOriginalReportView(); }),
+                showOriginalView: () => { PopMenuColumn(Screen.ChangeViewMenu); ShowOriginalReportView(); },
+                reportViews),
             Screen.ChangeViewMenu);
+    }
+
+    /// <summary>Pops the menu column <paramref name="menuScreen"/> names, then switches the Memorandum Register
+    /// underneath it to <paramref name="view"/> (wave 16 lb). Pop first, act second — the rule every row of these
+    /// menus obeys (see <see cref="PopMenuColumn"/>), so the view lands on the report the operator was standing on.</summary>
+    private void ChooseMemorandumView(Screen menuScreen, MemorandumRegisterView view)
+    {
+        PopMenuColumn(menuScreen);
+        if (Reports is { Kind: ReportKind.MemorandumRegister } memo)
+        {
+            memo.SetMemorandumView(view);
+            ScreenTitle = memo.Title;
+            BuildButtonBar();
+        }
+    }
+
+    /// <summary>
+    /// <b>F8 (Columnar) on the Memorandum Register</b> (census 4.17, wave 16 lb). Vendor, verbatim
+    /// (help.tallysolutions.com/memorandum-voucher/): <i>"To view the Voucher Register in column-based format, press
+    /// F8 (Columnar)"</i>. F8 again returns to the register (ours, IV-471). A no-op on every other screen.
+    /// </summary>
+    public void ReportToggleMemorandumColumnar()
+    {
+        if (!IsMemorandumRegisterReport) return;
+        Reports!.ToggleMemorandumColumnar();
+        ScreenTitle = Reports.Title;
+        BuildButtonBar();
+    }
+
+    /// <summary>
+    /// <b>Ctrl+J (Exception Reports) on the Memorandum Register</b> (census 4.17, wave 16 lb). Vendor, verbatim
+    /// (help.tallysolutions.com/memorandum-voucher/, last updated 2026-10-22): <i>"To view the list of cancelled
+    /// vouchers and post-dated vouchers, press Ctrl+J (Exception Reports)."</i> Opens a menu column of exactly those
+    /// two; choosing one re-projects the register in place (month or list level alike). Refuses off the register and
+    /// while any column is stacked over it (<see cref="IsMemorandumRegisterReport"/> is <c>Screen.Report</c> only),
+    /// so a re-press never stacks a second menu.
+    /// </summary>
+    public void OpenMemorandumExceptionReports()
+    {
+        if (!IsMemorandumRegisterReport || Company is null) return;
+
+        var column = new GatewayColumn("Exception Reports");
+        column.Add(new MenuItemViewModel("Cancelled Vouchers",
+            () => ChooseMemorandumView(Screen.MemorandumExceptionReportsMenu, MemorandumRegisterView.Cancelled),
+            string.Empty, kind: MenuItemKind.Action));
+        column.Add(new MenuItemViewModel("Post-Dated Vouchers",
+            () => ChooseMemorandumView(Screen.MemorandumExceptionReportsMenu, MemorandumRegisterView.PostDated),
+            string.Empty, kind: MenuItemKind.Action));
+        PushMenuColumn(column, Screen.MemorandumExceptionReportsMenu);
     }
 
     /// <summary>
@@ -4689,6 +4757,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public void ShowOriginalReportView()
     {
         if (Reports is not { } report) return;
+        // Wave 16 lb: on the Memorandum Register a non-original VIEW (Columnar, Extract, Ctrl+J lists) is undone in
+        // place, so a month's list level stays on that month rather than jumping back to the month-wise register.
+        if (report.Kind == ReportKind.MemorandumRegister && report.MemorandumView != MemorandumRegisterView.Register)
+        {
+            report.SetMemorandumView(MemorandumRegisterView.Register);
+            ScreenTitle = report.Title;
+            BuildButtonBar();
+            return;
+        }
         OpenReport(report.Kind);
     }
 
@@ -12633,11 +12710,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (Company.FindVoucher(id) is not { } voucher) return false;
 
+        // Wave 16 lb — Ctrl+J > Cancelled Vouchers lists cancelled memoranda, so a cancelled one IS now reachable
+        // under bare C. A cancelled memo affects nothing; converting it would post a real voucher out of an entry the
+        // operator cancelled. Refused by name.
+        if (voucher.Cancelled)
+        {
+            RaiseLifecycleNotice($"{VoucherLabel(voucher)} is cancelled; a cancelled memorandum is not converted.");
+            return false;
+        }
+
         // Not a memorandum. Unreachable through the register's own rows (it lists memoranda only) but this door is
         // public and the engine's refusal would otherwise surface as a bare exception message.
         if (Company.FindVoucherType(voucher.TypeId) is not { BaseType: VoucherBaseType.Memorandum })
         {
             RaiseLifecycleNotice($"{VoucherLabel(voucher)} is not a memorandum; only memoranda are converted.");
+            return false;
+        }
+
+        // Wave 16 lb finish (IV-474) — the bare-C sibling of IV-468. ConvertToRegular always posts postDated: false,
+        // so a post-dated memo converted from this chooser lost its mark without a word — and Ctrl+J > Post-Dated
+        // Vouchers now lists exactly those memos under this key. Refused by name, the alteration screen's own rule.
+        if (voucher.PostDated)
+        {
+            RaiseLifecycleNotice($"{VoucherLabel(voucher)} is marked post-dated; converting would lose the mark. "
+                + "Press Enter to open it, press Ctrl+T to clear the mark, convert, then mark the converted voucher.");
             return false;
         }
 
@@ -16052,7 +16148,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else
             ButtonBar.Add(new ButtonBarItem("F6", "Receipt", () => OpenVoucherFromTypeKey(VoucherBaseType.Receipt), hasCompany));
         ButtonBar.Add(new ButtonBarItem("F7", "Journal", () => OpenVoucherFromTypeKey(VoucherBaseType.Journal), hasCompany));
-        ButtonBar.Add(new ButtonBarItem("F8", "Sales", () => OpenVoucherFromTypeKey(VoucherBaseType.Sales), hasCompany));
+        // Census 4.17, wave 16 lb: on the Memorandum Register F8 is the vendor's "Columnar" (the window's report-scoped
+        // F8 arm fires ReportToggleMemorandumColumnar there). ONE F8 row: the shell's lookup takes the first match.
+        if (IsMemorandumRegisterReport)
+            ButtonBar.Add(new ButtonBarItem("F8",
+                Reports is { IsMemorandumColumnar: true } ? "Register" : "Columnar", ReportToggleMemorandumColumnar, true));
+        else
+            ButtonBar.Add(new ButtonBarItem("F8", "Sales", () => OpenVoucherFromTypeKey(VoucherBaseType.Sales), hasCompany));
         ButtonBar.Add(new ButtonBarItem("F9", "Purchase", () => OpenVoucherFromTypeKey(VoucherBaseType.Purchase), hasCompany));
 
         // Ctrl+L — mark the in-progress voucher Optional (only while entering a real voucher). v69 (census 5.7):
@@ -16200,6 +16302,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (IsDayBookReport)
             ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenExceptionReportsPicker,
                 !IsDayBookRowHidden));   // same IV-31 rule — the door refuses while a picker column is on top
+        // Census 4.17, wave 16 lb — the Memorandum Register's own two exception views (cancelled, post-dated).
+        else if (Reports is { Kind: ReportKind.MemorandumRegister })
+            ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenMemorandumExceptionReports,
+                IsMemorandumRegisterReport));
         else
             ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenExceptionReports,
                 IsChartOfAccountsScreen));

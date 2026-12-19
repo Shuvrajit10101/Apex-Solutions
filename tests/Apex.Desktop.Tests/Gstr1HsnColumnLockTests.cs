@@ -36,6 +36,7 @@ namespace Apex.Desktop.Tests;
 public sealed class Gstr1HsnColumnLockTests
 {
     private static readonly XNamespace Av = "https://github.com/avaloniaui";
+    private static readonly XNamespace XamlNs = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     /// <summary>Measured Consolas advances: the colHdr style is 12pt, the data cells 11.5pt.</summary>
     private const double HeaderAdvance = 6.5977;
@@ -72,6 +73,13 @@ public sealed class Gstr1HsnColumnLockTests
         foreach (var grid in Doc.Value.Root!.DescendantsAndSelf().Where(e => e.Name == Av + "Grid"))
         {
             if ((string?)grid.Attribute("ColumnDefinitions") is not { } spec) continue;
+
+            // Wave 16 lb: the Memorandum Register's COLUMNAR template (inside the Grid named
+            // "MemorandumColumnarGrid") also binds Col9 — its fifth ledger slot — so "Col9 exists only for the
+            // GSTR-1 Cess column" is no longer true of the whole file. Excluded by that ancestor's NAME, so the
+            // count below still measures exactly the GSTR-1 twins.
+            if (grid.AncestorsAndSelf().Any(a => (string?)a.Attribute(XamlNs + "Name") == "MemorandumColumnarGrid"))
+                continue;
 
             // The GSTR-1 table is the one whose first column is the shared "Party / HSN" header, or whose
             // template binds Col9 — the cell that exists only for this grid's Cess column.

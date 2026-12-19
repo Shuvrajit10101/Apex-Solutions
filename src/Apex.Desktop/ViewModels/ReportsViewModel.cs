@@ -878,7 +878,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// actually renders — which fails on any future family added to a builder and forgotten here.</para></summary>
     public bool IsAccountingReport => !IsInventoryReport && !IsGstReport && !IsStatutoryReport
         && !IsPayrollReport && !IsWideMatrixReport
-        && !IsVatComputation && !IsCstForms && !IsGstAnnualComputation;
+        && !IsVatComputation && !IsCstForms && !IsGstAnnualComputation
+        && !IsMemorandumColumnar;   // wave 16 lb: the Columnar view renders through the generic Col cells
 
     // ---- statutory-report layout flags (drive which statutory DataTemplate the view shows; Phase 7 slice 8) ----
     // The TDS and TCS reports mirror each other, so each pair shares a column layout; the header labels that differ
@@ -959,7 +960,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// inside a column-captions change. Until then this flag names the PANE it gates, not one family.</para>
     /// </summary>
     public bool ShowSingleInventoryGrid =>
-        (IsInventoryReport || IsVatComputation || IsCstForms) && !IsComparative;
+        (IsInventoryReport || IsVatComputation || IsCstForms || IsMemorandumColumnar) && !IsComparative;
 
     /// <summary>Show the GST grids — a GST report (GST reports are never comparative).</summary>
     public bool ShowGstGrid => IsGstReport;
@@ -3070,7 +3071,11 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // alteration screen (rather than the read-only detail) on Enter is ours (IV-449). The total and the
             // empty-state rows carry neither key, so Enter stays a safe no-op on them. ----
             case ReportKind.MemorandumRegister:
-                if (row.DrillVoucherId != Guid.Empty)
+                // Wave 16 lb: a CANCELLED memo (Ctrl+J > Cancelled Vouchers) opens read-only — it is not altered
+                // or converted from here.
+                if (row.DrillVoucherId != Guid.Empty && MemorandumView == MemorandumRegisterView.Cancelled)
+                    DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillVoucherId != Guid.Empty)
                     AlterVoucherRequested?.Invoke(row.DrillVoucherId);
                 else if (row.DrillPeriod is { } memoMonth)
                     DrillToRegisterMonthRequested?.Invoke(Kind, memoMonth.From, memoMonth.To);
@@ -5922,8 +5927,22 @@ public sealed partial class ReportsViewModel : ViewModelBase
     private void BuildMemorandumRegister()
     {
         var period = StatementPeriod;
-        var report = MemorandumRegister.Build(_company, period.From, period.To);
         IsTwoColumn = false;
+        switch (MemorandumView)
+        {
+            case MemorandumRegisterView.Columnar: BuildMemorandumColumnar(period); return;
+            case MemorandumRegisterView.Extract: BuildMemorandumExtract(period); return;
+            case MemorandumRegisterView.Cancelled:
+                BuildMemorandumExceptionList(period, MemorandumScope.Cancelled, "Cancelled Vouchers",
+                    "No cancelled memorandum vouchers in this period.");
+                return;
+            case MemorandumRegisterView.PostDated:
+                BuildMemorandumExceptionList(period, MemorandumScope.PostDated, "Post-Dated Vouchers",
+                    "No post-dated memorandum vouchers in this period.");
+                return;
+        }
+
+        var report = MemorandumRegister.Build(_company, period.From, period.To);
 
         if (!_registerVoucherLevel)
         {
@@ -5996,6 +6015,221 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
         if (report.Rows.Count == 0)
             Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
+        else
+            Rows.Add(ReportRow.Total("Total", report.Total));
+    }
+
+    // ---- Census 4.17, wave 16 track lb (T2-198) — THE VENDOR'S THREE VIEWS ON THE MEMORANDUM REGISTER. ----
+    //
+    // help.tallysolutions.com/memorandum-voucher/ (last updated 2026-10-22), opened by content: "To view the Voucher
+    // Register in column-based format, press F8 (Columnar) and enable the options you want to view.", "Alternatively,
+    // press Ctrl+H (Change View) and select Columnar.", "To view the extract of all Memorandum vouchers, press Ctrl+H
+    // and select Extract." and "To view the list of cancelled vouchers and post-dated vouchers, press Ctrl+J
+    // (Exception Reports)." Each view is a re-projection of THIS report (same kind, same period, same cascade column),
+    // so it works on the month level and on a month's list level alike; on either it covers that level's own period.
+    // The views list vouchers, not months, so a month row exists only in the Register view.
+
+    /// <summary>The view this register is showing (wave 16 lb). <see cref="MemorandumRegisterView.Register"/> on open.</summary>
+    public MemorandumRegisterView MemorandumView { get; private set; } = MemorandumRegisterView.Register;
+
+    /// <summary>True while this is the Memorandum Register in its Columnar view — the one view that renders through
+    /// the generic <c>Col1..Col9</c> grid (<see cref="IsAccountingReport"/> is false for it).</summary>
+    public bool IsMemorandumColumnar =>
+        Kind == ReportKind.MemorandumRegister && MemorandumView == MemorandumRegisterView.Columnar;
+
+    /// <summary>The Columnar view's ledger-column captions, slots 5..9 (<c>Col5..Col9</c>); empty when the slot is
+    /// unused. Slot 9 reads <see cref="MemorandumOtherLedgersCaption"/> when the memoranda touch more than five
+    /// ledgers.</summary>
+    public string MemoColumnarHeader5 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col6</c>.</summary>
+    public string MemoColumnarHeader6 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col7</c>.</summary>
+    public string MemoColumnarHeader7 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col8</c>.</summary>
+    public string MemoColumnarHeader8 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col9</c>.</summary>
+    public string MemoColumnarHeader9 { get; private set; } = string.Empty;
+
+    /// <summary>The caption of the fifth ledger slot when more than five ledgers are touched: it carries the NET of
+    /// every ledger beyond the first four, so each row still foots (ours, IV-471).</summary>
+    public const string MemorandumOtherLedgersCaption = "Other Ledgers";
+
+    /// <summary>The number of ledger slots the Columnar grid has (<c>Col5..Col9</c>).</summary>
+    private const int MemoColumnarLedgerSlots = 5;
+
+    /// <summary>
+    /// Switches this register to <paramref name="view"/> and re-projects it in place. A no-op on any other report.
+    /// The highlight is cleared, because the rows it pointed at are gone.
+    /// </summary>
+    public void SetMemorandumView(MemorandumRegisterView view)
+    {
+        if (Kind != ReportKind.MemorandumRegister) return;
+        MemorandumView = view;
+        SelectedRow = null;
+        Rows.Clear();
+        BuildMemorandumRegister();
+        OnPropertyChanged(nameof(MemorandumView));
+        OnPropertyChanged(nameof(IsMemorandumColumnar));
+        OnPropertyChanged(nameof(IsAccountingReport));
+        OnPropertyChanged(nameof(ShowSingleAccountingGrid));
+        OnPropertyChanged(nameof(ShowSingleInventoryGrid));
+        OnPropertyChanged(nameof(IsTwoColumn));
+        OnPropertyChanged(nameof(MemoColumnarHeader5));
+        OnPropertyChanged(nameof(MemoColumnarHeader6));
+        OnPropertyChanged(nameof(MemoColumnarHeader7));
+        OnPropertyChanged(nameof(MemoColumnarHeader8));
+        OnPropertyChanged(nameof(MemoColumnarHeader9));
+    }
+
+    /// <summary>F8 on the register: Columnar, and F8 again back to the register (the key toggles, as the vendor's
+    /// F8 "Columnar" button does on its other registers — the toggle-back half is ours, IV-471).</summary>
+    public void ToggleMemorandumColumnar() =>
+        SetMemorandumView(MemorandumView == MemorandumRegisterView.Columnar
+            ? MemorandumRegisterView.Register
+            : MemorandumRegisterView.Columnar);
+
+    private static string SignedMemoCell(decimal signed) =>
+        signed == 0m ? string.Empty
+            : IndianFormat.SignedAlways(Math.Abs(signed), signed < 0m ? DrCr.Credit : DrCr.Debit);
+
+    private void SetMemoColumnarHeaders(IReadOnlyList<string> captions)
+    {
+        string At(int i) => i < captions.Count ? captions[i] : string.Empty;
+        MemoColumnarHeader5 = At(0);
+        MemoColumnarHeader6 = At(1);
+        MemoColumnarHeader7 = At(2);
+        MemoColumnarHeader8 = At(3);
+        MemoColumnarHeader9 = At(4);
+        // Wave 16 lb review R1: notified HERE, on every build, not only by SetMemorandumView. Alt+F2 (SetPeriod), F2,
+        // and the Show(Kind) that follows an alteration or a conversion re-slot the ledgers through this method too;
+        // without these the realised header kept the previous build's captions, so a figure stood under the wrong
+        // ledger's name (measured: Courier 100.01 Dr under "Office Rent" after Alt+F2).
+        OnPropertyChanged(nameof(MemoColumnarHeader5));
+        OnPropertyChanged(nameof(MemoColumnarHeader6));
+        OnPropertyChanged(nameof(MemoColumnarHeader7));
+        OnPropertyChanged(nameof(MemoColumnarHeader8));
+        OnPropertyChanged(nameof(MemoColumnarHeader9));
+    }
+
+    /// <summary>Columnar: Date | Vch No. | Particulars | Amount | one column per ledger (net Dr/Cr per memo).</summary>
+    private void BuildMemorandumColumnar(PeriodRange period)
+    {
+        var columnar = MemorandumRegister.BuildColumnar(_company, period.From, period.To);
+        Title = "Memorandum Register (Columnar)";
+        Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
+
+        // Slots: up to five ledgers each in its own column; beyond five, the first four and an "Other Ledgers" net.
+        var overflow = columnar.Ledgers.Count > MemoColumnarLedgerSlots;
+        var shown = overflow
+            ? columnar.Ledgers.Take(MemoColumnarLedgerSlots - 1).ToList()
+            : columnar.Ledgers.ToList();
+        var captions = shown.Select(l => l.Name).ToList();
+        if (overflow) captions.Add(MemorandumOtherLedgersCaption);
+        SetMemoColumnarHeaders(captions);
+
+        decimal Slot(IReadOnlyDictionary<Guid, decimal> net, int slot)
+        {
+            if (slot < shown.Count) return net.TryGetValue(shown[slot].LedgerId, out var n) ? n : 0m;
+            if (!overflow || slot != shown.Count) return 0m;
+            var rest = 0m;
+            foreach (var (id, amount) in net)
+                if (!shown.Any(l => l.LedgerId == id)) rest += amount;
+            return rest;
+        }
+
+        var totals = new decimal[MemoColumnarLedgerSlots];
+        foreach (var r in columnar.Rows)
+        {
+            var cells = new string[MemoColumnarLedgerSlots];
+            for (var i = 0; i < MemoColumnarLedgerSlots; i++)
+            {
+                var v = Slot(r.SignedByLedger, i);
+                totals[i] += v;
+                cells[i] = SignedMemoCell(v);
+            }
+            Rows.Add(new ReportRow
+            {
+                Col1 = FormatDate(r.Voucher.Date),
+                Col2 = r.Voucher.FormattedNumber,
+                Col3 = r.Voucher.PartyOrParticulars ?? string.Empty,
+                Col4 = IndianFormat.Amount(r.Voucher.Amount),
+                Col5 = cells[0], Col6 = cells[1], Col7 = cells[2], Col8 = cells[3], Col9 = cells[4],
+                // Same handle as the list level: Enter alters, bare C converts (the convert verb reads this id).
+                DrillVoucherId = r.Voucher.VoucherId,
+            });
+        }
+
+        if (columnar.Rows.Count == 0)
+        {
+            Rows.Add(new ReportRow
+            {
+                Particulars = "No memorandum vouchers in this period.",
+                Col1 = "No memorandum vouchers in this period.",
+                IsHeader = true,
+            });
+            return;
+        }
+
+        Rows.Add(new ReportRow
+        {
+            Col3 = "Total",
+            Col4 = IndianFormat.AmountAlways(columnar.Total),
+            Col5 = SignedMemoCell(totals[0]), Col6 = SignedMemoCell(totals[1]), Col7 = SignedMemoCell(totals[2]),
+            Col8 = SignedMemoCell(totals[3]), Col9 = SignedMemoCell(totals[4]),
+            IsTotal = true,
+        });
+    }
+
+    /// <summary>Extract: one row per ledger with the gross debit and credit the period's memoranda post to it; the
+    /// totals equal the register's own total on both sides.</summary>
+    private void BuildMemorandumExtract(PeriodRange period)
+    {
+        var extract = MemorandumRegister.BuildExtract(_company, period.From, period.To);
+        Title = "Memorandum Register (Extract)";
+        Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
+        IsTwoColumn = true;
+
+        if (extract.Count == 0)
+        {
+            Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
+            return;
+        }
+
+        var dr = Money.Zero;
+        var cr = Money.Zero;
+        foreach (var r in extract)
+        {
+            Rows.Add(ReportRow.DrCrLine(r.LedgerName, r.Debit, r.Credit));
+            dr += r.Debit;
+            cr += r.Credit;
+        }
+        Rows.Add(ReportRow.DrCrTotal("Grand Total", dr, cr));
+    }
+
+    /// <summary>Ctrl+J: the cancelled, or the post-dated, memoranda of the period, listed as the list level lists
+    /// them. A cancelled row drills to the read-only voucher detail (it cannot be altered or converted); a
+    /// post-dated row opens in alteration like any live memo, but bare C on it is refused by name (IV-474: the
+    /// conversion would drop the mark).</summary>
+    private void BuildMemorandumExceptionList(PeriodRange period, MemorandumScope scope, string heading, string empty)
+    {
+        var report = MemorandumRegister.Build(_company, period.From, period.To, scope);
+        Title = $"Memorandum Register — {heading}";
+        Subtitle = $"{CompanyName}  —  memorandum vouchers for {FormatDate(period.From)} to {FormatDate(period.To)}";
+
+        foreach (var r in report.Rows)
+            Rows.Add(new ReportRow
+            {
+                Particulars = $"{FormatDate(r.Date)}  Memo No. {r.FormattedNumber}",
+                Secondary = scope == MemorandumScope.Cancelled
+                    ? "(Cancelled) " + (r.PartyOrParticulars ?? string.Empty)
+                    : r.PartyOrParticulars ?? string.Empty,
+                Amount = IndianFormat.Amount(r.Amount),
+                IsCancelled = scope == MemorandumScope.Cancelled,
+                DrillVoucherId = r.VoucherId,
+            });
+
+        if (report.Rows.Count == 0)
+            Rows.Add(new ReportRow { Particulars = empty, IsHeader = true });
         else
             Rows.Add(ReportRow.Total("Total", report.Total));
     }
