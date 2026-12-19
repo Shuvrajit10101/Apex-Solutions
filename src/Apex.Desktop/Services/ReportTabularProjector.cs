@@ -296,7 +296,7 @@ public static class ReportTabularProjector
             var particulars = TabularCell.Text(ReportColumnBands.AccountingLabel(r));
             cells = vm.IsTwoColumn
                 ? new[] { particulars, MoneyCell(r.Debit), MoneyCell(r.Credit) }
-                : new[] { particulars, MoneyCell(r.Amount) };
+                : new[] { particulars, BillDetailAwareAmount(r) };
         }
         else
         {
@@ -321,6 +321,20 @@ public static class ReportTabularProjector
     /// Number so the spreadsheet sums it (never the formatted display string).</summary>
     private static TabularCell MoneyCell(string formatted)
         => TryParseAmount(formatted, out var value) ? TabularCell.Number(value) : TabularCell.Empty;
+
+    /// <summary>
+    /// Wave 16 (track lc, finish pass) — the single Amount cell of an accounting row. A bill's TRANSACTION-DETAIL row
+    /// (shown in place under an expanded bill on Overdue Receivables / Payables, IV-479) reads "7,777.77 Dr" /
+    /// "2,222.21 Cr": the side is part of the figure, and <see cref="MoneyCell"/> refuses any letter, so before this
+    /// the detail's money was exported as an EMPTY cell while the screen and the print showed it (measured:
+    /// <c>LcBillDetailEgressTests.Overdue_receivables_csv_carries_the_expanded_details_and_a_rebuild_collapses_them</c>
+    /// failed on "7777.77"). Such a row now travels as the text the screen shows, as a matrix band's unparseable
+    /// cell already does. Every other row is unchanged.
+    /// </summary>
+    private static TabularCell BillDetailAwareAmount(ReportRow r)
+        => r.IsBillTransaction && !TryParseAmount(r.Amount, out _) && !string.IsNullOrWhiteSpace(r.Amount)
+            ? TabularCell.Text(r.Amount)
+            : MoneyCell(r.Amount);
 
     private static int MaxUsedGenericCells(ReportsViewModel vm)
     {

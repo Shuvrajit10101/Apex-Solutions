@@ -427,11 +427,15 @@ public sealed class OverdueExceptionReportsTests : IDisposable
     // ================================================================ drill (real Enter)
 
     /// <summary>
-    /// 🔴 Enter on a BILL row opens the voucher that raised that bill; Enter on a PARTY row opens that party's
-    /// ledger vouchers. Both through the real key on a shown window.
+    /// 🔴 Enter on a BILL row shows its transaction details IN PLACE, and Enter on the invoice's detail row opens
+    /// it in alteration (wave 16, track lc — this replaced the IV-246 drill that opened the invoice's read-only
+    /// detail in a new column; vendor, help.tallysolutions.com/manage-receivables-outstanding-tally/, by content
+    /// 2026-12-08: "Select any outstanding line and press Enter to show/hide the transaction details." and "Press
+    /// Enter on the transaction details to view the voucher in alteration mode."). Enter on a PARTY row still opens
+    /// that party's ledger vouchers. Both through the real key on a shown window.
     /// </summary>
     [AvaloniaFact]
-    public void Enter_on_a_bill_row_opens_its_voucher_and_on_a_party_row_opens_the_ledger()
+    public void Enter_on_a_bill_row_shows_its_transactions_and_on_a_party_row_opens_the_ledger()
     {
         var f = Build("Overdue Drill");
         var window = new MainWindow { DataContext = f.Vm, Width = 1440, Height = 900 };
@@ -450,9 +454,20 @@ public sealed class OverdueExceptionReportsTests : IDisposable
         window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
         Pump(window);
 
-        Assert.Equal(Screen.VoucherDetail, f.Vm.CurrentScreen);
-        Assert.Equal(f.Inv3, f.Vm.VoucherDetail!.VoucherId);
-        Assert.Equal(before + 1, f.Vm.Columns.Count);
+        // In place: no new column, the screen stays on the report, the bill's invoice is the row under it.
+        Assert.Equal(Screen.Report, f.Vm.CurrentScreen);
+        Assert.Equal(before, f.Vm.Columns.Count);
+        var at = f.Vm.Reports!.Rows.IndexOf(billRow);
+        var invoiceRow = f.Vm.Reports!.Rows[at + 1];
+        Assert.True(invoiceRow.IsBillTransaction);
+        Assert.Equal(f.Inv3, invoiceRow.DrillVoucherId);
+
+        f.Vm.Reports!.SelectedRow = invoiceRow;
+        Pump(window);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Pump(window);
+        Assert.Equal(Screen.VoucherEntry, f.Vm.CurrentScreen);
+        Assert.Equal(f.Inv3, f.Vm.VoucherEntry!.AlteringVoucherId);
 
         f.Vm.Back();
         Pump(window);

@@ -3604,6 +3604,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return true;
         }
 
+        // Wave 16 (lc, T2-195 / T2-199): a MATRIX report (Bills Receivable / Payable, the credit-note finder …) keeps
+        // its highlight on SelectedMatrixRow, not SelectedRow. A bill row shows / hides its transaction details, a
+        // transaction row opens its voucher in alteration. A row with no key declines, so Enter falls through exactly
+        // as it did before this arm existed.
+        if (CurrentScreen == Screen.Report && Reports is { IsPayrollMatrix: true } matrix
+            && matrix.ActivateSelectedMatrixRow())
+            return true;
+
         return false;
     }
 
@@ -14124,6 +14132,18 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (IsMemorandumRegisterReport)
         {
             Reports!.MoveMemorandumRegisterHighlight(direction);
+            return;
+        }
+
+        // Wave 16 (track lc, T2-195): EVERY OTHER REPORT PAGE. Before this arm the Memorandum Register above was the
+        // only report the arrows moved on; on Day Book, Trial Balance, Bills Receivable and the rest the keys fell to
+        // the IsGatewayCascade branch below, which returns without acting on a page column — so the row Enter drills
+        // could not be reached from the keyboard. Same placement rule as the page-column arms above. No active-column
+        // guard: every opener sets ActiveColumnIndex to the LAST column, and Left pops (Back) rather than moving into
+        // an earlier column, so while the report is the live page it is always the active column.
+        if (IsLiveReportPage)
+        {
+            Reports!.MoveReportHighlight(direction);
             return;
         }
 
