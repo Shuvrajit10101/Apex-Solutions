@@ -3314,3 +3314,34 @@ MEDIUM (holds 11.13).
 **▶ NEXT.** Cut wave 16. Cheapest row moves: `T2-199` (in-place expand/collapse on outstandings, regrades 11.13 and
 helps 11.9) and `T2-198` (register F8/Ctrl+H/Ctrl+J, regrades 4.17); `T2-195` underpins every "Enter drills" grade.
 **v74 is the next free migration.** Evidence: `Apex-Review-Artifacts/w15land/census.md`.
+
+## 2026-12-19 — PLAN WAVE 16 (A12): FOUR TRACKS LANDED (PRs #231-#234), CENSUS GRADED — `C=88` UNCHANGED, SCHEMA STAYS **v73**
+
+**▶ WHAT LANDED** (all merged before this census; `origin/main` `b279175`). `la` (GST Annual Computation: drill-down, F5
+Summary / Registration Period View, one HSN row per rate; `IV-458`..`IV-465`) **PR #231**, merge `48b9c05`. `lc` (Up/Down
+on report pages, a bill's transactions shown and hidden in place, finder drill; `IV-478`..`IV-482`) **PR #233**, merge
+`0a9a2ca`. `lb` (Memorandum Register F8 / Ctrl+H / Ctrl+J, conversion guards, itemised Confirmation of Accounts;
+`IV-468`..`IV-474`) **PR #232**, merge `84d90ed`. `ld` (value-only price-revision debit note, Rule 47A self-invoice on the
+Accounting Invoice, e-Way Bill on a mixed note; `IV-488`..`IV-497`) **PR #234**, merge `b279175`. Verdicts READY
+(`Apex-Review-Artifacts/w16-verify5-la.json`, `w16-verify-lc.json`, `w16-review5-lb.json`, `w16land/review-ld-fix.json`).
+**`main` gate, local and on all three CI legs: 891/3301/498/5781**, 0 failed, 0 skipped.
+
+**▶ GRADES (A12's, on `main` `b279175`).** Awk before and after: **`TOTAL rows=219 C=88 P=126 A=5 U=0 sum=219`**.
+**NO ROW MOVED. The `COMPLETE` proposal on 11.13 (builder, reviewer) is REFUSED.** The in-place show/hide is built and
+proven, but the vendor page (re-read by A12, last updated 2026-12-16) also says Enter on a detail opens the voucher in
+alteration, and ours refuses sales item invoices and accounting invoices (`T2-199`, lands with `T2-11`); and F12
+(Configure) sets the values shown, where ours offers the period only (`T2-206`). **Held `PARTIAL`:** 4.17 (only the F8
+options step is left, `T2-198`), 6.12 (O2-O4 struck, O1 struck with residuals; `T2-200`, `T2-201`), 11.9, 12.7 (`IV-164`).
+
+**▶ T2 REGISTER.** **Closed:** `T2-176`, `T2-192`, `T2-194`, `T2-196`, `T2-197`. **Narrowed, still open:** `T2-195`
+MEDIUM (matrix highlight not scrolled into view; some panes paint none), `T2-198` LOW, `T2-199` MEDIUM. **Filed:**
+`T2-200` MEDIUM (annual computation: Total Vouchers, supply breakup, Table 7 drill; holds 6.12), `T2-201` LOW (Type of
+Supply on HSN rows; holds 6.12), `T2-202` LOW (e-Way residuals L1-L4 on a mixed debit note; `IV-496`'s wording corrected),
+`T2-203` MEDIUM (**pre-existing data loss: altering an item invoice blanks the Cost Tracking No. of goods rows**),
+`T2-204` LOW (engine converts a post-dated memo), `T2-205` LOW (stale vendor quotes in `ReportsViewModel.Drill`),
+`T2-206` MEDIUM (F12 values on outstandings; holds 11.13), `T2-207` LOW (Rule 47A never read by content).
+
+**▶ NEXT.** Cut wave 17. `T2-203` first (silent data loss). Cheapest row move: `T2-198` (one step holds 4.17). `T2-11`
+(list-rate column, a migration) unblocks `T2-199` and helps 5.1; with `T2-206` it regrades 11.13. **v74 is the next free
+migration.** Evidence: `Apex-Review-Artifacts/w16land/census.md`. ⚠️ Four parallel Desktop gates exhausted this machine:
+run one gate at a time under `.apex-cache/gate.lock`, and run review agents one after another.
