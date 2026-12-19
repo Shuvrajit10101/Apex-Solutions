@@ -148,6 +148,30 @@ public sealed class ReportRow
     public Guid DrillGroupId { get; init; }
 
     /// <summary>
+    /// Census 11.9 / 11.13 (wave 16, track lc) — the party ledger of the OUTSTANDING BILL this row stands for, set
+    /// together with <see cref="BillReference"/> on a bill row of Overdue Receivables / Payables and Ledger
+    /// Outstandings. Enter on such a row shows / hides the bill's transaction details IN PLACE (vendor,
+    /// help.tallysolutions.com/manage-receivables-outstanding-tally/, by content, last updated 2026-11-23: <i>"Select
+    /// any outstanding line and press Enter to show/hide the transaction details."</i>). <see cref="Guid.Empty"/> on
+    /// every other row and report.
+    /// </summary>
+    public Guid BillLedgerId { get; init; }
+
+    /// <summary>The bill reference paired with <see cref="BillLedgerId"/>; empty on every other row.</summary>
+    public string BillReference { get; init; } = string.Empty;
+
+    /// <summary>True when this row stands for an outstanding bill whose transaction details Enter shows / hides.</summary>
+    public bool IsBillLine => BillLedgerId != Guid.Empty;
+
+    /// <summary>
+    /// Census 11.9 / 11.13 (wave 16, track lc) — true on a TRANSACTION-DETAIL row shown under an expanded bill. Its
+    /// <see cref="DrillVoucherId"/> is the voucher behind the allocation, and Enter on it opens that voucher in
+    /// ALTERATION (vendor, same page: <i>"Press Enter on the transaction details to view the voucher in alteration
+    /// mode."</i>).
+    /// </summary>
+    public bool IsBillTransaction { get; init; }
+
+    /// <summary>
     /// The month this row drills into (W2-12, census 11.6 / T1-32): Enter on a register month row opens that
     /// month's voucher-wise listing, and on a Ledger-Monthly-Summary month row opens that month's ledger
     /// vouchers. <c>null</c> on every other row — a month-less row never produces a windowed drill.
@@ -176,7 +200,8 @@ public sealed class ReportRow
         || DrillInventoryVoucherId != Guid.Empty
         || DrillGroupId != Guid.Empty
         || DrillChequeBookId != Guid.Empty
-        || DrillPeriod is not null;
+        || DrillPeriod is not null
+        || BillLedgerId != Guid.Empty;
 
     /// <summary>Alias of <see cref="CanDrill"/> for the RQ-7 accounting-report grid (Enter guard).</summary>
     public bool IsDrillable => CanDrill;

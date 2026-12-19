@@ -458,6 +458,14 @@ public enum ReportKind
     Gstr9AnnualReturn,
 
     /// <summary>
+    /// Wave 16 track la (census 6.12 O1-O4, IV-458..IV-462) — <b>GST Annual Computation</b>, the drill-down surface
+    /// that feeds GSTR-9: overall summary → monthly summary → voucher register → voucher, and the HSN/SAC summary
+    /// with its F5 Summary View / Registration Period View and one row per rate. One kind for every level; the
+    /// level a column shows is its <see cref="GstAnnualComputationDrill"/>.
+    /// </summary>
+    GstAnnualComputation,
+
+    /// <summary>
     /// The <b>Form GSTR-9C reconciliation statement</b> (census 6.12): Part A Table 5 (books turnover → return
     /// turnover → unreconciled), Part III Tables 9–11 (tax per return vs tax per books → unreconciled tax) and
     /// Part B Table 12 (ITC per books → net ITC per GSTR-9 → unreconciled). Projects
@@ -870,7 +878,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// actually renders — which fails on any future family added to a builder and forgotten here.</para></summary>
     public bool IsAccountingReport => !IsInventoryReport && !IsGstReport && !IsStatutoryReport
         && !IsPayrollReport && !IsWideMatrixReport
-        && !IsVatComputation && !IsCstForms;
+        && !IsVatComputation && !IsCstForms && !IsGstAnnualComputation
+        && !IsMemorandumColumnar;   // wave 16 lb: the Columnar view renders through the generic Col cells
 
     // ---- statutory-report layout flags (drive which statutory DataTemplate the view shows; Phase 7 slice 8) ----
     // The TDS and TCS reports mirror each other, so each pair shares a column layout; the header labels that differ
@@ -951,7 +960,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// inside a column-captions change. Until then this flag names the PANE it gates, not one family.</para>
     /// </summary>
     public bool ShowSingleInventoryGrid =>
-        (IsInventoryReport || IsVatComputation || IsCstForms) && !IsComparative;
+        (IsInventoryReport || IsVatComputation || IsCstForms || IsMemorandumColumnar) && !IsComparative;
 
     /// <summary>Show the GST grids — a GST report (GST reports are never comparative).</summary>
     public bool ShowGstGrid => IsGstReport;
@@ -1991,6 +2000,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // The layout flags are computed from Kind; notify the view so the right DataTemplate shows.
         OnPropertyChanged(nameof(IsInventoryReport));
         OnPropertyChanged(nameof(IsGstReport));
+        OnPropertyChanged(nameof(IsGstAnnualComputation));
+        OnPropertyChanged(nameof(IsGstAnnualComputationHsnView));
         OnPropertyChanged(nameof(IsAccountingReport));
         OnPropertyChanged(nameof(IsStockSummary));
         OnPropertyChanged(nameof(IsGodownSummary));
@@ -2087,6 +2098,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Rows.Clear();
         PayrollColumns.Clear();
         PayrollRows.Clear();
+        // Wave 16 (lc): a rebuilt matrix has no row the old highlight could stand on.
+        SelectedMatrixRow = null;
         PayslipEarnings.Clear();
         PayslipDeductions.Clear();
         PayslipEmployerContributions.Clear();
@@ -2176,6 +2189,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // turns it back into a shell crash.
             case ReportKind.Gstr9AnnualReturn: RunStatutoryForm(BuildGstr9AnnualReturn); break;
             case ReportKind.Gstr9cReconciliation: RunStatutoryForm(BuildGstr9cReconciliation); break;
+            // Wave 16 la (census 6.12 O1-O4): its own grid, so a refusal lands as a grid row (see the builder).
+            case ReportKind.GstAnnualComputation: BuildGstAnnualComputation(); break;
             case ReportKind.CreditNotesAgainstPurchases: RunStatutoryForm(BuildCreditNotesAgainstPurchases); break;
 
             // W-BJ2 — the rest of the financial-year-ComboBox family. Through RunStatutoryForm for the identical
@@ -2694,6 +2709,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // KeyNotFoundException on the very gesture the re-home delivers. Frozen strings.
         [ReportKind.Gstr9AnnualReturn] = "Gstr9AnnualReturn",
         [ReportKind.Gstr9cReconciliation] = "Gstr9cReconciliation",
+        // Wave 16 (la, IV-458) — GST Annual Computation. A saved view reopens its overall summary. Frozen string.
+        [ReportKind.GstAnnualComputation] = "GstAnnualComputation",
         [ReportKind.CreditNotesAgainstPurchases] = "CreditNotesAgainstPurchases",
         // W-BJ2 — the rest of the financial-year-ComboBox family. Same rule, same reason. Frozen strings.
         [ReportKind.ItcSetOffProjection] = "ItcSetOffProjection",
@@ -3007,6 +3024,15 @@ public sealed partial class ReportsViewModel : ViewModelBase
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
                 break;
 
+            // Wave 16 la (census 6.12 O1): every level drills one level down — a voucher row to the voucher, any
+            // other drillable row to the next level of the annual computation as its own cascade column.
+            case ReportKind.GstAnnualComputation:
+                if (row.DrillVoucherId != Guid.Empty)
+                    DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (_gacNextByRow.TryGetValue(row, out var next))
+                    DrillToGstAnnualComputationRequested?.Invoke(next);
+                break;
+
             // A monthly-summary month row opens that MONTH's ledger vouchers — the window is the month's,
             // not the report's, so the opened book foots to the clicked row.
             case ReportKind.LedgerMonthlySummary:
@@ -3045,41 +3071,45 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // alteration screen (rather than the read-only detail) on Enter is ours (IV-449). The total and the
             // empty-state rows carry neither key, so Enter stays a safe no-op on them. ----
             case ReportKind.MemorandumRegister:
-                if (row.DrillVoucherId != Guid.Empty)
+                // Wave 16 lb: a CANCELLED memo (Ctrl+J > Cancelled Vouchers) opens read-only — it is not altered
+                // or converted from here.
+                if (row.DrillVoucherId != Guid.Empty && MemorandumView == MemorandumRegisterView.Cancelled)
+                    DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillVoucherId != Guid.Empty)
                     AlterVoucherRequested?.Invoke(row.DrillVoucherId);
                 else if (row.DrillPeriod is { } memoMonth)
                     DrillToRegisterMonthRequested?.Invoke(Kind, memoMonth.From, memoMonth.To);
                 break;
 
-            // ---- Census 11.13 — OVERDUE RECEIVABLES / PAYABLES. A bill row opens the voucher that raised the bill;
-            // a party row opens that party's ledger vouchers over the report's window. Vendor (TallyPrime,
-            // help.tallysolutions.com/manage-receivables-outstanding-tally/): "Select any outstanding line and press
-            // Enter to show/hide the transaction details." The in-place show/hide is not cloned (IV-246). Without
-            // THIS arm Enter would be a silent no-op whatever the rows carry — the switch has no default. ----
+            // ---- Census 11.13 / 11.9 (wave 16, track lc) — OVERDUE RECEIVABLES / PAYABLES and LEDGER OUTSTANDINGS.
+            // Vendor (help.tallysolutions.com/manage-receivables-outstanding-tally/, by content, last updated
+            // 2026-11-23): "Select any outstanding line and press Enter to show/hide the transaction details." and
+            // "Press Enter on the transaction details to view the voucher in alteration mode." So: Enter on a BILL row
+            // shows / hides its transactions IN PLACE (this replaces IV-246's open-the-invoice-in-a-new-column drill);
+            // Enter on a TRANSACTION row opens that voucher in alteration. A party row (Overdue) and the On Account
+            // row (Ledger Outstandings) still open the ledger's vouchers. Without these arms Enter would be a silent
+            // no-op whatever the rows carry — the switch has no default. ----
             //
-            // 🔴 The party drill runs from BOOKS-BEGIN, not DrillFrom. This report is AS-AT (the period end is the
-            // as-of date) and lists an overdue bill whatever its bill date, so an Alt+F2 period starting after
-            // the invoice would otherwise open a ledger window that omits the very voucher that made the party
-            // overdue (wave 8 review, track ed, LOW-1).
+            // 🔴 The ledger drill runs from BOOKS-BEGIN, not DrillFrom. These reports are AS-AT (the period end is the
+            // as-of date) and list a bill whatever its bill date, so an Alt+F2 period starting after the invoice
+            // would otherwise open a ledger window that omits the very voucher that made the party overdue (wave 8
+            // review, track ed, LOW-1).
             case ReportKind.OverdueReceivables:
             case ReportKind.OverduePayables:
-                if (row.DrillVoucherId != Guid.Empty)
-                    DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
-                else if (row.DrillLedgerId != Guid.Empty)
-                    DrillToLedgerRequested?.Invoke(row.DrillLedgerId, _company.BooksBeginFrom, DrillTo, false);
-                break;
-
-            // ---- Census 11.9 (wave 15, track kd) — LEDGER / GROUP OUTSTANDINGS. A bill row opens the voucher that
-            // raised the bill; the On Account row opens the ledger's vouchers from books-begin (the report is as-at,
-            // so a narrower window could omit the entry behind the money); a Group Outstandings ledger row opens
-            // that ledger's Ledger Outstandings — the vendor's next level down. ----
             case ReportKind.LedgerOutstandings:
-                if (row.DrillVoucherId != Guid.Empty)
+                if (row.IsBillLine)
+                    ToggleBillTransactions(row);
+                else if (row.IsBillTransaction && row.DrillVoucherId != Guid.Empty)
+                    AlterVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillVoucherId != Guid.Empty)
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
                 else if (row.DrillLedgerId != Guid.Empty)
                     DrillToLedgerRequested?.Invoke(row.DrillLedgerId, _company.BooksBeginFrom, DrillTo, false);
                 break;
 
+            // Census 11.9 (wave 15, track kd) — a Group Outstandings ledger row opens that ledger's Ledger
+            // Outstandings, the vendor's next level down ("Press Enter on a ledger to drill down and view the list of
+            // outstanding transactions.", same page); the show/hide then happens on that level.
             case ReportKind.GroupOutstandings:
                 if (row.DrillLedgerId != Guid.Empty)
                     DrillToLedgerOutstandingsRequested?.Invoke(row.DrillLedgerId);
@@ -5793,8 +5823,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// the due date and the overdue days. The bill date rides beside the due date as one of the "other details".</para>
     ///
     /// <para><b>Drill.</b> The same page: <i>"Select any outstanding line and press Enter to show/hide the
-    /// transaction details."</i> A bill row's Enter opens the voucher that raised the bill; a party row's Enter
-    /// opens that party's ledger vouchers. Show/hide IN PLACE is not cloned — see IV-246.</para>
+    /// transaction details."</i> Since wave 16 (track lc) a bill row's Enter shows / hides its transaction details
+    /// in place (<see cref="ToggleBillTransactions"/>, IV-479; IV-246 is superseded) and Enter on a detail opens
+    /// that voucher in alteration; a party row's Enter opens that party's ledger vouchers.</para>
     ///
     /// <para>🔴 <b>A bill due exactly ON the as-of date is NOT listed</b> (<see cref="OutstandingBill.IsOverdue"/>,
     /// IV-245). It has fallen due, it is not yet late.</para>
@@ -5838,6 +5869,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
                     Amount = IndianFormat.Amount(b.Pending),
                     Indent = 18,
                     DrillVoucherId = b.OpeningVoucherId,
+                    // Wave 16 (lc): the bill's key — Enter shows / hides its transaction details in place.
+                    BillLedgerId = b.LedgerId,
+                    BillReference = b.Reference,
                 });
             }
         }
@@ -5893,8 +5927,22 @@ public sealed partial class ReportsViewModel : ViewModelBase
     private void BuildMemorandumRegister()
     {
         var period = StatementPeriod;
-        var report = MemorandumRegister.Build(_company, period.From, period.To);
         IsTwoColumn = false;
+        switch (MemorandumView)
+        {
+            case MemorandumRegisterView.Columnar: BuildMemorandumColumnar(period); return;
+            case MemorandumRegisterView.Extract: BuildMemorandumExtract(period); return;
+            case MemorandumRegisterView.Cancelled:
+                BuildMemorandumExceptionList(period, MemorandumScope.Cancelled, "Cancelled Vouchers",
+                    "No cancelled memorandum vouchers in this period.");
+                return;
+            case MemorandumRegisterView.PostDated:
+                BuildMemorandumExceptionList(period, MemorandumScope.PostDated, "Post-Dated Vouchers",
+                    "No post-dated memorandum vouchers in this period.");
+                return;
+        }
+
+        var report = MemorandumRegister.Build(_company, period.From, period.To);
 
         if (!_registerVoucherLevel)
         {
@@ -5971,6 +6019,221 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Rows.Add(ReportRow.Total("Total", report.Total));
     }
 
+    // ---- Census 4.17, wave 16 track lb (T2-198) — THE VENDOR'S THREE VIEWS ON THE MEMORANDUM REGISTER. ----
+    //
+    // help.tallysolutions.com/memorandum-voucher/ (last updated 2026-10-22), opened by content: "To view the Voucher
+    // Register in column-based format, press F8 (Columnar) and enable the options you want to view.", "Alternatively,
+    // press Ctrl+H (Change View) and select Columnar.", "To view the extract of all Memorandum vouchers, press Ctrl+H
+    // and select Extract." and "To view the list of cancelled vouchers and post-dated vouchers, press Ctrl+J
+    // (Exception Reports)." Each view is a re-projection of THIS report (same kind, same period, same cascade column),
+    // so it works on the month level and on a month's list level alike; on either it covers that level's own period.
+    // The views list vouchers, not months, so a month row exists only in the Register view.
+
+    /// <summary>The view this register is showing (wave 16 lb). <see cref="MemorandumRegisterView.Register"/> on open.</summary>
+    public MemorandumRegisterView MemorandumView { get; private set; } = MemorandumRegisterView.Register;
+
+    /// <summary>True while this is the Memorandum Register in its Columnar view — the one view that renders through
+    /// the generic <c>Col1..Col9</c> grid (<see cref="IsAccountingReport"/> is false for it).</summary>
+    public bool IsMemorandumColumnar =>
+        Kind == ReportKind.MemorandumRegister && MemorandumView == MemorandumRegisterView.Columnar;
+
+    /// <summary>The Columnar view's ledger-column captions, slots 5..9 (<c>Col5..Col9</c>); empty when the slot is
+    /// unused. Slot 9 reads <see cref="MemorandumOtherLedgersCaption"/> when the memoranda touch more than five
+    /// ledgers.</summary>
+    public string MemoColumnarHeader5 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col6</c>.</summary>
+    public string MemoColumnarHeader6 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col7</c>.</summary>
+    public string MemoColumnarHeader7 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col8</c>.</summary>
+    public string MemoColumnarHeader8 { get; private set; } = string.Empty;
+    /// <summary>Columnar caption for <c>Col9</c>.</summary>
+    public string MemoColumnarHeader9 { get; private set; } = string.Empty;
+
+    /// <summary>The caption of the fifth ledger slot when more than five ledgers are touched: it carries the NET of
+    /// every ledger beyond the first four, so each row still foots (ours, IV-471).</summary>
+    public const string MemorandumOtherLedgersCaption = "Other Ledgers";
+
+    /// <summary>The number of ledger slots the Columnar grid has (<c>Col5..Col9</c>).</summary>
+    private const int MemoColumnarLedgerSlots = 5;
+
+    /// <summary>
+    /// Switches this register to <paramref name="view"/> and re-projects it in place. A no-op on any other report.
+    /// The highlight is cleared, because the rows it pointed at are gone.
+    /// </summary>
+    public void SetMemorandumView(MemorandumRegisterView view)
+    {
+        if (Kind != ReportKind.MemorandumRegister) return;
+        MemorandumView = view;
+        SelectedRow = null;
+        Rows.Clear();
+        BuildMemorandumRegister();
+        OnPropertyChanged(nameof(MemorandumView));
+        OnPropertyChanged(nameof(IsMemorandumColumnar));
+        OnPropertyChanged(nameof(IsAccountingReport));
+        OnPropertyChanged(nameof(ShowSingleAccountingGrid));
+        OnPropertyChanged(nameof(ShowSingleInventoryGrid));
+        OnPropertyChanged(nameof(IsTwoColumn));
+        OnPropertyChanged(nameof(MemoColumnarHeader5));
+        OnPropertyChanged(nameof(MemoColumnarHeader6));
+        OnPropertyChanged(nameof(MemoColumnarHeader7));
+        OnPropertyChanged(nameof(MemoColumnarHeader8));
+        OnPropertyChanged(nameof(MemoColumnarHeader9));
+    }
+
+    /// <summary>F8 on the register: Columnar, and F8 again back to the register (the key toggles, as the vendor's
+    /// F8 "Columnar" button does on its other registers — the toggle-back half is ours, IV-471).</summary>
+    public void ToggleMemorandumColumnar() =>
+        SetMemorandumView(MemorandumView == MemorandumRegisterView.Columnar
+            ? MemorandumRegisterView.Register
+            : MemorandumRegisterView.Columnar);
+
+    private static string SignedMemoCell(decimal signed) =>
+        signed == 0m ? string.Empty
+            : IndianFormat.SignedAlways(Math.Abs(signed), signed < 0m ? DrCr.Credit : DrCr.Debit);
+
+    private void SetMemoColumnarHeaders(IReadOnlyList<string> captions)
+    {
+        string At(int i) => i < captions.Count ? captions[i] : string.Empty;
+        MemoColumnarHeader5 = At(0);
+        MemoColumnarHeader6 = At(1);
+        MemoColumnarHeader7 = At(2);
+        MemoColumnarHeader8 = At(3);
+        MemoColumnarHeader9 = At(4);
+        // Wave 16 lb review R1: notified HERE, on every build, not only by SetMemorandumView. Alt+F2 (SetPeriod), F2,
+        // and the Show(Kind) that follows an alteration or a conversion re-slot the ledgers through this method too;
+        // without these the realised header kept the previous build's captions, so a figure stood under the wrong
+        // ledger's name (measured: Courier 100.01 Dr under "Office Rent" after Alt+F2).
+        OnPropertyChanged(nameof(MemoColumnarHeader5));
+        OnPropertyChanged(nameof(MemoColumnarHeader6));
+        OnPropertyChanged(nameof(MemoColumnarHeader7));
+        OnPropertyChanged(nameof(MemoColumnarHeader8));
+        OnPropertyChanged(nameof(MemoColumnarHeader9));
+    }
+
+    /// <summary>Columnar: Date | Vch No. | Particulars | Amount | one column per ledger (net Dr/Cr per memo).</summary>
+    private void BuildMemorandumColumnar(PeriodRange period)
+    {
+        var columnar = MemorandumRegister.BuildColumnar(_company, period.From, period.To);
+        Title = "Memorandum Register (Columnar)";
+        Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
+
+        // Slots: up to five ledgers each in its own column; beyond five, the first four and an "Other Ledgers" net.
+        var overflow = columnar.Ledgers.Count > MemoColumnarLedgerSlots;
+        var shown = overflow
+            ? columnar.Ledgers.Take(MemoColumnarLedgerSlots - 1).ToList()
+            : columnar.Ledgers.ToList();
+        var captions = shown.Select(l => l.Name).ToList();
+        if (overflow) captions.Add(MemorandumOtherLedgersCaption);
+        SetMemoColumnarHeaders(captions);
+
+        decimal Slot(IReadOnlyDictionary<Guid, decimal> net, int slot)
+        {
+            if (slot < shown.Count) return net.TryGetValue(shown[slot].LedgerId, out var n) ? n : 0m;
+            if (!overflow || slot != shown.Count) return 0m;
+            var rest = 0m;
+            foreach (var (id, amount) in net)
+                if (!shown.Any(l => l.LedgerId == id)) rest += amount;
+            return rest;
+        }
+
+        var totals = new decimal[MemoColumnarLedgerSlots];
+        foreach (var r in columnar.Rows)
+        {
+            var cells = new string[MemoColumnarLedgerSlots];
+            for (var i = 0; i < MemoColumnarLedgerSlots; i++)
+            {
+                var v = Slot(r.SignedByLedger, i);
+                totals[i] += v;
+                cells[i] = SignedMemoCell(v);
+            }
+            Rows.Add(new ReportRow
+            {
+                Col1 = FormatDate(r.Voucher.Date),
+                Col2 = r.Voucher.FormattedNumber,
+                Col3 = r.Voucher.PartyOrParticulars ?? string.Empty,
+                Col4 = IndianFormat.Amount(r.Voucher.Amount),
+                Col5 = cells[0], Col6 = cells[1], Col7 = cells[2], Col8 = cells[3], Col9 = cells[4],
+                // Same handle as the list level: Enter alters, bare C converts (the convert verb reads this id).
+                DrillVoucherId = r.Voucher.VoucherId,
+            });
+        }
+
+        if (columnar.Rows.Count == 0)
+        {
+            Rows.Add(new ReportRow
+            {
+                Particulars = "No memorandum vouchers in this period.",
+                Col1 = "No memorandum vouchers in this period.",
+                IsHeader = true,
+            });
+            return;
+        }
+
+        Rows.Add(new ReportRow
+        {
+            Col3 = "Total",
+            Col4 = IndianFormat.AmountAlways(columnar.Total),
+            Col5 = SignedMemoCell(totals[0]), Col6 = SignedMemoCell(totals[1]), Col7 = SignedMemoCell(totals[2]),
+            Col8 = SignedMemoCell(totals[3]), Col9 = SignedMemoCell(totals[4]),
+            IsTotal = true,
+        });
+    }
+
+    /// <summary>Extract: one row per ledger with the gross debit and credit the period's memoranda post to it; the
+    /// totals equal the register's own total on both sides.</summary>
+    private void BuildMemorandumExtract(PeriodRange period)
+    {
+        var extract = MemorandumRegister.BuildExtract(_company, period.From, period.To);
+        Title = "Memorandum Register (Extract)";
+        Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
+        IsTwoColumn = true;
+
+        if (extract.Count == 0)
+        {
+            Rows.Add(new ReportRow { Particulars = "No memorandum vouchers in this period.", IsHeader = true });
+            return;
+        }
+
+        var dr = Money.Zero;
+        var cr = Money.Zero;
+        foreach (var r in extract)
+        {
+            Rows.Add(ReportRow.DrCrLine(r.LedgerName, r.Debit, r.Credit));
+            dr += r.Debit;
+            cr += r.Credit;
+        }
+        Rows.Add(ReportRow.DrCrTotal("Grand Total", dr, cr));
+    }
+
+    /// <summary>Ctrl+J: the cancelled, or the post-dated, memoranda of the period, listed as the list level lists
+    /// them. A cancelled row drills to the read-only voucher detail (it cannot be altered or converted); a
+    /// post-dated row opens in alteration like any live memo, but bare C on it is refused by name (IV-474: the
+    /// conversion would drop the mark).</summary>
+    private void BuildMemorandumExceptionList(PeriodRange period, MemorandumScope scope, string heading, string empty)
+    {
+        var report = MemorandumRegister.Build(_company, period.From, period.To, scope);
+        Title = $"Memorandum Register — {heading}";
+        Subtitle = $"{CompanyName}  —  memorandum vouchers for {FormatDate(period.From)} to {FormatDate(period.To)}";
+
+        foreach (var r in report.Rows)
+            Rows.Add(new ReportRow
+            {
+                Particulars = $"{FormatDate(r.Date)}  Memo No. {r.FormattedNumber}",
+                Secondary = scope == MemorandumScope.Cancelled
+                    ? "(Cancelled) " + (r.PartyOrParticulars ?? string.Empty)
+                    : r.PartyOrParticulars ?? string.Empty,
+                Amount = IndianFormat.Amount(r.Amount),
+                IsCancelled = scope == MemorandumScope.Cancelled,
+                DrillVoucherId = r.VoucherId,
+            });
+
+        if (report.Rows.Count == 0)
+            Rows.Add(new ReportRow { Particulars = empty, IsHeader = true });
+        else
+            Rows.Add(ReportRow.Total("Total", report.Total));
+    }
+
     /// <summary>
     /// Census 4.17 clause (2), wave 15 track kc — Up / Down on the Memorandum Register move the row highlight
     /// Enter drills and bare C converts. <b>Measured before this:</b> on a report page the window's key tunnel sends
@@ -5992,6 +6255,204 @@ public sealed partial class ReportsViewModel : ViewModelBase
             ? (direction > 0 ? 0 : drillable.Count - 1)
             : Math.Clamp(at + Math.Sign(direction), 0, drillable.Count - 1);
         SelectedRow = drillable[next];
+    }
+
+    // --------------------------------------------------------------- wave 16 (lc): report arrows + bill details
+
+    /// <summary>
+    /// Wave 16 (track lc, T2-195) — the keyboard highlight on a <b>matrix</b> report (Bills Receivable / Payable, the
+    /// cost-centre and payroll matrices, the credit-note finder …), whose rows live in <see cref="PayrollRows"/> and
+    /// render through an ItemsControl with no selection of its own. Setting it flips the rows'
+    /// <see cref="PayrollMatrixRowVm.IsSelected"/>, which the row template paints.
+    /// </summary>
+    [ObservableProperty] private PayrollMatrixRowVm? _selectedMatrixRow;
+
+    partial void OnSelectedMatrixRowChanged(PayrollMatrixRowVm? oldValue, PayrollMatrixRowVm? newValue)
+    {
+        if (oldValue is not null) oldValue.IsSelected = false;
+        if (newValue is not null) newValue.IsSelected = true;
+    }
+
+    /// <summary>
+    /// Wave 16 (track lc, T2-195) — Up / Down on ANY report page. <b>Measured before this</b> (T2-195, and the probe
+    /// <see cref="MoveMemorandumRegisterHighlight"/>'s own note records): on a report page the window's key tunnel
+    /// sends the arrows to <c>MainWindowViewModel.StepActive</c>, which had a report arm for the Memorandum Register
+    /// alone, so on Day Book, Trial Balance, Bills Receivable and every other report the highlight Enter drills could
+    /// not be moved by keyboard at all.
+    ///
+    /// <para>A matrix report moves <see cref="SelectedMatrixRow"/> over its <see cref="PayrollRows"/>; every other
+    /// report moves <see cref="SelectedRow"/> over <see cref="Rows"/>. Totals, headings and blank spacer rows are
+    /// stepped over (<see cref="IsKeyboardRow"/>). From no highlight, Down takes the first row and Up the last; the
+    /// highlight clamps at either end rather than wrapping — the Memorandum Register's existing rule, kept so the two
+    /// arms cannot disagree. Vendor (help.tallysolutions.com/working-with-reports/, re-opened by content 2026-12-09,
+    /// last updated October 30, 2026): <i>"you can drill down from any report line to view detailed information for
+    /// deeper analysis."</i> — which needs the line to be reachable first. (The older quote at the census 11.13 Drill
+    /// arm above, "You can drill down on any line by simply pressing Enter", is no longer on that page.)</para>
+    /// </summary>
+    public void MoveReportHighlight(int direction)
+    {
+        if (direction == 0) return;
+        if (Kind == ReportKind.MemorandumRegister)
+        {
+            MoveMemorandumRegisterHighlight(direction);
+            return;
+        }
+
+        if (IsPayrollMatrix && PayrollRows.Count > 0)
+        {
+            var candidates = PayrollRows.Where(r => !r.IsTotal).ToList();
+            if (candidates.Count == 0) return;
+            var at = SelectedMatrixRow is { } cur ? candidates.IndexOf(cur) : -1;
+            SelectedMatrixRow = candidates[Step(at, direction, candidates.Count)];
+            return;
+        }
+
+        var rows = Rows.Where(IsKeyboardRow).ToList();
+        if (rows.Count == 0) return;
+        var index = SelectedRow is { } current ? rows.IndexOf(current) : -1;
+        SelectedRow = rows[Step(index, direction, rows.Count)];
+    }
+
+    private static int Step(int at, int direction, int count) => at < 0
+        ? (direction > 0 ? 0 : count - 1)
+        : Math.Clamp(at + Math.Sign(direction), 0, count - 1);
+
+    /// <summary>A row the report arrows stop on: anything that drills, and every content line that is not a total,
+    /// a heading or a blank spacer.</summary>
+    public static bool IsKeyboardRow(ReportRow row) =>
+        row.CanDrill || (!row.IsTotal && !row.IsHeader && !string.IsNullOrWhiteSpace(row.Particulars));
+
+    /// <summary>
+    /// Census 11.9 / 11.13 (wave 16, track lc) — Enter on an outstanding BILL row of Overdue Receivables / Payables or
+    /// Ledger Outstandings: shows its transaction details IN PLACE under it, or hides them when they are showing.
+    /// Vendor (help.tallysolutions.com/manage-receivables-outstanding-tally/, by content, last updated 2026-11-23):
+    /// <i>"Select any outstanding line and press Enter to show/hide the transaction details."</i> The details are
+    /// <see cref="Outstandings.TransactionsOf"/> — the bill projection's own voucher rule — so they foot to the bill's
+    /// pending amount. The highlight stays on the bill row. The detail rows' layout (date, voucher type and number,
+    /// the allocation's ref type, its amount on its side) is ours (IV-479).
+    /// </summary>
+    public void ToggleBillTransactions(ReportRow bill)
+    {
+        ArgumentNullException.ThrowIfNull(bill);
+        if (!bill.IsBillLine) return;
+        var at = Rows.IndexOf(bill);
+        if (at < 0) return;
+
+        // Hide: the rows directly under the bill that are its transaction details.
+        if (at + 1 < Rows.Count && Rows[at + 1].IsBillTransaction)
+        {
+            while (at + 1 < Rows.Count && Rows[at + 1].IsBillTransaction) Rows.RemoveAt(at + 1);
+            SelectedRow = bill;
+            return;
+        }
+
+        var insert = at + 1;
+        foreach (var t in Outstandings.TransactionsOf(_company, bill.BillLedgerId, bill.BillReference, _asOf))
+        {
+            var amount = IndianFormat.Amount(t.Amount);
+            Rows.Insert(insert++, new ReportRow
+            {
+                Particulars = BillTransactionLabel(t),
+                Secondary = BillRefTypeLabel(t.RefType),
+                Debit = bill.IsTwoColumn && t.Side == DrCr.Debit ? amount : string.Empty,
+                Credit = bill.IsTwoColumn && t.Side == DrCr.Credit ? amount : string.Empty,
+                Amount = bill.IsTwoColumn ? string.Empty : $"{amount} {(t.Side == DrCr.Debit ? "Dr" : "Cr")}",
+                IsTwoColumn = bill.IsTwoColumn,
+                Indent = bill.Indent + 18,
+                IsBillTransaction = true,
+                DrillVoucherId = t.VoucherId,
+            });
+        }
+        SelectedRow = bill;
+    }
+
+    /// <summary>"01-Apr-2026  Sales No. 3" — the identity of a transaction-detail row.</summary>
+    private string BillTransactionLabel(BillTransaction t) => $"{FormatDate(t.Date)}  {VoucherIdentity(t)}";
+
+    /// <summary>"Sales No. 3" — the voucher behind a transaction-detail row.</summary>
+    private string VoucherIdentity(BillTransaction t)
+    {
+        var typeName = _company.FindVoucherType(t.VoucherTypeId)?.Name ?? "Voucher";
+        var number = _company.FindVoucher(t.VoucherId) is { } v ? _company.FormatVoucherNumber(v) : string.Empty;
+        return string.IsNullOrWhiteSpace(number) ? typeName : $"{typeName} No. {number}";
+    }
+
+    private static string BillRefTypeLabel(BillRefType type) => type switch
+    {
+        BillRefType.NewRef => "New Ref",
+        BillRefType.AgstRef => "Agst Ref",
+        BillRefType.Advance => "Advance",
+        BillRefType.OnAccount => "On Account",
+        _ => type.ToString(),
+    };
+
+    /// <summary>Stamps a Bills Receivable / Payable matrix row with its bill's key (wave 16, lc).</summary>
+    private static PayrollMatrixRowVm KeyedAsBill(OutstandingBill bill, PayrollMatrixRowVm row) => new()
+    {
+        Cells = row.Cells,
+        IsTotal = row.IsTotal,
+        BillLedgerId = bill.LedgerId,
+        BillReference = bill.Reference,
+    };
+
+    /// <summary>
+    /// Census 11.9 / 11.13 (wave 16, track lc) — the same show / hide on a <b>Bills Receivable / Payable</b> bill row
+    /// (a matrix row). The transaction rows go in under the bill: the voucher identity in the Party column, the ref
+    /// type in Ref. No., the voucher date in Date, and the allocation's amount with its side in Original (ours,
+    /// IV-479).
+    /// </summary>
+    public void ToggleMatrixBillTransactions(PayrollMatrixRowVm bill)
+    {
+        ArgumentNullException.ThrowIfNull(bill);
+        if (bill.BillLedgerId == Guid.Empty) return;
+        var at = PayrollRows.IndexOf(bill);
+        if (at < 0) return;
+
+        if (at + 1 < PayrollRows.Count && PayrollRows[at + 1].IsBillTransaction)
+        {
+            while (at + 1 < PayrollRows.Count && PayrollRows[at + 1].IsBillTransaction) PayrollRows.RemoveAt(at + 1);
+            SelectedMatrixRow = bill;
+            return;
+        }
+
+        var insert = at + 1;
+        foreach (var t in Outstandings.TransactionsOf(_company, bill.BillLedgerId, bill.BillReference, _asOf))
+        {
+            var cells = WideRow(false,
+                "      " + VoucherIdentity(t),
+                BillRefTypeLabel(t.RefType),
+                FormatDate(t.Date),
+                string.Empty,
+                $"{IndianFormat.Amount(t.Amount)} {(t.Side == DrCr.Debit ? "Dr" : "Cr")}",
+                string.Empty, string.Empty, string.Empty).Cells;
+            PayrollRows.Insert(insert++, new PayrollMatrixRowVm
+            {
+                Cells = cells,
+                IsBillTransaction = true,
+                DrillVoucherId = t.VoucherId,
+            });
+        }
+        SelectedMatrixRow = bill;
+    }
+
+    /// <summary>
+    /// Wave 16 (track lc) — Enter on the highlighted MATRIX row. A Bills Receivable / Payable bill row shows / hides
+    /// its transactions; a transaction row opens its voucher in alteration (vendor: <i>"Press Enter on the
+    /// transaction details to view the voucher in alteration mode."</i>); a row that names a voucher (the credit-note
+    /// finder, T2-197) opens that voucher. Returns true when the key was consumed.
+    /// </summary>
+    public bool ActivateSelectedMatrixRow()
+    {
+        if (!IsPayrollMatrix || SelectedMatrixRow is not { } row || !PayrollRows.Contains(row)) return false;
+        if (row.BillLedgerId != Guid.Empty)
+        {
+            ToggleMatrixBillTransactions(row);
+            return true;
+        }
+        if (row.DrillVoucherId == Guid.Empty) return false;
+        if (row.IsBillTransaction) AlterVoucherRequested?.Invoke(row.DrillVoucherId);
+        else DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+        return true;
     }
 
     // --------------------------------------------------------------- Reversing Journal Register
@@ -8345,7 +8806,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         foreach (var b in bills)
         {
             var overdue = b.OverdueDays(asOf);
-            PayrollRows.Add(WideRow(false,
+            // Wave 16 (lc): the row carries the bill's key, so Enter shows / hides its transaction details in place.
+            PayrollRows.Add(KeyedAsBill(b, WideRow(false,
                 b.LedgerName,
                 Or(b.Reference),
                 FormatDate(b.Date),
@@ -8355,7 +8817,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
                 // Blank rather than "0" on a bill that is not yet due: a literal zero in an "Overdue Days"
                 // column reads as "due today and unpaid", which is a different fact from "not due yet".
                 overdue > 0 ? overdue.ToString(CultureInfo.InvariantCulture) : string.Empty,
-                Outstandings.BucketLabel(b, asOf, method, report.Windows)));
+                Outstandings.BucketLabel(b, asOf, method, report.Windows))));
         }
 
         // Census 11.13 (wave 9 review): under Type of Bills = Overdue Bills the total is the OVERDUE total, and the
@@ -8486,6 +8948,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
                 IsTwoColumn = true,
                 Indent = 18,
                 DrillVoucherId = b.OpeningVoucherId,
+                // Wave 16 (lc): the bill's key — Enter shows / hides its transaction details in place.
+                BillLedgerId = b.LedgerId,
+                BillReference = b.Reference,
             });
         }
 
@@ -9656,13 +10121,19 @@ public sealed partial class ReportsViewModel : ViewModelBase
         if (GstRegistrationScopeNote is { } scopeNote) Footnote(scopeNote);
 
         var rows = Apex.Ledger.Reports.CreditNotesAgainstPurchases.Build(_company, from, to, GstScopedRegistrationId);
+        // Wave 16 (lc, T2-197): each row carries its note's id, so Up / Down then Enter opens the note — the finder's
+        // remedy (cancel it, re-enter it as a Debit Note) starts from the note itself.
         foreach (var r in rows)
-            PayrollRows.Add(WideRow(false,
-                FormatDate(r.Date), r.NoteNumber, r.Party, r.Original,
-                r.FiledAsOutwardNote ? "Our outward note" : "Supplier's document",
-                IndianFormat.AmountAlways(r.Outward31aTaxable), IndianFormat.AmountAlways(r.Outward31aTax),
-                IndianFormat.AmountAlways(r.Exempt31c), IndianFormat.AmountAlways(r.BooksTurnover),
-                IndianFormat.AmountAlways(r.Gstr9c5REffect)));
+            PayrollRows.Add(new PayrollMatrixRowVm
+            {
+                Cells = WideRow(false,
+                    FormatDate(r.Date), r.NoteNumber, r.Party, r.Original,
+                    r.FiledAsOutwardNote ? "Our outward note" : "Supplier's document",
+                    IndianFormat.AmountAlways(r.Outward31aTaxable), IndianFormat.AmountAlways(r.Outward31aTax),
+                    IndianFormat.AmountAlways(r.Exempt31c), IndianFormat.AmountAlways(r.BooksTurnover),
+                    IndianFormat.AmountAlways(r.Gstr9c5REffect)).Cells,
+                DrillVoucherId = r.NoteVoucherId,
+            });
 
         if (rows.Count > 0)
         {
@@ -10229,10 +10700,28 @@ public sealed class PayrollMatrixCellVm
 
 /// <summary>One row of a payroll matrix — the per-column <see cref="Cells"/> and whether it is the bold footing
 /// Grand-Total row.</summary>
-public sealed class PayrollMatrixRowVm
+public sealed partial class PayrollMatrixRowVm : ObservableObject
 {
     public IReadOnlyList<PayrollMatrixCellVm> Cells { get; init; } = Array.Empty<PayrollMatrixCellVm>();
     public bool IsTotal { get; init; }
+
+    /// <summary>Wave 16 (track lc, T2-195) — true while this row is the matrix's keyboard highlight
+    /// (<see cref="ReportsViewModel.SelectedMatrixRow"/>); the row template paints it.</summary>
+    [ObservableProperty] private bool _isSelected;
+
+    /// <summary>Census 11.9 / 11.13 (wave 16, track lc) — on a Bills Receivable / Payable bill row, the bill's party
+    /// ledger; with <see cref="BillReference"/> it is the key Enter shows / hides the transaction details by.</summary>
+    public Guid BillLedgerId { get; init; }
+
+    /// <summary>The bill reference paired with <see cref="BillLedgerId"/>.</summary>
+    public string BillReference { get; init; } = string.Empty;
+
+    /// <summary>True on a transaction-detail row shown under an expanded bill.</summary>
+    public bool IsBillTransaction { get; init; }
+
+    /// <summary>The voucher Enter acts on from this row: the voucher behind a transaction-detail row (opened in
+    /// alteration), or the voucher a finder row stands for. <see cref="Guid.Empty"/> on every other row.</summary>
+    public Guid DrillVoucherId { get; init; }
 }
 
 /// <summary>One printed line of the Payslip detail — a head <see cref="Name"/> and its always-rendered

@@ -74,14 +74,32 @@ public static class ChangeViewMenu
     /// </summary>
     public const string Disclosure = "No default view on this build";
 
-    /// <summary>Builds the Ctrl+H column.</summary>
-    public static GatewayColumn BuildColumn(Action savedViews, Action deleteSavedViews, Action showOriginalView)
+    /// <summary>Vendor row label on the Memorandum Register, verbatim (help.tallysolutions.com/memorandum-voucher/,
+    /// last updated 2026-10-22): <i>"press Ctrl+H (Change View) and select Columnar"</i>. Wave 16 lb.</summary>
+    public const string ColumnarVerb = "Columnar";
+
+    /// <summary>Vendor row label on the Memorandum Register, verbatim (same page): <i>"press Ctrl+H and select
+    /// Extract"</i>. Wave 16 lb.</summary>
+    public const string ExtractVerb = "Extract";
+
+    /// <summary>
+    /// Builds the Ctrl+H column, with the open report's OWN views listed first (wave 16 lb: the Memorandum Register's
+    /// <see cref="ColumnarVerb"/> and <see cref="ExtractVerb"/>). A report with no views of its own passes null (the
+    /// default) and gets exactly <see cref="OfferedVerbs"/>. ONE method, not an overload pair: a 3-argument overload
+    /// forwarding here had no production caller and tripped the reachability lock.
+    /// </summary>
+    public static GatewayColumn BuildColumn(
+        Action savedViews, Action deleteSavedViews, Action showOriginalView,
+        IReadOnlyList<(string Label, Action Activate)>? reportViews = null)
     {
         if (savedViews is null) throw new ArgumentNullException(nameof(savedViews));
         if (deleteSavedViews is null) throw new ArgumentNullException(nameof(deleteSavedViews));
         if (showOriginalView is null) throw new ArgumentNullException(nameof(showOriginalView));
 
         var column = new GatewayColumn(ColumnTitle);
+        if (reportViews is not null)
+            foreach (var (label, activate) in reportViews)
+                column.Add(new MenuItemViewModel(label, activate, string.Empty, kind: MenuItemKind.Action));
 
         // No row carries a chord hint: the vendor documents these as Ctrl+H ROWS, not as shortcuts of their own,
         // and an invented shortcut wearing an attested-looking hint is worse than no hint (CompanyMenu's rule).

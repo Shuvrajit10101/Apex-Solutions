@@ -1680,6 +1680,20 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Census 4.17, wave 16 lb (T2-198) — Ctrl+J on the MEMORANDUM REGISTER opens its two exception views,
+        // cancelled and post-dated (help.tallysolutions.com/memorandum-voucher/, last updated 2026-10-22: "To view
+        // the list of cancelled vouchers and post-dated vouchers, press Ctrl+J (Exception Reports)."). A third arm on
+        // the chord; disjoint from both above (the register is neither the Chart of Accounts nor the Day Book), and
+        // guarded on the exact predicate OpenMemorandumExceptionReports refuses on, so it is never swallowed.
+        if (e.Key == Key.J && e.KeyModifiers.HasFlag(KeyModifiers.Control)
+            && !e.KeyModifiers.HasFlag(KeyModifiers.Alt)
+            && vm.IsMemorandumRegisterReport)
+        {
+            vm.OpenMemorandumExceptionReports();
+            e.Handled = true;
+            return;
+        }
+
         // ── 🔴 THE Alt+K SAVED-VIEWS ARM WAS DELETED HERE, AND THE HOLE IS LEFT LABELLED ON PURPOSE. ──────────
         // It read `Key.K && Alt && vm.IsReportContext` -> `vm.OpenSavedViews()`. Two things were wrong with it
         // at once, and both are fixed rather than traded:
@@ -2089,12 +2103,24 @@ public partial class MainWindow : Window
                     vm.ReportCycleChequeStatusFilter();
                     e.Handled = true;
                     return;
+                // F8 on the Memorandum Register (census 4.17, wave 16 lb, "press F8 (Columnar)") needs NO arm here:
+                // the button bar's single F8 row IS "Columnar" on that report (BuildButtonBar), and the bare-F8
+                // Fire(vm, "F8") below runs it. An arm here was measured redundant (disabling it left every
+                // F8 test green), so it is not kept as a second, unpinnable door.
                 // F5 on the Deposit Slip switches Cash ⇄ Cheque (census 8.6;
                 // help.tallysolutions.com/deposit-slips/). 🔴 SCOPED TO THAT REPORT AND CHECKED FIRST, because
                 // the global F5 is the Payment voucher — without this guard F5 would open a Payment over the
                 // slip, which is the exact "global chord shadows a report chord" trap the F4/Contra note records.
                 case Key.F5 when vm.IsDepositSlipReport:
                     vm.ReportToggleDepositSlipKind();
+                    e.Handled = true;
+                    return;
+                // Wave 16 la (census 6.12 O2/O3): F5 on the GST Annual Computation's HSN/SAC summary switches
+                // Summary View ⇄ Registration Period View (help.tallysolutions.com/tally-prime/india-gst/
+                // gst-annual-computation-tally/: "Press F5 to switch between Summary View and Registration Period
+                // View."). Scoped and checked before the global F5 (Payment) for the Deposit Slip's reason.
+                case Key.F5 when vm.IsGstAnnualComputationHsnViewReport:
+                    vm.ReportToggleGstAnnualComputationHsnView();
                     e.Handled = true;
                     return;
             }
