@@ -845,7 +845,8 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
     /// is the backstop that would catch it here too, because it compares what the writer will REBUILD against what
     /// was POSTED. No assumption about which screens carry a discount is load-bearing in this method.</para>
     /// </summary>
-    public string? RehydrateFrom(VoucherInventoryLine posted)
+    /// <param name="forDuplicate">True when the row pre-fills a NEW voucher copied from the posted one (Alt+2).</param>
+    public string? RehydrateFrom(VoucherInventoryLine posted, bool forDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(posted);
 
@@ -898,6 +899,11 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
         RateText = ExactDecimalText(posted.Rate.Amount);
         BatchLabel = posted.BatchLabel ?? string.Empty;
 
+        // T2-203 (wave 17, track ma): the writer posts both tracking data, so the inverse re-keys both. A duplicate
+        // takes the lot but never the Tracking No. - the goods that number names are already billed by the original.
+        if (!forDuplicate) TrackingNumber = posted.TrackingNumber ?? string.Empty;
+        CostTrackingNumber = posted.CostTrackingNumber ?? string.Empty;
+
         // &#x1F534; THE WHOLE POINT OF AN INVERSE: what the writer will rebuild must be what was posted. Each figure
         // is compared against the value this row now REBUILDS (not against the text it holds), so a lossy render, a
         // hidden gate or a live discount column is caught HERE rather than at the store or, worse, nowhere.
@@ -927,6 +933,18 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
         if (UnitId != posted.UnitId)
             return $"the unit on '{item.Name}' cannot be re-keyed exactly, so its quantity and rate would be "
                  + "restated in a different unit from the one they were posted in.";
+
+        // T2-203: a hidden column reads null (see Tracking / CostTracking), so a posted number behind one would be
+        // blanked on accept. Refused by name. A duplicate is a new document and simply goes without it.
+        if (forDuplicate) return null;
+        if (Tracking != posted.TrackingNumber)
+            return $"'{item.Name}' was posted with Tracking No. '{posted.TrackingNumber}', which this screen does not "
+                 + "show, so re-accepting would break its link to the note it bills. If tracking numbers are "
+                 + "switched off on this company, switch them on (F11) and alter it again.";
+        if (CostTracking != posted.CostTrackingNumber)
+            return $"'{item.Name}' was posted with Cost Tracking No. '{posted.CostTrackingNumber}', which this screen "
+                 + "does not show, so re-accepting would take the line out of that lot in Item Cost Analysis. If "
+                 + "cost tracking is switched off on this company, switch it on (F11) and alter it again.";
 
         return null;
     }

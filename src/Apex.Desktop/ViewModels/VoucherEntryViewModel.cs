@@ -3465,6 +3465,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// </summary>
     private bool _alteringPostedAsItemInvoice;
 
+    /// <summary>T2-203: the rehydration pre-fills a NEW voucher (Alt+2). See the row's <c>forDuplicate</c>.</summary>
+    private bool _rehydratingForDuplicate;
+
     /// <summary>True when this screen is altering a POSTED voucher rather than entering a new one.</summary>
     public bool IsAltering => _alteringVoucherId != Guid.Empty;
 
@@ -3904,7 +3907,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var voucher = company.FindVoucher(voucherId)!;
         var type = company.FindVoucherType(voucher.TypeId)!;
 
-        var entry = new VoucherEntryViewModel(company, type, storage, onSaved, onCancelled);
+        var entry = new VoucherEntryViewModel(company, type, storage, onSaved, onCancelled)
+        {
+            _rehydratingForDuplicate = true,
+        };
         if (entry.RehydrateFrom(voucher) is { } lineRefusal)
             return VoucherAlterationOpen.Refused(lineRefusal);
 
@@ -4745,7 +4751,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             var row = AddInventoryLine();
             // T2-176: the §34 details were rehydrated first, so the value-only gate is already decidable here.
             row.AllowsValueOnly = IsOutwardSection34DebitNote;
-            if (row.RehydrateFrom(posted) is { } lineRefusal) return lineRefusal;
+            if (row.RehydrateFrom(posted, _rehydratingForDuplicate) is { } lineRefusal) return lineRefusal;
         }
         AddInventoryLine();   // one blank trailing row, so the grid is ready to type into (as a fresh entry is)
 
