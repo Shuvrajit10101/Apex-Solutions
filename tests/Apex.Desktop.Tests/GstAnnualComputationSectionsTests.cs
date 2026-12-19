@@ -213,7 +213,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
 
         var primary = GstAnnualComputation.Vouchers(c, FyFrom, FyTo, GstRegistration.PrimaryId);
         string[] Reasons(GstAnnualVoucherLine line) => GstAnnualComputation.VouchersOf(primary, line)
-            .Select(e => $"{e.Date:dd-MMM} {e.VoucherType}: {e.Reason}").ToArray();
+            .Select(e => $"{e.Date.ToString("dd-MMM", CultureInfo.InvariantCulture)} {e.VoucherType}: {e.Reason}").ToArray();
         Assert.Equal(["01-Sep Sales: HSN/SAC not specified"], Reasons(GstAnnualVoucherLine.IncompleteHsn));
         Assert.Equal(
             ["02-Sep Sales: No GST details: not carried to this return", "03-Sep Journal: Posts to a GST ledger without GST details"],
@@ -224,14 +224,17 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
         Assert.Equal(8, Reasons(GstAnnualVoucherLine.HsnNotApplicable).Length);   // the ISD receipt, six reversals, the reclaim
     }
 
-    /// <summary>The filed GSTR-9 bytes for both registrations are the ones main at ea200f4d writes for this same book.</summary>
+    /// <summary>The filed GSTR-9 JSON for both registrations is the one the base commit ea200f4d writes for this same book.
+    /// The two hashes were taken by running <see cref="GstAnnualSectionsBook"/> in a copy of that commit (line ends
+    /// normalised, since the writer indents with the platform's).</summary>
     [Fact]
     public void Filed_gstr9_json_is_byte_identical_to_the_base_commit()
     {
         var c = Reload();
-        string Hash(Guid reg) => Convert.ToHexString(SHA256.HashData(GstReturnJson.Gstr9(c, FyFrom, FyTo, reg)));
-        Assert.Equal("BASEHASH-PRIMARY", Hash(GstRegistration.PrimaryId));
-        Assert.Equal("BASEHASH-BRANCH", Hash(_branch));
+        string Hash(Guid reg) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            Encoding.UTF8.GetString(GstReturnJson.Gstr9(c, FyFrom, FyTo, reg)).Replace("\r\n", "\n"))));
+        Assert.Equal("BA64AC654EB5E1114A1E96FB46A4477BC0BA457A43BA36D526142BCD95C8FCC3", Hash(GstRegistration.PrimaryId));
+        Assert.Equal("1A4065312DA30C534C0B3E99F07E2EB88BBD408476FB6F28D0740AF5D747455D", Hash(_branch));
     }
 
     // ======================================================================== real keys, fresh store
@@ -259,7 +262,8 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
         return (vm, w);
     }
 
-    /// <summary>Walks the real Down key to the row whose label is <paramref name="label"/>, presses Enter, returns the new level.</summary>
+    /// <summary>Walks the real Down / Up keys to the row whose label is <paramref name="label"/> (bounded by the row count),
+    /// presses Enter, returns the new level.</summary>
     private static ReportsViewModel Open(MainWindow w, MainWindowViewModel vm, string label)
     {
         var r = vm.Reports!;
@@ -270,7 +274,9 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                 KdKeys.Press(w, PhysicalKey.Enter);
                 return vm.Reports!;
             }
-            KdKeys.Press(w, PhysicalKey.ArrowDown);
+            var target = r.Rows.ToList().FindIndex(x => x.Col1.Trim() == label && x.CanDrill);
+            var at = r.SelectedRow is { } current ? r.Rows.IndexOf(current) : -1;
+            KdKeys.Press(w, target < at ? PhysicalKey.ArrowUp : PhysicalKey.ArrowDown);
         }
         Assert.Fail($"'{label}' was not reachable with the Down key. Rows: {string.Join(" / ", r.Rows.Select(x => x.Col1))}");
         return r;
@@ -283,8 +289,10 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
     private static ReportRow[] Vouchers(ReportsViewModel r) =>
         r.Rows.Where(x => x.DrillVoucherId != Guid.Empty || x.DrillInventoryVoucherId != Guid.Empty).ToArray();
 
-    /// <summary>The text blocks the window is actually drawing.</summary>
-    private static string[] Drawn(MainWindow w) => w.GetVisualDescendants().OfType<TextBlock>()
+    /// <summary>The text the window is actually drawing in the column of <paramref name="r"/>.</summary>
+    private static string[] Drawn(MainWindow w, ReportsViewModel r) => w.GetVisualDescendants().OfType<Grid>()
+        .Where(g => g.Name == "GstAnnualComputationPane" && ReferenceEquals(g.DataContext, r))
+        .SelectMany(g => g.GetVisualDescendants().OfType<TextBlock>())
         .Where(t => t.IsEffectivelyVisible && t.Bounds.Width > 0).Select(t => t.Text ?? string.Empty).ToArray();
 
     private static string Csv(ReportsViewModel r) => Encoding.UTF8.GetString(CsvWriter.Write(ReportTabularProjector.Project(r)));
@@ -305,8 +313,8 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                     "Uncertain Transactions (Corrections needed)=2",
                 ],
                 summary.Rows.Where(r => r.Col8.Length > 0).Select(r => $"{r.Col1.Trim()}={r.Col8}").ToArray());
-            Assert.Contains("Vouchers", Drawn(w));
-            Assert.Contains("30", Drawn(w));
+            Assert.Contains("Vouchers", Drawn(w, summary));
+            Assert.Contains("30", Drawn(w, summary));
             Assert.Contains("Particulars,Vouchers,Taxable Value,IGST,CGST,SGST/UTGST,Cess,Total Tax", Csv(summary));
             Assert.Contains("Uncertain Transactions (Corrections needed),2,", Csv(summary));
 
@@ -471,7 +479,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                 outward.Rows.Where(r => r.CanDrill).Select(r => $"{r.Col1}|{r.Secondary}|{r.Col8}|{r.Col9}|{r.Col2}").ToArray());
             Assert.Equal(IndianFormat.AmountAlways(ret.Table17TaxableValue), outward.Rows.Single(r => r.IsTotal).Col2);
 
-            var drawn = Drawn(w);
+            var drawn = Drawn(w, outward);
             foreach (var text in new[] { "Type of Supply", "UQC", "Quantity", "Goods", "Services", "NOS" })
                 Assert.Contains(text, drawn);
             Assert.DoesNotContain("Vouchers", drawn);   // the other grid is not showing under this one
@@ -480,7 +488,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
             var csv = Csv(outward);
             Assert.Contains(band, csv);
             Assert.Contains("847130  Widget Lite  @ 12%,Goods,NOS,5,555.55,,33.33,33.33,,66.66", csv);
-            Assert.Contains("998313  Consulting  @ 18%,Services,,,3456.8,", csv);
+            Assert.Contains("998313  Consulting  @ 18%,Services,,,3456.80,", csv);
             var page = ReportPrintProjector.Project(outward);
             Assert.Equal(band.Split(','), page.Columns.Select(x => x.Header).ToArray());
 

@@ -258,7 +258,6 @@ public sealed partial class ReportsViewModel
     private void GacTotalVouchers(GstAnnualComputationDrill d)
     {
         var entries = GstAnnualComputation.Vouchers(_company, d.FyFrom, d.FyTo, d.RegistrationId);
-        GacHeader("Total Vouchers");
         foreach (var (line, depth) in new[]
                  {
                      (GstAnnualVoucherLine.Total, 0), (GstAnnualVoucherLine.IncludedInReturn, 1),
