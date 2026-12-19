@@ -63,8 +63,8 @@ public sealed class EWayBillService
             return EWayCoverage.NotApplicable;
 
         var type = _company.FindVoucherType(voucher.TypeId);
-        if (type is null || !IsGoodsMovementDocument(type.BaseType) || !voucher.HasInventoryLines)
-            return EWayCoverage.NotApplicable;
+        if (type is null || !IsGoodsMovementDocument(type.BaseType) || !voucher.HasInventoryLines
+            || voucher.InventoryLines.All(l => l.IsValueOnly)) return EWayCoverage.NotApplicable; // T2-176: value-only moves no goods (IV-493)
 
         // W0-15 — THE shared routing rule, three-valued: null = this book cannot route the supply (no home State).
         // Every test below is written so that UNKNOWN buys NOTHING. Rule 138's flat ₹50,000 is the BASELINE; the
@@ -130,17 +130,16 @@ public sealed class EWayBillService
 
         // No forward tax lines ⇒ a Composition Bill of Supply / exempt-only / no-tax movement. The value is not on any
         // tax line; read it from the posted stock/sales value (the composition-engine source) so it can never be ₹0.
-        if (!GstReportSupport.HasForwardTaxLines(voucher))
-            return GstReportSupport.OutwardSupplyValue(_company, voucher, baseType).Total;
+        // IV-496: a value-only line (a §34 price revision) moves no goods, so EWayConsignment leaves its value and its
+        // tax out of every figure below, as the EWB-01 writer does (Rule 138 Explanation 2: "said consignment").
+        if (EWayConsignment.MovingTaxTotals(_company, voucher) is not { } moving)
+            return EWayConsignment.MovingSupplyValue(_company, voucher, baseType).Total;
 
-        var assessable = GstReportSupport.InvoiceTaxableValue(voucher);
-        var forwardTax = GstReportSupport.PostedForwardTaxTotal(voucher);
-        var cess = GstReportSupport.PostedCessTotal(voucher);
-        var value = assessable + forwardTax + cess;
+        var value = moving.Taxable + moving.ForwardTax + moving.Cess;
 
         if (_company.Gst?.ConsignmentBasis is EWayConsignmentBasis.TaxablePlusExempt or EWayConsignmentBasis.InvoiceValue)
         {
-            var supply = GstReportSupport.OutwardSupplyValue(_company, voucher, baseType);
+            var supply = EWayConsignment.MovingSupplyValue(_company, voucher, baseType);
             var exemptPortion = supply.Total - supply.Taxable; // the exempt/nil-supply value split out by the helper
             value += exemptPortion;
         }
@@ -193,8 +192,9 @@ public sealed class EWayBillService
         if (_company.FindEWayBillRecordForVoucher(voucher.Id) is not null)
             throw new InvalidOperationException("An active e-Way Bill record already exists for this voucher.");
 
-        // Base-doc age block: a voucher dated more than 180 days before generation cannot be e-Way-billed (§2.6).
-        if (generationDate > voucher.Date.AddDays(180))
+        EnsureConsignmentIsKnown(voucher);
+
+        if (generationDate > voucher.Date.AddDays(180)) // base-document age block (§2.6)
             throw new InvalidOperationException(
                 "The base document is more than 180 days old; an e-Way Bill cannot be generated for it.");
 
@@ -515,6 +515,17 @@ public sealed class EWayBillService
     /// paisa-exact amounts, so the rounding is a safety net and not an expected path — but the semantics in force
     /// here are the rounding ones, which is what a reader auditing this call site needs to know.</summary>
     private static long ToPaisa(Money money) => PaisaConversion.ToPaisaRounded(money);
+
+    /// <summary>IV-496: refuses, by item name, a note whose value-only line no longer matches any posted tax rate - its
+    /// share of the tax is then unknown, and the EWB-01 must not state a consignment value that includes it.</summary>
+    private void EnsureConsignmentIsKnown(Voucher voucher)
+    {
+        if (EWayConsignment.UnmatchedValueOnlyItem(_company, voucher) is { } item)
+            throw new InvalidOperationException(
+                $"'{item.Name}' is a value-only price revision on this note and its GST rate no longer matches a rate "
+                + "the note was posted at, so the value of the goods moving cannot be separated from it. Alter and "
+                + "accept the note again, or raise the price revision on its own debit note.");
+    }
 }
 
 /// <summary>A consolidated EWB-02 header (Phase 9 slice 5; §2.4) — a light join over the child EWB numbers travelling in

@@ -87,6 +87,19 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
     [ObservableProperty] private string _discountText = string.Empty;
     [ObservableProperty] private string _batchLabel = string.Empty;
 
+    /// <summary>
+    /// 🔴 T2-176 (wave 16, track ld) — the AMOUNT of a value-only line. Offered only while
+    /// <see cref="AllowsValueOnly"/> (a §34 debit note to a customer in item-invoice mode): the vendor's price-revision
+    /// steps name the item, then "Do not specify Quantity and Rate." and "In Amount, enter the additional sale value."
+    /// (help.tallysolutions.com/increase-in-sale-value/). Ignored when Quantity or Rate is typed — see
+    /// <see cref="IsValueOnlyEntry"/>.
+    /// </summary>
+    [ObservableProperty] private string _valueOnlyAmountText = string.Empty;
+
+    /// <summary>Set by the parent: true only on an outward §34 debit note in item-invoice mode, the one place a
+    /// value-only line is accepted (the domain validator holds the same line, Debit Note only).</summary>
+    [ObservableProperty] private bool _allowsValueOnly;
+
     // --------------------------------------------------------------- price-level auto-fill (slice 5; RQ-30)
 
     /// <summary>
@@ -521,6 +534,26 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
 
     partial void OnBilledQuantityTextChanged(string value) => _onChanged();
 
+    partial void OnValueOnlyAmountTextChanged(string value) => _onChanged();
+
+    partial void OnAllowsValueOnlyChanged(bool value) => OnPropertyChanged(nameof(IsValueOnlyEntry));
+
+    /// <summary>The parsed value-only amount (null when blank, unparsable, not paisa-exact or not &gt; 0).</summary>
+    public decimal? ParsedValueOnlyAmount =>
+        TryParse(ValueOnlyAmountText, out var a) && a > 0m && new Money(a).IsPaisaExact ? a : null;
+
+    /// <summary>
+    /// T2-176 — true when this row IS a value-only line: allowed here, an item named, Quantity, Billed and Rate all
+    /// blank, and an amount typed. Typing a quantity or a rate turns it back into an ordinary goods line, so the two
+    /// shapes can never be mixed on one row.
+    /// </summary>
+    public bool IsValueOnlyEntry =>
+        AllowsValueOnly
+        && string.IsNullOrWhiteSpace(QuantityText)
+        && string.IsNullOrWhiteSpace(BilledQuantityText)
+        && string.IsNullOrWhiteSpace(RateText)
+        && !string.IsNullOrWhiteSpace(ValueOnlyAmountText);
+
     partial void OnRateTextChanged(string value)
     {
         // Only a genuine operator keystroke marks the line dirty; an auto-fill write is suppressed (RQ-30).
@@ -716,7 +749,9 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
     /// rather than letting the two diverge.</para>
     /// </summary>
     public Money LineValue =>
-        EffectiveRate is { } rate ? Money.ForexBase(rate, ParsedBilledQuantity) : Money.Zero;
+        IsValueOnlyEntry
+            ? (ParsedValueOnlyAmount is { } amount ? new Money(amount) : Money.Zero)   // T2-176: the amount itself
+            : EffectiveRate is { } rate ? Money.ForexBase(rate, ParsedBilledQuantity) : Money.Zero;
 
     /// <summary>
     /// True once the row has been touched at all (any field). A wholly blank row is ignored by the parent so
@@ -729,6 +764,7 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
         && string.IsNullOrWhiteSpace(RateText)
         && string.IsNullOrWhiteSpace(DiscountText)
         && string.IsNullOrWhiteSpace(BatchLabel)
+        && string.IsNullOrWhiteSpace(ValueOnlyAmountText)   // T2-176: an amount alone touches the row
         // W-K1 (census 9.8 / 9.7): a row where the operator has typed ONLY a tracking number is touched, not
         // blank. Omitting these two would let the parent silently discard that row — the operator would type a
         // reference, tab on, and find it gone, with no error to explain why.
@@ -751,6 +787,8 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
         get
         {
             if (SelectedItem is null || SelectedGodown is null) return false;
+            // T2-176: a value-only row is complete on its item, its godown and a positive paisa-exact amount.
+            if (IsValueOnlyEntry) return ParsedValueOnlyAmount is not null;
             if (!TryParse(QuantityText, out var qty)) return false;
             if (!Quantities.IsWithinPrecision(qty)) return false;
             if (Kind == InventoryLineKind.Counted ? qty < 0m : qty <= 0m) return false;
@@ -827,6 +865,22 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
         SelectedGodown = godown;
 
         if (RehydrateUnit(posted, item) is { } unitRefusal) return unitRefusal;
+
+        // T2-176 (wave 16, track ld): a VALUE-ONLY posted line re-keys as the Amount alone — Quantity and Rate stay
+        // blank, as they were keyed. The row only reads as value-only where it is allowed, which the parent sets
+        // from the note's §34 nature; anywhere else it is refused by name rather than re-keyed as "0 @ amount".
+        if (posted.IsValueOnly)
+        {
+            ValueOnlyAmountText = ExactDecimalText(posted.Rate.Amount);
+            if (!IsValueOnlyEntry || LineValue != posted.Value)
+                return $"the '{item.Name}' line is a value-only price revision (no quantity, no rate), which this "
+                     + "screen can re-key only on a section 34 debit note to a customer.";
+            CostTrackingNumber = posted.CostTrackingNumber ?? string.Empty;   // IV-497
+            if (CostTracking != posted.CostTrackingNumber || posted.BatchLabel is not null || posted.TrackingNumber is not null)
+                return $"the value-only '{item.Name}' line carries a batch, tracking or cost tracking number this screen "
+                     + "does not show on a price revision, so re-accepting would drop it.";
+            return null;
+        }
 
         QuantityText = ExactDecimalText(posted.Quantity);
 

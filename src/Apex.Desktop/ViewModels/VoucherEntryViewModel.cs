@@ -4743,6 +4743,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var posted in voucher.InventoryLines)
         {
             var row = AddInventoryLine();
+            // T2-176: the §34 details were rehydrated first, so the value-only gate is already decidable here.
+            row.AllowsValueOnly = IsOutwardSection34DebitNote;
             if (row.RehydrateFrom(posted) is { } lineRefusal) return lineRefusal;
         }
         AddInventoryLine();   // one blank trailing row, so the grid is ready to type into (as a fresh entry is)
@@ -6716,7 +6718,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var taxable = new List<GstService.TaxableLine>();
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
         {
-            if (l.ParsedRate is not { } rate || rate <= 0m) continue;
+            // T2-176: a value-only line carries no rate; its taxable value is its amount (LineValue), and its item
+            // still resolves the GST rate below exactly as a goods line's does.
+            if (!l.IsValueOnlyEntry && (l.ParsedRate is not { } rate || rate <= 0m)) continue;
             // GST taxable value derives from Billed, NOT Actual (RQ-23) — a short-billed line taxes only the
             // billed quantity, and a zero-valued (rate 0) free line is skipped above so it bears no GST. The
             // value uses the NET (after Price-Level discount) rate (DP-A); equals raw when no discount (ER-13).
@@ -7345,6 +7349,28 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         {
             var posted = _service.Post(voucher); // enforces pairing/atomicity — never persisted on failure
 
+            // 🔴 T2-192 (wave 16, track ld) — the Rule-47A self-invoice / Rule-52 payment voucher on THIS path too.
+            // Until now only the As Voucher accept called GenerateRcmDocuments, so an operator who keyed a
+            // reverse-charge purchase here (the mode the vendor's own unregistered-dealer RCM steps use) and ticked
+            // the box got NO self-invoice and no message. Same gate as the As Voucher path: only when a
+            // reverse-charge pair actually posted, and only after the post succeeded (the documents link to the
+            // posted id). Each document's undo is pushed so a refused save below unwinds it WITH the voucher.
+            var rcmDocUndo = new Stack<Action>();
+            string rcmDocNote;
+            try
+            {
+                rcmDocNote = rcmPostings.Any(p => p.Applies) && rcmShape is { } shapeForDocs
+                    ? GenerateRcmDocuments(posted.Id, shapeForDocs, rcmDocUndo)
+                    : string.Empty;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                while (rcmDocUndo.Count > 0) rcmDocUndo.Pop()();
+                _company.RemoveVoucher(posted);
+                Message = $"Cannot accept: {ex.Message}";
+                return false;
+            }
+
             // W0-13 S2b — THE SAVE GETS ITS OWN GUARD, and the restore runs FIRST and UNCONDITIONALLY. This is the
             // shape PostAndSave already had; the two invoice Accepts never got it. Post has appended the voucher to
             // the shared Company, Save is transactional, and the narrow filter below matches neither a
@@ -7357,6 +7383,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             }
             catch (Exception ex)
             {
+                while (rcmDocUndo.Count > 0) rcmDocUndo.Pop()();
                 _company.RemoveVoucher(posted);
                 if (!SaveFailure.IsReportable(ex)) throw;
                 Message = $"Could not save the company: {ex.Message} " +
@@ -7366,7 +7393,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
             SavedNumber = posted.Number;
             SavedVoucherId = posted.Id;              // census 5.11 — see SavedVoucherId
-            Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.";
+            Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
             _onSaved();
             return true;
         }
@@ -7544,6 +7571,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var l in InventoryLines)
             l.WantsBatchAllocation = LineWantsBatchAllocation(l);
 
+        // 🔴 T2-176 (wave 16, track ld): the value-only Amount is offered on an outward §34 debit note ONLY — the
+        // vendor's price-revision note ("Do not specify Quantity and Rate."). Re-synced on every pass, so turning
+        // §34 off, or changing the party to a supplier, withdraws it from every row.
+        var allowsValueOnly = IsItemInvoice && IsOutwardSection34DebitNote;
+        foreach (var l in InventoryLines)
+            l.AllowsValueOnly = allowsValueOnly;
+
         // W-K1 (census 9.8 / 9.7): keep the two tracking columns in sync with their F11 gates on every item
         // line, for the same reason as the batch affordance above — a construction-time-only assignment leaves a
         // line posting a value from a column the operator has since switched off.
@@ -7644,7 +7678,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var allowZero = _type.AllowZeroValuedTransactions;
         var everyLineRateOk = InventoryLines
             .Where(l => l.IsComplete)
-            .All(l => l.ParsedRate is { } r && (r > 0m || (allowZero && r >= 0m)));
+            .All(l => l.IsValueOnlyEntry || (l.ParsedRate is { } r && (r > 0m || (allowZero && r >= 0m))));
 
         CanAccept =
             SelectedParty?.Ledger is not null
@@ -7731,6 +7765,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var l in completeItems)
         {
             // Wait for every item line to be valid; a ₹0 rate is only valid on a zero-valued-enabled type (RQ-21).
+            if (l.IsValueOnlyEntry) return;   // T2-176: a value-only line moves no goods, so there is nothing to land
             if (l.ParsedRate is not { } rate || rate < 0m || (rate == 0m && !allowZero)) return;
             // Actual drives stock; Billed drives value — the landed apportionment uses each line's billed value.
             // The rate is the NET (after Price-Level discount) rate (DP-A); equals raw when no discount (ER-13).
@@ -7854,6 +7889,16 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return null;
         }
 
+        // IV-497: a price revision moves no goods, so there is no lot to put it on. A batch typed beside a value-only
+        // Amount is refused by name rather than dropped - before the batch masters below are raised for it.
+        if (complete.FirstOrDefault(l => l.IsValueOnlyEntry && l.Batch is not null) is { } revision)
+        {
+            Message = $"Item '{revision.SelectedItem!.Name}' has an Amount with no Quantity or Rate (a price revision), "
+                    + $"so no goods move and batch '{revision.Batch}' cannot be recorded on it. Clear the Batch/Lot, "
+                    + "or enter a Quantity and Rate.";
+            return null;
+        }
+
         // G-5: raise the batch masters the operator created inline on the sub-screen ("New Number", BOOK p.131)
         // BEFORE the lines are built, so the Mfg Dt. / Expiry Date typed beside the number are actually recorded
         // and the batch is a first-class master rather than a bare label. Done here — not when the sub-screen is
@@ -7867,6 +7912,24 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var inventoryLines = new List<VoucherInventoryLine>(complete.Count);
         foreach (var l in complete)
         {
+            // 🔴 T2-176 (wave 16, track ld) — THE VALUE-ONLY LINE: the item named, no Quantity, no Rate, an Amount
+            // (help.tallysolutions.com/increase-in-sale-value/: "Do not specify Quantity and Rate."). It posts as a
+            // zero-quantity line whose value is the amount, so the item (and its HSN and rate) stays on the note for
+            // the returns while NO stock moves (VoucherInventoryLine.IsValueOnly; every stock engine skips it).
+            if (l.IsValueOnlyEntry)
+            {
+                if (!IsOutwardSection34DebitNote)
+                {
+                    Message = $"Item '{l.SelectedItem!.Name}' has an Amount but no Quantity or Rate. A value-only "
+                            + "line is accepted only on a section 34 debit note to a customer (a price revision).";
+                    return null;
+                }
+                inventoryLines.Add(new VoucherInventoryLine(
+                    l.SelectedItem!.Id, l.SelectedGodown!.Id, 0m, new Money(l.ParsedValueOnlyAmount!.Value),
+                    direction: ItemInvoiceStockDirection,
+                    costTrackingNumber: l.CostTracking));   // IV-497: more revenue on that lot (Item Cost Analysis)
+                continue;
+            }
             if (l.ParsedRate is not { } rate || rate < 0m || (rate == 0m && !allowZero))
             {
                 Message = $"Item '{l.SelectedItem!.Name}' needs a rate greater than zero " +

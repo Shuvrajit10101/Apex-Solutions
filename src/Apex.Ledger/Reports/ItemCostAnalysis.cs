@@ -186,6 +186,8 @@ public static class ItemCostAnalysis
             foreach (var line in v.InventoryLines)
             {
                 if (line.CostTrackingNumber is not { } tracking) continue;
+                // IV-497: a value-only line (a price revision) is NOT skipped. It adds no quantity (its Quantity is 0),
+                // but its value is more revenue on this lot; skipping it understated the lot's profit by the revision.
                 var lot = Slot(lots, line.StockItemId, tracking);
                 var qty = BaseQuantity(company, line.StockItemId, line.UnitId, line.Quantity);
                 // Value is BilledQuantity × Rate in the LINE's unit and needs no unit conversion — see

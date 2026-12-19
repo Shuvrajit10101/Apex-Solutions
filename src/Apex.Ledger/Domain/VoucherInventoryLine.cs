@@ -108,8 +108,13 @@ public sealed class VoucherInventoryLine
         string? trackingNumber = null,
         string? costTrackingNumber = null)
     {
-        if (quantity <= 0m)
+        // T2-176 (wave 16, track ld): a quantity of EXACTLY zero is the VALUE-ONLY line — see IsValueOnly. It is
+        // the only zero-quantity shape accepted: no billed quantity, and a positive amount carried in Rate.
+        if (quantity < 0m || (quantity == 0m && (billedQuantity is { } bq0 && bq0 != 0m)))
             throw new ArgumentException("An item-invoice line quantity must be > 0.", nameof(quantity));
+        if (quantity == 0m && rate.Amount <= 0m)
+            throw new ArgumentException(
+                "A value-only item-invoice line (no quantity) must carry an amount greater than zero.", nameof(rate));
         if (!Quantities.IsWithinPrecision(quantity))
             throw new InvalidOperationException(
                 $"Item-invoice line quantity {quantity} must be to {Quantities.DecimalPlaces} decimal places.");
@@ -152,7 +157,19 @@ public sealed class VoucherInventoryLine
     /// 12× understatement — and would feed straight into the GST taxable value and the pairing invariant
     /// (which reconciles this against the posted Sales/Purchase leg). Consumers that want a base-unit view
     /// convert BOTH sides; see <see cref="UnitId"/>.</para></summary>
-    public Money Value => Money.ForexBase(Rate, BilledQuantity);
+    public Money Value => IsValueOnly ? Rate : Money.ForexBase(Rate, BilledQuantity);
+
+    /// <summary>
+    /// 🔴 <b>T2-176 (wave 16, track ld) — a VALUE-ONLY line: an item named, no Quantity and no Rate, an Amount.</b>
+    /// The vendor's §34 debit note for an increase in sale value: "Under Name of Item, select the stock item sold
+    /// originally. Do not specify Quantity and Rate." then "In Amount, enter the additional sale value."
+    /// (help.tallysolutions.com/increase-in-sale-value/, opened by content 2026-12-08). Encoded on the EXISTING
+    /// line shape, so no schema change: <see cref="Quantity"/> and <see cref="BilledQuantity"/> are both exactly 0,
+    /// and <see cref="Rate"/> carries the AMOUNT (so <see cref="Value"/> is the amount). The line moves NO stock —
+    /// every stock engine skips it — while the item (and so its HSN and GST rate) is still on the voucher for the
+    /// returns. The encoding of the amount in <see cref="Rate"/> is OURS (IV-489).
+    /// </summary>
+    public bool IsValueOnly => Quantity == 0m;
 
     /// <summary>The effective <b>stock valuation</b> unit cost of this inward lot = <see cref="Value"/> ÷
     /// <see cref="Quantity"/> (billed value spread over the Actual units moved). A zero-valued line yields ₹0 (so

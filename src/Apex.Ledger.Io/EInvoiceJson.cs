@@ -562,12 +562,12 @@ public static class EInvoiceJson
             var item = company.FindStockItem(il.StockItemId);
             var t = tax.TryGetValue(il, out var found) ? found : default;
             var valuePaisa = MoneyCodec.ToPaisa(il.Value);
-            // WI-10 Gap 2 follow-on: Qty and Unit must describe the SAME physical quantity the printed invoice,
-            // the e-way bill and GSTR-1 state. Emitting the line quantity beside the item's BASE UQC declared
-            // "2 NOS" for a line on which 24 Nos move. Declare the line's own unit when it maps to a valid UQC;
-            // otherwise the resolver converts the quantity to base AND the rate with it — never one alone, which
-            // is precisely the 12× money defect the unit contract warns about, here inside the NIC payload.
-            var decl = UqcResolver.Declare(company, il, il.BilledQuantity);
+            // WI-10 Gap 2 follow-on: Qty/Unit describe the SAME physical quantity the print, e-way bill and GSTR-1
+            // state (the line's own UQC, else quantity AND rate converted to base together — never one alone, the
+            // 12× money defect). T2-176 (IV-495): a VALUE-ONLY line (no Qty, no Rate) declares NO Qty/Unit, as a
+            // ledger leg does (Item's remarks: "Qty": 0 beside UnitPrice = TotAmt is a false declaration); its
+            // UnitPrice is its amount, so UnitPrice = TotAmt = AssAmt = the posted line value.
+            UqcDeclaration? decl = il.IsValueOnly ? null : UqcResolver.Declare(company, il, il.BilledQuantity);
             items.Add(Item(
                 sl++,
                 // A stock line's nature comes from the item's own GST block, which defaults to Goods — so this is
@@ -577,14 +577,14 @@ public static class EInvoiceJson
                 // takes its ledger's, group's or company's); "" is the NIC schema's own "not declared".
                 hsnCd: GstReportSupport.HsnSacOf(company, item, valueLedger) ?? "",
                 // Schema: Qty is Number(10,3) — a quantity, not millis.
-                qty: Math.Round(decl.Quantity, 3, MidpointRounding.AwayFromZero),
-                unit: decl.Code ?? "OTH",
+                qty: decl is { } dq ? Math.Round(dq.Quantity, 3, MidpointRounding.AwayFromZero) : null,
+                unit: decl is { } du ? du.Code ?? "OTH" : null,
                 // The resolver only ever converts a rate into the base unit when the result lands paisa-exact —
                 // where it would not (₹10/Crate of 12 = ₹0.8333…/Nos) it declares the line's own unit under "OTH"
                 // with the entered rate instead. So decl.Rate is paisa-exact on EVERY path, and MoneyCodec's
                 // throw-on-inexact guard is the right boundary: no rounding happens here, and the footing identity
                 // Qty x UnitPrice == AssAmt holds exactly rather than within a tolerance.
-                unitPricePaisa: MoneyCodec.ToPaisa(new Money(decl.Rate)),
+                unitPricePaisa: decl is { } dr ? MoneyCodec.ToPaisa(new Money(dr.Rate)) : valuePaisa,
                 taxablePaisa: valuePaisa,
                 // NIC types GstRt as "the GST rate … that applies to the invoiced item", validated by
                 // CGST Value = Taxable Value x GstRt / 2 and IGST Value = Taxable Value x GstRt

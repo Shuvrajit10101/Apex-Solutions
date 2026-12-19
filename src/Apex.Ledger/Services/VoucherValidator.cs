@@ -314,6 +314,14 @@ public static class VoucherValidator
                 throw new InvalidVoucherException(
                     $"Item-invoice line direction {line.Direction} does not match the '{type.Name}' nature " +
                     $"(expected {expectedDir}).");
+            // 🔴 T2-176 (wave 16, track ld): a VALUE-ONLY line (no quantity, IsValueOnly) moves no stock, so it is a
+            // price revision, not a supply of goods. It is accepted on a Debit Note ONLY — the vendor's "increase in
+            // sale value" note (help.tallysolutions.com/increase-in-sale-value/: "Do not specify Quantity and
+            // Rate."). On a Purchase or a Sales invoice it would raise a bill for goods that never moved.
+            if (line.IsValueOnly && type.BaseType != VoucherBaseType.DebitNote)
+                throw new InvalidVoucherException(
+                    $"A value-only item line (no quantity) is accepted on a Debit Note only; '{type.Name}' is a " +
+                    $"{type.BaseType}.");
             // Zero-value guard (Phase 6 slice 4 RQ-21, ER-7 surgical relaxation). A zero-rate / zero-value line
             // normally injects unbacked stock (phantom on-hand / phantom profit) that slips through the pairing
             // check, so it stays rejected — UNLESS this Sales/Purchase type has "Allow zero-valued transactions"

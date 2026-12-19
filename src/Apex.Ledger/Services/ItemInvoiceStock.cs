@@ -83,6 +83,8 @@ internal static class ItemInvoiceStock
             for (var i = 0; i < v.InventoryLines.Count; i++)
             {
                 var line = v.InventoryLines[i];
+                // T2-176: a value-only line (no Quantity, no Rate — a §34 price-revision debit note) moves NO stock.
+                if (line.IsValueOnly) continue;
                 // The synthetic allocation moves stock by the ACTUAL quantity (line.Quantity) — on-hand is driven by
                 // Actual, correctly and unchanged (Phase 6 slice 4 RQ-22/RQ-23). WI-10 Gap 2: the line's unit rides
                 // along, so every engine that already normalises an InventoryAllocation (on-hand, valuation, batch

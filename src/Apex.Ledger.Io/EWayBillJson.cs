@@ -184,7 +184,7 @@ public static class EWayBillJson
         var party = voucher.PartyId is Guid pid ? company.FindLedger(pid) : null;
         var partyGst = party?.PartyGst;
 
-        var groups = ReadRateGroups(voucher);
+        var groups = ReadRateGroups(company, voucher);
         var items = BuildItems(company, voucher, groups);
 
         // W0-8 — the consignor/consignee ends follow the record's supplyType. NIC's Supply-Type/Document-Type mapping
@@ -350,7 +350,7 @@ public static class EWayBillJson
 
         var byRate = groups.ToDictionary(g => g.Rate);
         var items = new List<ItemDto>();
-        foreach (var il in inventory)
+        foreach (var il in EWayConsignment.MovingLines(voucher))   // IV-496: only goods that move are declared
         {
             var item = company.FindStockItem(il.StockItemId);
             // 🔴 EWB-01 EXEMPT-GOODS DEFECT — the `singleRate` collapse skipped per-line rate resolution whenever the
@@ -441,16 +441,18 @@ public static class EWayBillJson
     /// <para>A positive cess-line rate means the engine valued it ad valorem (<c>cessValue</c> + <c>cessRate</c>);
     /// zero means specific / RSP-factor (<c>cessNonAdvolValue</c>). Nothing is recomputed from the item masters.</para>
     /// </summary>
-    private static IReadOnlyList<RateGroup> ReadRateGroups(Voucher voucher)
+    private static IReadOnlyList<RateGroup> ReadRateGroups(Company company, Voucher voucher)
     {
         var byRate = new Dictionary<int, Acc>();
         int? lastRate = null;
         var pendingCess = new List<GstLineTax>();
         var pendingCessPaisa = new List<long>();
 
-        foreach (var line in voucher.Lines)
+        // IV-496: a value-only line (a price revision) moves no goods, so EWayConsignment takes its value and tax out
+        // of each leg - the same rule EWayBillService.ConsignmentValue reads, so header and items cannot disagree.
+        foreach (var line in EWayConsignment.MovingTaxLegs(company, voucher))
         {
-            if (line.Gst is not { } g || g.IsReverseCharge) continue;
+            var g = line.Gst;
             var amount = MoneyCodec.ToPaisa(line.Amount);
 
             if (g.TaxHead == GstTaxHead.Cess)
@@ -460,11 +462,11 @@ public static class EWayBillJson
                 continue;
             }
 
-            var rate = GstReportSupport.IntegratedRateOf(g, line.Amount);
+            var rate = line.IntegratedRate;
             var cur = byRate.TryGetValue(rate, out var acc) ? acc : default;
             // The group taxable is the same on every line of the group; take the max so the intra CGST+SGST legs
             // (equal taxable) are not double-counted.
-            cur.Taxable = Math.Max(cur.Taxable, MoneyCodec.ToPaisa(g.TaxableValue));
+            cur.Taxable = Math.Max(cur.Taxable, MoneyCodec.ToPaisa(line.TaxableValue));
             switch (g.TaxHead)
             {
                 case GstTaxHead.Central: cur.Cgst += amount; break;

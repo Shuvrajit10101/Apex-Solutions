@@ -203,6 +203,25 @@ public sealed class InventoryCostingTrackingReportTests
         Assert.Equal(150m, item.InwardQuantity);
     }
 
+    /// <summary>
+    /// IV-497 — a price revision (a value-only debit note line) keyed to a lot is more revenue on that lot and no
+    /// quantity. Bought 10 at ₹10.01 = ₹100.10, sold 10 at ₹14.03 = ₹140.30, revised by ₹25.07: revenue ₹165.37, profit
+    /// ₹65.27, 10 in and 10 out.
+    /// </summary>
+    [Fact]
+    public void A_price_revision_on_a_lot_adds_its_revenue_and_no_quantity()
+    {
+        var b = new Fixture("Cost Revision Co");
+        b.PurchaseBill(null, 10m, rate: 10.01m, costTracking: "LOT/1");
+        b.SalesBill(null, 10m, rate: 14.03m, costTracking: "LOT/1");
+        b.PriceRevision(25.07m, "LOT/1");
+
+        var lot = Assert.Single(ItemCostAnalysis.BuildBreakup(b.Company, AsOf));
+        Assert.Equal((100.10m, 165.37m, 0m, 65.27m),
+            (lot.Cost.Amount, lot.Revenue.Amount, lot.BalanceAtCost.Amount, lot.ProfitOrLoss.Amount));
+        Assert.Equal((10m, 10m), (lot.InwardQuantity, lot.OutwardQuantity));
+    }
+
     /// <summary>🔴 With F11 "Enable Cost Tracking" off, every Item Cost Analysis report is empty — same reason as
     /// the Bills Pending gate.</summary>
     [Fact]
@@ -457,6 +476,21 @@ public sealed class InventoryCostingTrackingReportTests
             string? tracking, decimal qty, decimal rate = 10m, string? costTracking = null, bool cancelled = false) =>
             Bill("Sales", SalesLedger, Customer, StockDirection.Outward,
                 tracking, qty, rate, costTracking, cancelled);
+
+        public void PriceRevision(decimal amount, string costTracking) =>
+            new LedgerService(Company).Post(new Voucher(
+                Guid.NewGuid(), Company.FindVoucherTypeByName("Debit Note")!.Id, new DateOnly(2025, 4, 20),
+                new[]
+                {
+                    new EntryLine(Customer.Id, new Money(amount), DrCr.Debit),
+                    new EntryLine(SalesLedger.Id, new Money(amount), DrCr.Credit),
+                },
+                partyId: Customer.Id,
+                inventoryLines: new[]
+                {
+                    new VoucherInventoryLine(Item.Id, _main.Id, 0m, new Money(amount), StockDirection.Outward,
+                        costTrackingNumber: costTracking),
+                }));
 
         private void Bill(
             string typeName, Domain.Ledger nominal, Domain.Ledger party, StockDirection direction,

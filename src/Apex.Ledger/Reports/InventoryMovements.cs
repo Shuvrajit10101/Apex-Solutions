@@ -107,6 +107,7 @@ internal static class InventoryMovements
             foreach (var line in v.InventoryLines)
             {
                 if (onlyItemId is { } id && line.StockItemId != id) continue;
+                if (line.IsValueOnly) continue;   // T2-176: a value-only line is not a stock movement
                 // WI-10 Gap 2: a register row reports the quantity in the item's BASE unit (as every pure-stock
                 // row above does), so the rate beside it is re-expressed per base unit too — otherwise the row's
                 // Rate × Quantity would contradict its own value by the conversion factor. A unit-less line is
