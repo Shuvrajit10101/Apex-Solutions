@@ -476,7 +476,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                     "999112  Nil Rated Services  @ 0%|Services|||345.67",
                     "999299  Non GST Services  @ 0%|Services|||456.79",
                 ],
-                outward.Rows.Where(r => r.CanDrill).Select(r => $"{r.Col1}|{r.Secondary}|{r.Col8}|{r.Col9}|{r.Col2}").ToArray());
+                outward.Rows.Where(r => r.CanDrill).Select(r => $"{r.Col1}|{r.Secondary}|{r.Col8}|{r.Amount}|{r.Col2}").ToArray());
             Assert.Equal(IndianFormat.AmountAlways(ret.Table17TaxableValue), outward.Rows.Single(r => r.IsTotal).Col2);
 
             var drawn = Drawn(w, outward);
@@ -493,14 +493,14 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
             Assert.Equal(band.Split(','), page.Columns.Select(x => x.Header).ToArray());
 
             var tx = Open(w, vm, "847130  Widget Lite  @ 12%");
-            Assert.Equal(["7|777.77", "-2|-222.22"], Vouchers(tx).Select(r => $"{r.Col9}|{r.Col2}").ToArray());
+            Assert.Equal(["7|777.77", "-2|-222.22"], Vouchers(tx).Select(r => $"{r.Amount}|{r.Col2}").ToArray());
             Assert.All(Vouchers(tx), r => Assert.Equal("Goods|NOS", $"{r.Secondary}|{r.Col8}"));
             for (var i = 0; i < 3; i++) KdKeys.Press(w, PhysicalKey.Escape);
 
             Open(w, vm, "18  HSN/SAC summary of inward supplies");
             var inward = Open(w, vm, registration);
             Assert.Equal(["847130  Widget Std  @ 18%|Goods|NOS|9|2,250.45", "998211  Legal Fees  @ 18%|Services|||10,000.01"],
-                inward.Rows.Where(r => r.CanDrill).Select(r => $"{r.Col1}|{r.Secondary}|{r.Col8}|{r.Col9}|{r.Col2}").ToArray());
+                inward.Rows.Where(r => r.CanDrill).Select(r => $"{r.Col1}|{r.Secondary}|{r.Col8}|{r.Amount}|{r.Col2}").ToArray());
             Assert.Equal(IndianFormat.AmountAlways(ret.Table18TaxableValue), inward.Rows.Single(r => r.IsTotal).Col2);
             Assert.Contains("847130  Widget Std  @ 18%,Goods,NOS,9,2250.45,,202.54,202.54,,405.08", Csv(inward));
         }

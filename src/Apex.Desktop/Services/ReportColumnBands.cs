@@ -274,10 +274,10 @@ public static class ReportColumnBands
             // Wave 16 la (census 6.12 O1-O4) — GST Annual Computation, every level: the vendor's "breakup of
             // taxable value, and tax values in the relevant columns". The grid binds the same cells.
             // Wave 17 mc (T2-201): the HSN/SAC row levels carry the vendor's "Type of Supply, UQC, quantity details"
-            // in columns of their own; every other level carries the Total Vouchers count there.
+            // in columns of their own (Quantity in Amount: Col9 is the GSTR-1 cess cell, which Gstr1HsnColumnLockTests keys on); every other level carries the Total Vouchers count there.
             ReportKind.GstAnnualComputation when vm.IsGstAnnualComputationHsnRows => new[]
             {
-                Text("Particulars", C1), Text("Type of Supply", Sec), Text("UQC", C8), Num("Quantity", C9),
+                Text("Particulars", C1), Text("Type of Supply", Sec), Text("UQC", C8), Num("Quantity", r => r.Amount),
                 Num("Taxable Value", C2), Num("IGST", C3), Num("CGST", C4),
                 Num("SGST/UTGST", C5), Num("Cess", C6), Num("Total Tax", C7),
             },

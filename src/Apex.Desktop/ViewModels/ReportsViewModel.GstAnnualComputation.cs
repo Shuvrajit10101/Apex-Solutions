@@ -541,7 +541,7 @@ public sealed partial class ReportsViewModel
             Col7 = IndianFormat.Amount(f.TotalTax),
             Secondary = hsn?.TypeOfSupply ?? string.Empty,
             Col8 = hsn?.Uqc ?? string.Empty,
-            Col9 = hsn?.QuantityText ?? string.Empty,
+            Amount = hsn?.QuantityText ?? string.Empty,
             // The drill key that makes the row drillable (ReportRow.CanDrill) is the window it stands for.
             DrillPeriod = next is null ? null : window,
         };
@@ -562,7 +562,7 @@ public sealed partial class ReportsViewModel
             Col7 = IndianFormat.Amount(f.TotalTax),
             Secondary = hsn?.TypeOfSupply ?? string.Empty,
             Col8 = hsn?.Uqc ?? string.Empty,
-            Col9 = hsn?.QuantityText ?? string.Empty,
+            Amount = hsn?.QuantityText ?? string.Empty,
             DrillVoucherId = voucherId,
         });
 
