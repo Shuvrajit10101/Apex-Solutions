@@ -274,6 +274,26 @@ public sealed class SalesItemInvoiceAlterationTests
         Assert.DoesNotContain("supplier", refusal, StringComparison.Ordinal);
     }
 
+    /// <summary>The two-value-leg shape a class that pre-maps ledgers posts is refused on a sale too, naming the class.</summary>
+    [Fact]
+    public void A_sale_whose_value_is_split_across_sales_ledgers_is_refused_by_name()
+    {
+        using var k = new MaBook("salesplit");
+        var c = k.Book.Company;
+        var export = k.Book.Ledger("Export Sales", "Sales Accounts");
+        c.FindLedger(k.CustomerId)!.MaintainBillByBill = false;
+        var v = new LedgerService(c).Post(new Voucher(Guid.NewGuid(), k.Book.Type(VoucherBaseType.Sales).Id, k.Book.On(5),
+            new[]
+            {
+                new EntryLine(k.CustomerId, Money.FromRupees(19.93m), DrCr.Debit),
+                new EntryLine(c.FindLedgerByName("Sales")!.Id, Money.FromRupees(9.93m), DrCr.Credit),
+                new EntryLine(export.Id, Money.FromRupees(10m), DrCr.Credit),
+            },
+            partyId: k.CustomerId,
+            inventoryLines: new[] { new VoucherInventoryLine(k.NutId, c.MainLocation!.Id, 1m, Money.FromRupees(19.93m)) }));
+        Assert.Contains("voucher class", k.Book.ForAlter(v.Id).Refusal!, StringComparison.Ordinal);
+    }
+
     // ================================================================ the vendor's route, by real keys
 
     /// <summary>

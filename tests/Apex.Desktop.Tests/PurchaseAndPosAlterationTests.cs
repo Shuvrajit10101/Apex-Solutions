@@ -21,8 +21,8 @@ namespace Apex.Desktop.Tests;
 /// &amp;&amp; EnableMultiplePriceLevels</c>, and it is the SOLE writer of
 /// <c>InventoryVoucherLineViewModel.ShowDiscount</c>; <c>ParsedDiscountPercent</c> returns 0 whenever
 /// <c>ShowDiscount</c> is false. So on a Purchase item invoice and on a POS bill the posted <c>Rate</c> IS the
-/// keyed rate, unconditionally — which is what makes the inverse possible at all. Sales item invoices stay
-/// refused by name.</para>
+/// keyed rate, unconditionally — which is what makes the inverse possible at all. Sales item invoices opened with
+/// T2-11 (schema v74), which stores the list rate and discount: see <c>SalesItemInvoiceAlterationTests</c>.</para>
 ///
 /// <para><b>Every fixture figure is a NONCE, not a constant.</b> Each quantity, rate, cost and tender carries its
 /// own distinctive paise, so a before/after comparison can actually discriminate: a rehydration that cross-wired
@@ -453,12 +453,10 @@ public sealed class PurchaseAndPosAlterationTests
 
     // ================================================================ (B) what still refuses, and why
 
-    /// <summary>
-    /// 🔴 The SALES arm stays refused, BY NAME, and the sentence states the REAL reason: only the effective rate is
-    /// posted, so the list rate and the price-level discount cannot be read back.
-    /// </summary>
+    /// <summary>T2-11 lifted the SALES arm: an undiscounted sale of the same goods opens and an unchanged accept is
+    /// byte-identical, in memory and on disk. (The discounted cases are in <c>SalesItemInvoiceAlterationTests</c>.)</summary>
     [Fact]
-    public void A_sales_item_invoice_is_still_refused_and_the_sentence_names_the_rate_not_the_batch()
+    public void A_sales_item_invoice_is_not_refused_and_re_accepts_byte_identically()
     {
         using var book = AlterationBook.New("salesstillrefused");
         var kit = SeedPurchaseKit(book);
@@ -479,24 +477,21 @@ public sealed class PurchaseAndPosAlterationTests
         Assert.True(entry.Accept(), entry.Message);
         var invoice = book.Company.Vouchers.Last(v => v.TypeId == sales.Id);
 
-        var refusal = VoucherAlterationEligibility.RefusalFor(book.Company, invoice.Id);
-        Assert.False(string.IsNullOrWhiteSpace(refusal));
-        Assert.Contains("SALES ITEM INVOICE", refusal!, StringComparison.Ordinal);
-        Assert.Contains("list rate", refusal!, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("discount", refusal!, StringComparison.OrdinalIgnoreCase);
-
-        // 🔴 AND THE DISSOLVED BLOCKER IS GONE FROM THE SENTENCE. The batch split was never an irrecoverability —
-        // TryAppendSplitBatchLines refuses any split that is not value-identical to the N-separate-rows keying —
-        // so citing it here would be citing a reason that is not true.
-        Assert.DoesNotContain("batch", refusal!, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("arrives in a later slice", refusal!, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(VoucherAlterationEligibility.RefusalFor(book.Company, invoice.Id));
+        var before = book.Export();
+        var beforeOnDisk = book.ExportReloaded();
+        var open = book.ForAlter(invoice.Id);
+        Assert.False(open.IsRefused, open.Refusal);
+        Assert.Equal("4321.09", open.Entry!.InventoryLines[0].RateText);
+        Assert.True(open.Entry.AcceptAlteration(), open.Entry.Message);
+        Assert.Equal(before, book.Export());
+        Assert.Equal(beforeOnDisk, book.ExportReloaded());
     }
 
-    /// <summary>The Sales refusal does not depend on the LIVE price-level flag — reading it would be the
-    /// master-drift trap, because switching it off after posting a discounted invoice would make the same voucher
-    /// look recoverable while its list rate stayed lost.</summary>
+    /// <summary>Whether a sale opens does not depend on the LIVE price-level flag — reading it would be the
+    /// master-drift trap: the flag says what the company does today, not what the voucher was posted with.</summary>
     [Fact]
-    public void The_sales_refusal_does_not_read_the_live_price_level_flag()
+    public void Whether_a_sale_opens_does_not_read_the_live_price_level_flag()
     {
         using var book = AlterationBook.New("salesflag");
         var kit = SeedPurchaseKit(book);
@@ -515,8 +510,8 @@ public sealed class PurchaseAndPosAlterationTests
         book.Company.EnableMultiplePriceLevels = true;
         var on = VoucherAlterationEligibility.RefusalFor(book.Company, voucher, sales);
 
-        Assert.False(string.IsNullOrWhiteSpace(off));
-        Assert.Equal(off, on);
+        Assert.Null(off);
+        Assert.Null(on);
     }
 
     /// <summary>A Purchase item invoice is NOT refused — the predicate's own answer, so the door and the sentence
@@ -1083,7 +1078,7 @@ public sealed class PurchaseAndPosAlterationTests
         Assert.False(string.IsNullOrWhiteSpace(refusal));
         Assert.Contains("206C(1H)", refusal!, StringComparison.Ordinal);
         Assert.Contains("Form 27EQ", refusal!, StringComparison.Ordinal);
-        Assert.Contains("runs the collection engine", refusal!, StringComparison.Ordinal);
+        Assert.Contains("receipts for the year as they stood when it was posted", refusal!, StringComparison.Ordinal);
     }
 
     [Fact]

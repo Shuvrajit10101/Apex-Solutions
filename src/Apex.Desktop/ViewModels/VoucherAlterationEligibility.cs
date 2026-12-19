@@ -413,33 +413,16 @@ public static class VoucherAlterationEligibility
         //
         // AND the plain-grid §34 note is still refused, above, by the narrowed OffLineSideEffectRefusal arm.
 
-        // Row 18 — 🔴 NO LONGER "UNDETERMINED", AND THE REASON CHANGED (finding L1-04). The round trip WAS measured
-        // after this arm shipped: with the arm lifted and SeedAlterationMode pointed at the plain grid, a wholly
-        // exempt Sales accounting invoice posted, re-opened, re-accepted and exported BYTE-IDENTICALLY, in memory
-        // and on disk, with IsAccountingInvoice and PartyId intact and GSTR-1's exempt value unmoved — because
-        // AcceptAlteration already carries `isAccountingInvoice: existing.IsAccountingInvoice` and
-        // `partyId: existing.PartyId`, and the two posted lines are ordinary plain-grid lines.
-        //
-        // So the refusal stands but its SENTENCE was wrong twice over. It said "it cannot be told apart from a
-        // plain voucher by its lines" — true, and irrelevant, because this arm reads the PERSISTED
-        // IsAccountingInvoice flag, not the lines — and it said the round trip "has not been measured", which is no
-        // longer a fact about this repository. What is genuinely not recoverable is the party leg's DERIVED STATUS:
-        // on the plain grid it re-opens as an ordinary editable row, AcceptAlteration re-derives nothing, and an
-        // operator can therefore move the party total away from the sum of the service rows and still balance.
-        // That is an EDIT hazard, not a round-trip one, and it is what the sentence now says.
+        // Row 18 — the SALES accounting invoice opens (T2-199, wave 17 track ma). It was refused because the plain Dr/Cr
+        // grid would have re-opened its DERIVED party leg as an ordinary editable row. It now re-opens on the Particulars
+        // grid it was keyed on, and the party leg is re-derived from the rows on accept.
         //
         // Row 23 — the purchase arm, DEFER: DetectAccountingTdsShape / DetectAccountingRcmShape are wired to the
         // Particulars lines, so it is never tax-free by construction the way the sales arm can be.
-        if (voucher.IsAccountingInvoice)
-            return type.BaseType == VoucherBaseType.Purchase
-                ? "This voucher was entered as an ACCOUNTING (service) INVOICE. Its party leg and tax legs are "
-                + "derived from the Particulars rows rather than keyed, and the withholding / reverse-charge "
-                + "detection is wired to those rows. Altering a service invoice arrives in a later slice."
-                : "This voucher was entered as an ACCOUNTING (service) INVOICE. Its party leg is a DERIVED total of "
-                + "the service rows, not a keyed line — the plain Dr/Cr grid would re-open it as an ordinary "
-                + "editable row that nothing re-derives, so the party total could be moved off the sum of those "
-                + "rows and still balance. Altering a service invoice arrives with its own inverse in a later "
-                + "slice.";
+        if (voucher.IsAccountingInvoice && type.BaseType != VoucherBaseType.Sales)
+            return "This voucher was entered as an ACCOUNTING (service) INVOICE. Its party leg and tax legs are "
+                 + "derived from the Particulars rows rather than keyed, and the withholding / reverse-charge "
+                 + "detection is wired to those rows. Altering a purchase service invoice arrives in a later slice.";
 
         return null;
     }
@@ -474,8 +457,8 @@ public static class VoucherAlterationEligibility
     /// withholding the entry screen cannot produce.</para>
     /// </summary>
     private static string? DerivedLegRefusal(Company company, Voucher voucher) =>
-        voucher.HasInventoryLines
-            ? ItemGridDerivedLegRefusal(voucher)
+        voucher.HasInventoryLines || voucher.IsAccountingInvoice
+            ? ItemGridDerivedLegRefusal(voucher, voucher.HasInventoryLines ? "item" : "accounting")
             : VoucherAlterationDerivedLegs.Invert(company, voucher, out _);
 
     /// <summary>
@@ -493,27 +476,28 @@ public static class VoucherAlterationEligibility
     /// figure — so on a Purchase item invoice either tag can only have arrived from an import or from a screen
     /// that no longer exists, and there is nothing here that could rebuild it.</para>
     /// </summary>
-    public static string? ItemGridDerivedLegRefusal(Voucher voucher)
+    /// <param name="kind">"item" or "accounting" — the word the refusal uses for the invoice.</param>
+    public static string? ItemGridDerivedLegRefusal(Voucher voucher, string kind = "item")
     {
         if (voucher.Lines.FirstOrDefault(l => l.HasTds) is { } withheld)
-            return $"This item invoice carries a {withheld.Tds!.SectionCode} TDS withholding on one of its legs. "
+            return $"This {kind} invoice carries a {withheld.Tds!.SectionCode} TDS withholding on one of its legs. "
                  + "The item-invoice screen computes no withholding at all — the panel is not wired to the stock "
                  + "grid — so it has nothing to re-derive the carve-out from, and re-accepting would credit the "
                  + "party the full gross.";
 
         if (voucher.Lines.FirstOrDefault(l => l.HasTcs) is { } collected)
-            return $"This item invoice carries a TCS collection ({collected.Tcs!.CollectionCode}). The collected "
+            return $"This {kind} invoice carries a TCS collection ({collected.Tcs!.CollectionCode}). The collected "
                  + "amount and its assessable value are stamped on the line and read by Form 27EQ, and they "
                  + "depend on the customer's receipts for the year as they stood when it was posted, which "
                  + "alteration does not re-derive. Re-accepting could drop or restate the collection.";
 
         if (voucher.Lines.FirstOrDefault(l => l.Gst is { IsReverseCharge: true }) is not null)
-            return "This item invoice carries a reverse-charge self-accounting pair. The reverse-charge engine is "
+            return $"This {kind} invoice carries a reverse-charge self-accounting pair. The reverse-charge engine is "
                  + "wired to the plain Dr/Cr grid and to the service invoice, not to the stock grid, so the item "
                  + "screen cannot re-stamp it and re-accepting would drop the self-accounted tax.";
 
         if (voucher.Lines.FirstOrDefault(l => l.Gst is { Adjustment: not null }) is { } adjusted)
-            return $"This item invoice carries a GST statutory adjustment ({adjusted.Gst!.Adjustment}) on one of "
+            return $"This {kind} invoice carries a GST statutory adjustment ({adjusted.Gst!.Adjustment}) on one of "
                  + "its legs. It was computed for a return period by the GST engine, not keyed on the item grid, "
                  + "so re-accepting would drop it.";
 

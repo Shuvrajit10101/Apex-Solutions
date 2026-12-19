@@ -460,10 +460,8 @@ public sealed class VoucherAlterReachabilityTests
     /// 🔴 <b><c>ForAlter</c> REFUSES most shapes — 13 REFUSE and 8 DEFER out of 33 enumerated rows — so the refusal
     /// is the COMMON outcome on a real book, not the edge case. It must be SHOWN.</b>
     ///
-    /// <para>A SALES ITEM INVOICE is refused by name (<c>EntryModeRefusal</c>: only the effective rate is
-    /// posted, so the list rate and the price-level discount that produced it cannot be read back — S5e narrowed
-    /// this arm from the whole family to Sales, and dropped the batch-split reason, which was measured and found
-    /// not to be one). This asserts the whole channel:
+    /// <para>The specimen is a sale carrying a live IRN. (It was an ordinary sales item invoice until T2-11 made that
+    /// family alterable.) This asserts the whole channel:
     /// the named sentence lands on the window-level <see cref="MainWindowViewModel.Notice"/> bar — NOT on
     /// <c>Message</c>, which the report page's <c>DataTemplate</c> (typed to <c>ReportsViewModel</c>) structurally
     /// cannot render — no entry screen opens, and the operator is still standing on the Day Book.</para>
@@ -506,6 +504,10 @@ public sealed class VoucherAlterReachabilityTests
             Key(window, PhysicalKey.A, RawInputModifiers.Control);
             var invoice = Assert.Single(c.Vouchers);
             Assert.True(invoice.HasInventoryLines);
+            c.AddEInvoiceRecord(EInvoiceRecord.Rehydrate(
+                Guid.NewGuid(), invoice.Id, "SL/1", EInvoiceStatus.Generated,
+                irn: new string('a', 64), ackNo: "112233", ackDate: FyStart.AddDays(3),
+                signedQr: null, signedJson: null, cancelledOn: null, cancelReasonCode: null));
 
             OpenDayBookOn(window, vm, invoice.Id);
             Assert.Equal(string.Empty, vm.Notice);
@@ -518,7 +520,7 @@ public sealed class VoucherAlterReachabilityTests
 
             // The refusal is on the bar the report page can actually render, and it NAMES the family.
             Assert.NotEqual(string.Empty, vm.Notice);
-            Assert.Contains("ITEM INVOICE", vm.Notice, StringComparison.Ordinal);
+            Assert.Contains("live IRN", vm.Notice, StringComparison.Ordinal);
             Assert.Equal(
                 VoucherAlterationEligibility.RefusalFor(c, invoice.Id),
                 vm.Notice);   // the predicate's own sentence, not a paraphrase invented by the shell

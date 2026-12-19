@@ -341,25 +341,14 @@ public sealed class MarketValuationAutoFillTests : IDisposable
     }
 
     /// <summary>
-    /// 🔴 <b>THE TRIPWIRE FOR THE <c>!IsAltering</c> GUARD, AND IT IS LABELLED AS A TRIPWIRE RATHER THAN DRESSED
-    /// UP AS PROOF OF THE GUARD.</b>
-    ///
-    /// <para><b>Measured, not assumed:</b> a posted <b>sales item invoice cannot be re-opened at all</b> in this
-    /// build. <c>VoucherAlterationEligibility</c> refuses the whole Sales arm by name ("<i>This voucher was
-    /// entered as a SALES ITEM INVOICE…</i>", because the list rate and the price-level discount behind the posted
-    /// effective rate are not stored), so <c>Ctrl+Enter</c> on the Day Book row returns <c>Refused</c> and no
-    /// altering screen exists for the market-valuation pass to run on. The <c>!IsAltering</c> clause in
-    /// <c>AllowsMarketValuationAutoFill</c> is therefore <b>defensive and unreachable today</b> — said plainly,
-    /// because a test that claimed to exercise it would be a dead guard dressed as a live one.</para>
-    ///
-    /// <para><b>What this test is for.</b> The day that refusal is lifted (it is already scoped as needing "a
-    /// schema column for the list rate and the discount"), a rehydrated line is <b>not rate-dirty</b> — so an
-    /// unguarded pass would overwrite the rate the invoice was actually raised at with today's market figure:
-    /// ₹150 posted, ₹180 stamped, retrospective silent money loss on a document already given to a customer. This
-    /// test goes red at exactly that moment and sends whoever lifts the arm to this file.</para>
+    /// 🔴 <b>Re-opening a posted sale does not re-price it.</b> The contract the former tripwire asked for, now that
+    /// T2-11 opens a sales item invoice: 150 was posted, the Last Sales Price is now 180, and the altered line still
+    /// reads 150 and posts 150. Two guards hold it: the re-opened rate is marked as the operator's own, and
+    /// <c>AllowsMarketValuationAutoFill</c> is off while altering. The second is what keeps a NEW row on the same
+    /// screen unfilled, asserted last.
     /// </summary>
     [Fact]
-    public void A_posted_sales_item_invoice_is_still_unalterable_so_the_IsAltering_guard_is_untested()
+    public void A_posted_sale_re_opened_for_alteration_keeps_its_own_rate_not_todays_market_rate()
     {
         var k = NewKit("MV Alter Co", MarketValuationMethod.LastSalesPrice);
         PostTheTwoSales(k);
@@ -376,12 +365,18 @@ public sealed class MarketValuationAutoFillTests : IDisposable
         k.Vm.OpenReport(ReportKind.DayBook);
         k.Vm.Reports!.SelectedRow = k.Vm.Reports!.Rows.Single(r => r.DrillVoucherId == first.Id);
 
-        Assert.Equal(VoucherAlterationRequest.Refused, k.Vm.RequestAlterHighlightedVoucher());
-        Assert.Contains("SALES ITEM INVOICE", k.Vm.Notice);
-        Assert.Null(k.Vm.VoucherEntry);
+        Assert.Equal(VoucherAlterationRequest.Opened, k.Vm.RequestAlterHighlightedVoucher());
+        var entry = k.Vm.VoucherEntry!;
+        Assert.Equal("150", entry.InventoryLines[0].RateText);
 
-        // 🔴 WHEN THE ASSERTION ABOVE FLIPS, THIS IS THE CONTRACT THAT MUST BE WRITTEN INSTEAD: open the
-        // alteration, assert the line still reads 150 (not the ₹180 Last Sales Price), and delete this test.
+        var added = entry.InventoryLines[^1];
+        added.SelectedItem = entry.StockItems.Single(i => i.Id == first.InventoryLines.Single().StockItemId);
+        added.QuantityText = "5";
+        Assert.Equal(string.Empty, added.RateText);
+        entry.RemoveInventoryLine(added);
+
+        Assert.True(entry.AcceptAlteration(), entry.Message);
+        Assert.Equal(150m, c.FindVoucher(first.Id)!.InventoryLines.Single().Rate.Amount);
     }
 
     // ================================================================ (4) precedence against the price list
