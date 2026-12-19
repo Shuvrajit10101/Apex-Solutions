@@ -148,6 +148,13 @@ public sealed record Gstr1HsnRow(
     /// <summary>Wave 16 track la (census 6.12 O1) — the voucher this row's figures came from, or <c>null</c> on every
     /// aggregate row. Set only by <see cref="Gstr1.HsnByVoucher"/>.</summary>
     public Guid? VoucherId { get; init; }
+
+    /// <summary>Wave 17 track mc (census 6.12, T2-201) — at least one leg under this row is a supply of GOODS. Set only
+    /// on the keyed (HSN, rate) shapes; always false on the filed Table-12 / 17 / 18 rows.</summary>
+    public bool SupplyOfGoods { get; init; }
+
+    /// <summary>Wave 17 track mc (T2-201) — at least one leg under this row is a supply of SERVICES. Keyed shapes only.</summary>
+    public bool SupplyOfServices { get; init; }
 }
 
 /// <summary>
@@ -789,6 +796,8 @@ public sealed record Gstr1(
                 // Wave 16 la: null on the filed shape (a plain dictionary), so Table 12 / 17 / 18 are unchanged.
                 RateBasisPoints = h.RateBasisPoints,
                 VoucherId = h.VoucherId,
+                SupplyOfGoods = h.SupplyOfGoods,
+                SupplyOfServices = h.SupplyOfServices,
             })
             .ToList();
 
@@ -818,6 +827,18 @@ public sealed record Gstr1(
         if (hsnAcc is not HsnBook book) return;
         if (book.ByRate) acc.RateBasisPoints = rate;
         if (book.ByVoucher) acc.VoucherId = book.CurrentVoucherId;
+    }
+
+    /// <summary>Wave 17 track mc (census 6.12, T2-201) — records on a KEYED accumulator whether this leg is goods or
+    /// services. A leg is a service when its master declares Services or its code is in chapter 99, the SAC chapter (the
+    /// same chapter test <see cref="IsNoBlockServiceLedger"/> makes); anything else is goods. A no-op on the filed
+    /// (plain dictionary) shape.</summary>
+    private static void MarkSupplyType(
+        Dictionary<string, HsnAcc> hsnAcc, HsnAcc acc, bool declaredServices, string code)
+    {
+        if (hsnAcc is not HsnBook) return;
+        if (declaredServices || code.StartsWith("99", StringComparison.Ordinal)) acc.SupplyOfServices = true;
+        else acc.SupplyOfGoods = true;
     }
 
     /// <summary>
@@ -1282,6 +1303,7 @@ public sealed record Gstr1(
             StampKey(hsnAcc, acc, rate);
             hsnAcc[key] = acc;
         }
+        MarkSupplyType(hsnAcc, acc, item?.Gst?.SupplyType == GstSupplyType.Services, hsn);
 
         // One row per HSN means one UQC per row, so lines of the same HSN declared in DIFFERENT units cannot be
         // summed as-is — "2 DOZ + 5 NOS = 7" is nonsense under either label. On a mismatch the whole row degrades
@@ -1648,6 +1670,7 @@ public sealed record Gstr1(
             StampKey(hsnAcc, acc, rate);
             hsnAcc[key] = acc;
         }
+        MarkSupplyType(hsnAcc, acc, IsServiceSupplyLeg(ledger), sac);
         acc.Taxable += sign * value;
         acc.Cgst += sign * cgst; acc.Sgst += sign * sgst; acc.Igst += sign * igst;
     }
@@ -1692,5 +1715,8 @@ public sealed record Gstr1(
         public int? RateBasisPoints;
         /// <summary>Wave 16 la — the voucher this accumulator is keyed by (a voucher-keyed <see cref="HsnBook"/> only).</summary>
         public Guid? VoucherId;
+        /// <summary>Wave 17 mc (T2-201) — a goods / a services leg was folded into this keyed accumulator.</summary>
+        public bool SupplyOfGoods;
+        public bool SupplyOfServices;
     }
 }

@@ -3029,6 +3029,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             case ReportKind.GstAnnualComputation:
                 if (row.DrillVoucherId != Guid.Empty)
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillInventoryVoucherId != Guid.Empty)   // wave 17 mc: a stock voucher under Total Vouchers
+                    DrillToInventoryVoucherRequested?.Invoke(row.DrillInventoryVoucherId);
                 else if (_gacNextByRow.TryGetValue(row, out var next))
                     DrillToGstAnnualComputationRequested?.Invoke(next);
                 break;

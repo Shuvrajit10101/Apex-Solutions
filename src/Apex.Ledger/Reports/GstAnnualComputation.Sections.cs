@@ -1,0 +1,584 @@
+using System.Globalization;
+using Apex.Ledger.Domain;
+using Apex.Ledger.Services;
+
+namespace Apex.Ledger.Reports;
+
+/// <summary>The category rows of the annual computation's Liability, Input Tax Credit and ITC Reversal sections
+/// (census 6.12, T2-200 (3)/(4), wave 17 track mc, IV-519 / IV-521).</summary>
+public enum GstAnnualCategory
+{
+    // ---- Table 4 — outward supplies on which tax is payable
+    /// <summary>Supplies to a party with no GSTIN, net of notes.</summary>
+    B2C,
+    /// <summary>Supplies to a registered party.</summary>
+    B2B,
+    /// <summary>Supplies to an overseas party on which tax was charged.</summary>
+    ExportWithPayment,
+    // ---- Table 4G
+    /// <summary>Inward supplies on which this registration pays the tax on reverse charge.</summary>
+    InwardReverseCharge,
+    // ---- Table 5 — outward supplies on which tax is not payable
+    /// <summary>Supplies to an overseas party on which no tax was charged.</summary>
+    ExportWithoutPayment,
+    /// <summary>Exempt supplies.</summary>
+    Exempted,
+    /// <summary>Nil-rated supplies, including a supply rated at an explicit 0%.</summary>
+    NilRated,
+    /// <summary>Supplies outside GST.</summary>
+    NonGst,
+    /// <summary>OURS: Table 5 value whose masters do not declare it exempt, nil-rated or non-GST — no tax was posted on it.</summary>
+    UntaxedRateNotResolved,
+    // ---- Table 6 — ITC availed
+    /// <summary>ITC on an import of services.</summary>
+    ImportOfServices,
+    /// <summary>ITC on any other inward supply liable to reverse charge.</summary>
+    ReverseChargeItc,
+    /// <summary>ITC received from an Input Service Distributor.</summary>
+    IsdItc,
+    /// <summary>Every other ITC, net of purchase returns.</summary>
+    AllOtherItc,
+    // ---- Table 6H
+    /// <summary>ITC re-availed after an earlier reversal.</summary>
+    ReclaimedItc,
+    // ---- Table 7 — ITC reversed
+    /// <summary>Rule 37 / 37A.</summary>
+    ReversalRule37,
+    /// <summary>Rule 39 — an ISD credit note. No voucher in this product can post one, so the row is always nil (IV-521).</summary>
+    ReversalRule39,
+    /// <summary>Rule 42.</summary>
+    ReversalRule42,
+    /// <summary>Rule 43.</summary>
+    ReversalRule43,
+    /// <summary>Section 17(5).</summary>
+    ReversalSection17_5,
+    /// <summary>Every other reversal.</summary>
+    ReversalOther,
+}
+
+/// <summary>The document behind a contribution: the supply itself, or the credit / debit note against it.</summary>
+public enum GstAnnualDocumentKind
+{
+    /// <summary>The supply (an invoice, a bill, a stat-adjustment journal).</summary>
+    Supply,
+    /// <summary>A credit note — reduces the category.</summary>
+    CreditNote,
+    /// <summary>A debit note — increases the category.</summary>
+    DebitNote,
+}
+
+/// <summary>What one voucher puts into one category of a section (signed), with the place of supply (Tables 4 and 5) or
+/// the supply type (Table 4G) it falls under.</summary>
+public sealed record GstAnnualContribution(
+    Guid VoucherId, DateOnly Date, GstAnnualCategory Category, GstAnnualDocumentKind Kind, string BreakupKey,
+    GstAnnualFigures Figures);
+
+/// <summary>One category row of a section; <see cref="Kind"/> null is the category net of its notes.</summary>
+public sealed record GstAnnualCategoryRow(
+    GstAnnualCategory Category, GstAnnualDocumentKind? Kind, string Caption, GstAnnualFigures Figures);
+
+/// <summary>One row of a Liability section's place-of-supply or supply-type breakup.</summary>
+public sealed record GstAnnualBreakupRow(string Key, string Caption, GstAnnualFigures Figures);
+
+/// <summary>Where a voucher of the period stands on the annual computation. Every voucher is in exactly one.</summary>
+public enum GstAnnualVoucherStatus
+{
+    /// <summary>At least one figure of this computation reads it.</summary>
+    Included,
+    /// <summary>It has no GST effect on this return: outside the books, a tax payment or set-off, or no GST in it.</summary>
+    NotRelevant,
+    /// <summary>It has a GST effect and no figure of this computation reads it.</summary>
+    Uncertain,
+}
+
+/// <summary>Where an INCLUDED voucher stands on the HSN/SAC summary. Every included voucher is in exactly one.</summary>
+public enum GstAnnualHsnStatus
+{
+    /// <summary>A stat-adjustment or other document that supplies nothing, so it has no HSN/SAC.</summary>
+    NotApplicable,
+    /// <summary>All of its value and tax is on coded HSN/SAC rows.</summary>
+    Included,
+    /// <summary>A leg has no HSN/SAC code, or the summary does not carry all of its tax.</summary>
+    Incomplete,
+}
+
+/// <summary>One voucher of the period with its standing. <see cref="Reason"/> says why it is not simply included.</summary>
+public sealed record GstAnnualVoucherEntry(
+    Guid VoucherId, bool IsStockVoucher, DateOnly Date, string Number, Guid VoucherTypeId, string VoucherType, string Party,
+    GstAnnualVoucherStatus Status, GstAnnualHsnStatus HsnStatus, string Reason);
+
+/// <summary>The lines of the Total Vouchers section (T2-200 (1)).</summary>
+public enum GstAnnualVoucherLine
+{
+    /// <summary>Every voucher recorded in the period.</summary>
+    Total,
+    /// <summary>Included in Return.</summary>
+    IncludedInReturn,
+    /// <summary>Included in HSN/SAC Summary (part of Included in Return).</summary>
+    IncludedInHsn,
+    /// <summary>Incomplete HSN/SAC information (part of Included in Return).</summary>
+    IncompleteHsn,
+    /// <summary>OURS: the rest of Included in Return — documents with no supply to classify.</summary>
+    HsnNotApplicable,
+    /// <summary>Not relevant for this Report.</summary>
+    NotRelevant,
+    /// <summary>Uncertain Transactions (Corrections needed).</summary>
+    Uncertain,
+}
+
+/// <summary>
+/// Wave 17 track mc (census 6.12, T2-200; IV-518..IV-522) — the parts of the annual computation the first build left out:
+/// the Total Vouchers section, the category rows of Liability / ITC / ITC Reversal, and the place-of-supply breakup.
+/// Vendor (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, updated 2026-04-15, opened
+/// by content 2026-12-19): <i>"You can drill down from any category to view:"</i> a month-wise summary, a place of supply
+/// or supply-type breakup, and the voucher-level transactions.
+///
+/// <para>All of them read ONE list, <see cref="Contributions"/>: the same readers the voucher register uses, with each
+/// voucher's share also labelled by category, document kind and place. So a category, a breakup row and a register are
+/// three groupings of the same entries and foot to each other; the section figure beside them is still GSTR-9's.</para>
+/// </summary>
+public static partial class GstAnnualComputation
+{
+    private delegate Acc ContributionSink(Voucher voucher, GstAnnualCategory category, GstAnnualDocumentKind kind);
+
+    /// <summary>The key of the Inter-State row of Table 4G's supply-type breakup.</summary>
+    public const string InterStateKey = "INTER";
+
+    /// <summary>The key of the Intra-State row of Table 4G's supply-type breakup.</summary>
+    public const string IntraStateKey = "INTRA";
+
+    /// <summary>Every voucher's share of <paramref name="section"/> in the window, by category, document kind and
+    /// breakup key. A share that nets to nothing in every figure is left out.</summary>
+    public static IReadOnlyList<GstAnnualContribution> Contributions(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, GstAnnualSection section)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        if (!company.GstEnabled) return [];
+        // The reversal and reclaim reader walks the vouchers itself, so the multi-registration refusal is taken here.
+        if (registrationId is null && company.Gst is { IsMultiRegistration: true })
+            throw new InvalidOperationException("Name the GST registration this annual computation is for.");
+
+        var acc = new Dictionary<(Guid, GstAnnualCategory, GstAnnualDocumentKind), (Voucher Voucher, Acc Acc)>();
+        Acc Sink(Voucher v, GstAnnualCategory category, GstAnnualDocumentKind kind)
+        {
+            var key = (v.Id, category, kind);
+            if (!acc.TryGetValue(key, out var a)) acc[key] = a = (v, new Acc());
+            return a.Acc;
+        }
+
+        switch (section)
+        {
+            case GstAnnualSection.OutwardTaxable: ReadOutwardTaxable(company, from, to, registrationId, Sink); break;
+            case GstAnnualSection.InwardReverseCharge:
+                foreach (var l in GstReportSupport.RcmLines(company, from, to, registrationId))
+                    if (l.IsOutputLiability)
+                        Sink(l.Voucher, GstAnnualCategory.InwardReverseCharge, GstAnnualDocumentKind.Supply)
+                            .Head(l.Gst.TaxHead, l.Amount.Amount);
+                break;
+            case GstAnnualSection.OutwardNotTaxable: ReadExempt(company, from, to, registrationId, Sink); break;
+            case GstAnnualSection.ItcAvailed: ReadItc(company, from, to, registrationId, Sink); break;
+            case GstAnnualSection.ItcReclaimed:
+            case GstAnnualSection.ItcReversed:
+                ReadAdjustments(company, from, to, registrationId, section, Sink);
+                break;
+        }
+
+        return acc
+            .Select(kv => new GstAnnualContribution(kv.Value.Voucher.Id, kv.Value.Voucher.Date, kv.Key.Item2, kv.Key.Item3,
+                BreakupKeyOf(company, kv.Value.Voucher, section, kv.Value.Acc.Figures), kv.Value.Acc.Figures))
+            .Where(c => !c.Figures.IsZero)
+            .ToList();
+    }
+
+    /// <summary>The contributions one drill selects: a category (and one document kind of it), or a breakup row.</summary>
+    public static IReadOnlyList<GstAnnualContribution> Select(
+        IEnumerable<GstAnnualContribution> contributions, GstAnnualCategory? category, GstAnnualDocumentKind? kind,
+        string? breakupKey) =>
+        contributions.Where(c => (category is null || c.Category == category)
+                                 && (kind is null || c.Kind == kind)
+                                 && (breakupKey is null || c.BreakupKey == breakupKey)).ToList();
+
+    /// <summary>The sum of a set of contributions.</summary>
+    public static GstAnnualFigures Sum(IEnumerable<GstAnnualContribution> contributions) =>
+        contributions.Aggregate(GstAnnualFigures.Zero, (s, c) => s.Plus(c.Figures));
+
+    /// <summary>Contributions as voucher rows, one per voucher, in date and number order.</summary>
+    public static IReadOnlyList<GstAnnualVoucherRow> VoucherRows(
+        Company company, IEnumerable<GstAnnualContribution> contributions)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        return contributions
+            .GroupBy(c => c.VoucherId)
+            .Select(g =>
+            {
+                var v = company.FindVoucher(g.Key)!;
+                var (number, type, party) = Identity(company, v);
+                return new GstAnnualVoucherRow(v.Id, v.Date, number, type, party, Sum(g));
+            })
+            .Where(r => !r.Figures.IsZero)
+            .OrderBy(r => r.Date).ThenBy(r => r.Number, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>The category rows of a section for its contributions: every category this product can tell apart, nil ones
+    /// included, and — where a category holds a note — the supply, credit-note and debit-note rows that make it up.</summary>
+    public static IReadOnlyList<GstAnnualCategoryRow> CategoryRows(
+        GstAnnualSection section, IReadOnlyCollection<GstAnnualContribution> contributions)
+    {
+        var rows = new List<GstAnnualCategoryRow>();
+        foreach (var category in CategoriesOf(section))
+        {
+            var own = contributions.Where(c => c.Category == category).ToList();
+            if (category == GstAnnualCategory.UntaxedRateNotResolved && own.Count == 0) continue;
+            rows.Add(new GstAnnualCategoryRow(category, null, CaptionOf(category, null), Sum(own)));
+            if (category == GstAnnualCategory.B2C || own.All(c => c.Kind == GstAnnualDocumentKind.Supply)) continue;
+            foreach (var kind in Enum.GetValues<GstAnnualDocumentKind>())
+                if (own.Any(c => c.Kind == kind))
+                    rows.Add(new GstAnnualCategoryRow(category, kind, CaptionOf(category, kind),
+                        Sum(own.Where(c => c.Kind == kind))));
+        }
+        return rows;
+    }
+
+    /// <summary>The breakup of a Liability section's contributions: by place of supply for Tables 4 and 5, by supply type
+    /// (inter-State / intra-State) for Table 4G. Empty for the credit sections, where the vendor names no breakup.</summary>
+    public static IReadOnlyList<GstAnnualBreakupRow> Breakup(
+        GstAnnualSection section, IEnumerable<GstAnnualContribution> contributions) =>
+        !HasBreakup(section)
+            ? []
+            : contributions.GroupBy(c => c.BreakupKey)
+                .OrderBy(g => g.Key, StringComparer.Ordinal)
+                .Select(g => new GstAnnualBreakupRow(g.Key, BreakupCaptionOf(g.Key), Sum(g)))
+                .ToList();
+
+    /// <summary>True for the three Liability sections.</summary>
+    public static bool HasBreakup(GstAnnualSection section) =>
+        section is GstAnnualSection.OutwardTaxable or GstAnnualSection.InwardReverseCharge
+            or GstAnnualSection.OutwardNotTaxable;
+
+    /// <summary>The heading of a section's breakup.</summary>
+    public static string BreakupHeadingOf(GstAnnualSection section) =>
+        section == GstAnnualSection.InwardReverseCharge ? "Supply type" : "Place of supply";
+
+    /// <summary>The caption of a breakup key: the State's code and name, or the supply type.</summary>
+    public static string BreakupCaptionOf(string key) => key switch
+    {
+        InterStateKey => "Inter-State",
+        IntraStateKey => "Intra-State",
+        "" => "Place of supply not determined",
+        _ when GstReportSupport.IsOverseasStateCode(key) => key + "-Other Countries",
+        _ => IndianState.FromCode(key) is { } s ? $"{s.Code}-{s.Name}" : key,
+    };
+
+    /// <summary>The categories of a section, in the order the vendor lists them.</summary>
+    public static IReadOnlyList<GstAnnualCategory> CategoriesOf(GstAnnualSection section) => section switch
+    {
+        GstAnnualSection.OutwardTaxable =>
+            [GstAnnualCategory.B2C, GstAnnualCategory.B2B, GstAnnualCategory.ExportWithPayment],
+        GstAnnualSection.InwardReverseCharge => [GstAnnualCategory.InwardReverseCharge],
+        GstAnnualSection.OutwardNotTaxable =>
+            [GstAnnualCategory.ExportWithoutPayment, GstAnnualCategory.Exempted, GstAnnualCategory.NilRated,
+             GstAnnualCategory.NonGst, GstAnnualCategory.UntaxedRateNotResolved],
+        GstAnnualSection.ItcAvailed =>
+            [GstAnnualCategory.ImportOfServices, GstAnnualCategory.ReverseChargeItc, GstAnnualCategory.IsdItc,
+             GstAnnualCategory.AllOtherItc],
+        GstAnnualSection.ItcReclaimed => [GstAnnualCategory.ReclaimedItc],
+        GstAnnualSection.ItcReversed =>
+            [GstAnnualCategory.ReversalRule37, GstAnnualCategory.ReversalRule39, GstAnnualCategory.ReversalRule42,
+             GstAnnualCategory.ReversalRule43, GstAnnualCategory.ReversalSection17_5, GstAnnualCategory.ReversalOther],
+        _ => [],
+    };
+
+    /// <summary>The caption of a category row; <paramref name="kind"/> null is the row net of its notes.</summary>
+    public static string CaptionOf(GstAnnualCategory category, GstAnnualDocumentKind? kind)
+    {
+        // The supplies on their own, and the words a note is "issued" for or to (empty where no note row exists).
+        var (supplies, noteFor) = category switch
+        {
+            GstAnnualCategory.B2C => ("B2C supplies to unregistered persons", string.Empty),
+            GstAnnualCategory.B2B => ("B2B supplies to registered persons", "to registered persons"),
+            GstAnnualCategory.ExportWithPayment => ("Exports with payment of tax", "for export on payment of tax"),
+            GstAnnualCategory.ExportWithoutPayment => ("Exports without payment of tax", "for export without payment of tax"),
+            GstAnnualCategory.Exempted => ("Exempted supplies", "for exempted supplies"),
+            GstAnnualCategory.NilRated => ("Nil rated supplies", "for nil rated supplies"),
+            GstAnnualCategory.NonGst => ("Non-GST supplies", "for non-GST supplies"),
+            GstAnnualCategory.UntaxedRateNotResolved =>
+                ("Other supplies with no tax charged (not declared exempt)", "for other supplies with no tax charged"),
+            GstAnnualCategory.InwardReverseCharge => ("Inward supplies on which tax is to be paid on reverse charge", string.Empty),
+            GstAnnualCategory.ImportOfServices => ("Import of services", string.Empty),
+            GstAnnualCategory.ReverseChargeItc => ("Inward supplies liable to reverse charge", string.Empty),
+            GstAnnualCategory.IsdItc => ("Inward supplies from ISD", string.Empty),
+            GstAnnualCategory.AllOtherItc => ("All other ITC", string.Empty),
+            GstAnnualCategory.ReclaimedItc => ("Amount of ITC reclaimed", string.Empty),
+            GstAnnualCategory.ReversalRule37 => ("Non-payment of consideration to supplier (Rule 37)", string.Empty),
+            GstAnnualCategory.ReversalRule39 => ("ISD credit note received (Rule 39)", string.Empty),
+            GstAnnualCategory.ReversalRule42 => ("Excess ITC claimed, exempt & non-business supplies (Rule 42)", string.Empty),
+            GstAnnualCategory.ReversalRule43 => ("Capital goods being used for exempted supplies (Rule 43)", string.Empty),
+            GstAnnualCategory.ReversalSection17_5 => ("Ineligible credit (Section 17(5))", string.Empty),
+            GstAnnualCategory.ReversalOther => ("Other reversals", string.Empty),
+            _ => (category.ToString(), string.Empty),
+        };
+        return kind switch
+        {
+            GstAnnualDocumentKind.CreditNote => "Credit notes issued " + noteFor,
+            GstAnnualDocumentKind.DebitNote => "Debit notes issued " + noteFor,
+            GstAnnualDocumentKind.Supply => supplies,
+            _ => noteFor.Length == 0 ? supplies : supplies + " including credit/debit note",
+        };
+    }
+
+    // ------------------------------------------------------------------------------------------ Total Vouchers
+
+    /// <summary>
+    /// Every voucher dated in the window and recorded under the registration, each with exactly one status, so the lines
+    /// of the Total Vouchers section partition it (T2-200 (1), IV-518). Accounting and stock vouchers are both counted,
+    /// and so are cancelled, optional and provisional ones: the vendor's line is the number of vouchers RECORDED.
+    ///
+    /// <para><b>Included</b> is read off the figures, not off a rule beside them: a voucher is included when it has a
+    /// share in some section (<see cref="Contributions"/>) or a row on an HSN/SAC summary. A voucher outside that set is
+    /// <b>not relevant</b> when it is outside the books, is a tax set-off or payment, or holds no GST at all; every other
+    /// one — each sale, purchase or note, and anything posting to a GST ledger — is <b>uncertain</b>, so a document this
+    /// return drops is listed for correction rather than lost. A stock voucher names no registration and is counted under
+    /// the primary one.</para>
+    /// </summary>
+    public static IReadOnlyList<GstAnnualVoucherEntry> Vouchers(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        var scope = registrationId is { } r && r != Guid.Empty ? r : GstRegistration.PrimaryId;
+
+        var included = new HashSet<Guid>();
+        foreach (var section in Enum.GetValues<GstAnnualSection>())
+            foreach (var c in Contributions(company, from, to, registrationId, section))
+                included.Add(c.VoucherId);
+        var hsn = Gstr1.HsnByVoucher(company, from, to, registrationId, inward: false)
+            .Concat(Gstr1.HsnByVoucher(company, from, to, registrationId, inward: true))
+            .Where(h => h.VoucherId is not null)
+            .ToLookup(h => h.VoucherId!.Value);
+
+        var entries = new List<GstAnnualVoucherEntry>();
+        foreach (var v in company.Vouchers)
+        {
+            if (v.Date < from || v.Date > to || GstReportSupport.RegistrationOf(v) != scope) continue;
+            var (number, typeName, party) = Identity(company, v);
+            var baseType = company.FindVoucherType(v.TypeId)?.BaseType;
+            var rows = hsn[v.Id].ToList();
+            GstAnnualVoucherStatus status;
+            var hsnStatus = GstAnnualHsnStatus.NotApplicable;
+            string reason;
+            if (included.Contains(v.Id) || rows.Count > 0)
+            {
+                status = GstAnnualVoucherStatus.Included;
+                (hsnStatus, reason) = HsnStandingOf(company, v, baseType, rows);
+            }
+            else (status, reason) = StandingOfAVoucherNoFigureReads(company, v, baseType, to);
+            entries.Add(new GstAnnualVoucherEntry(v.Id, false, v.Date, number, v.TypeId, typeName, party, status, hsnStatus, reason));
+        }
+
+        if (scope == GstRegistration.PrimaryId)
+            foreach (var v in company.InventoryVouchers)
+            {
+                if (v.Date < from || v.Date > to) continue;
+                var party = v.PartyId is Guid pid ? company.FindLedger(pid)?.Name ?? string.Empty : string.Empty;
+                entries.Add(new GstAnnualVoucherEntry(v.Id, true, v.Date, v.Number.ToString(CultureInfo.InvariantCulture),
+                    v.TypeId, company.FindVoucherType(v.TypeId)?.Name ?? string.Empty, party,
+                    GstAnnualVoucherStatus.NotRelevant, GstAnnualHsnStatus.NotApplicable,
+                    v.Cancelled ? "Cancelled" : v.Optional ? "Optional" : "Stock or order voucher"));
+            }
+
+        return entries.OrderBy(e => e.Date).ThenBy(e => e.VoucherType, StringComparer.Ordinal)
+            .ThenBy(e => e.Number, StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The vouchers one Total Vouchers line stands for.</summary>
+    public static IReadOnlyList<GstAnnualVoucherEntry> VouchersOf(
+        IEnumerable<GstAnnualVoucherEntry> entries, GstAnnualVoucherLine line) =>
+        entries.Where(e => line switch
+        {
+            GstAnnualVoucherLine.Total => true,
+            GstAnnualVoucherLine.IncludedInReturn => e.Status == GstAnnualVoucherStatus.Included,
+            GstAnnualVoucherLine.IncludedInHsn => e.HsnStatus == GstAnnualHsnStatus.Included,
+            GstAnnualVoucherLine.IncompleteHsn => e.HsnStatus == GstAnnualHsnStatus.Incomplete,
+            GstAnnualVoucherLine.HsnNotApplicable =>
+                e.Status == GstAnnualVoucherStatus.Included && e.HsnStatus == GstAnnualHsnStatus.NotApplicable,
+            GstAnnualVoucherLine.NotRelevant => e.Status == GstAnnualVoucherStatus.NotRelevant,
+            GstAnnualVoucherLine.Uncertain => e.Status == GstAnnualVoucherStatus.Uncertain,
+            _ => false,
+        }).ToList();
+
+    /// <summary>The caption of a Total Vouchers line.</summary>
+    public static string CaptionOf(GstAnnualVoucherLine line) => line switch
+    {
+        GstAnnualVoucherLine.Total => "Total Vouchers",
+        GstAnnualVoucherLine.IncludedInReturn => "Included in Return",
+        GstAnnualVoucherLine.IncludedInHsn => "Included in HSN/SAC Summary",
+        GstAnnualVoucherLine.IncompleteHsn => "Incomplete HSN/SAC information",
+        GstAnnualVoucherLine.HsnNotApplicable => "HSN/SAC not applicable (stat adjustments)",
+        GstAnnualVoucherLine.NotRelevant => "Not relevant for this Report",
+        GstAnnualVoucherLine.Uncertain => "Uncertain Transactions (Corrections needed)",
+        _ => line.ToString(),
+    };
+
+    private static (GstAnnualHsnStatus, string) HsnStandingOf(
+        Company company, Voucher v, VoucherBaseType? baseType, List<Gstr1HsnRow> rows)
+    {
+        if (rows.Count == 0)
+            return baseType is { } bt && GstReportSupport.DirectionOf(bt) is not null
+                ? (GstAnnualHsnStatus.Incomplete, "Not on the HSN/SAC summary")
+                : (GstAnnualHsnStatus.NotApplicable, string.Empty);
+        // "(none)" is the code both summaries give a leg no master declares an HSN/SAC for.
+        if (rows.Any(r => string.IsNullOrWhiteSpace(r.HsnSac) || r.HsnSac == "(none)"))
+            return (GstAnnualHsnStatus.Incomplete, "HSN/SAC not specified");
+        var onSummary = Math.Abs(rows.Sum(r => r.TotalTax.Amount));
+        var posted = v.Lines
+            .Where(l => l.Gst is { Adjustment: null } g && g.TaxHead != GstTaxHead.Cess
+                && company.FindLedger(l.LedgerId)?.GstClassification is not { IsReverseCharge: true })
+            .Sum(l => l.Amount.Amount);
+        return onSummary == posted
+            ? (GstAnnualHsnStatus.Included, string.Empty)
+            : (GstAnnualHsnStatus.Incomplete, "Part of the tax has no HSN/SAC");
+    }
+
+    private static (GstAnnualVoucherStatus, string) StandingOfAVoucherNoFigureReads(
+        Company company, Voucher v, VoucherBaseType? baseType, DateOnly to)
+    {
+        if (v.Cancelled) return (GstAnnualVoucherStatus.NotRelevant, "Cancelled");
+        if (v.Optional) return (GstAnnualVoucherStatus.NotRelevant, "Optional");
+        if (!LedgerBalances.CountsAsOf(v, to, baseType)) return (GstAnnualVoucherStatus.NotRelevant, "Outside the books");
+        if (baseType is { } bt && GstReportSupport.DirectionOf(bt) is not null)
+            return (GstAnnualVoucherStatus.Uncertain, GstReportSupport.IsOutwardReverseChargeSupply(company, v)
+                ? "Reverse-charge supply: not carried to this return"
+                : "No GST details: not carried to this return");
+        if (v.Lines.Any(l => l.Gst is { Adjustment: GstAdjustmentKind.SetOff or GstAdjustmentKind.CashPayment }))
+            return (GstAnnualVoucherStatus.NotRelevant, "GST set-off or payment");
+        if (v.Lines.Any(l => l.Gst is not null))
+            return (GstAnnualVoucherStatus.Uncertain, "Tax on this voucher type is not carried to this return");
+        if (v.Lines.Any(l => company.FindLedger(l.LedgerId)?.GstClassification is not null))
+            return (GstAnnualVoucherStatus.Uncertain, "Posts to a GST ledger without GST details");
+        return (GstAnnualVoucherStatus.NotRelevant, "No GST in this voucher");
+    }
+
+    // ------------------------------------------------------------------------------------------ labels of a share
+
+    private static GstAnnualDocumentKind KindOf(decimal sign) =>
+        sign < 0m ? GstAnnualDocumentKind.CreditNote : GstAnnualDocumentKind.Supply;
+
+    private static GstAnnualDocumentKind KindOf(CdnType type) =>
+        type == CdnType.Credit ? GstAnnualDocumentKind.CreditNote : GstAnnualDocumentKind.DebitNote;
+
+    private static PartyGstDetails? PartyGstOf(Company company, Voucher v) =>
+        v.PartyId is Guid pid ? company.FindLedger(pid)?.PartyGst : null;
+
+    /// <summary>An overseas party is an export and a party with no GSTIN is B2C — the two tests the e-invoice and GSTR-1
+    /// already use. SEZ and deemed-export supplies are not told apart from B2B: the party master has no such flag.</summary>
+    private static GstAnnualCategory TaxableCategoryOf(Company company, Voucher v)
+    {
+        var party = PartyGstOf(company, v);
+        if (GstReportSupport.IsOverseasStateCode(party?.StateCode)) return GstAnnualCategory.ExportWithPayment;
+        return party is { IsB2C: false } ? GstAnnualCategory.B2B : GstAnnualCategory.B2C;
+    }
+
+    /// <summary><see cref="Gstr3b.ExemptValueOf"/> split by what the masters declare each line to be. The parts always
+    /// sum to it: whatever the walk cannot label goes to the last category rather than out of the figure.</summary>
+    private static IReadOnlyList<(GstAnnualCategory Category, decimal Value)> ExemptValuesByCategory(Company company, Voucher v)
+    {
+        var total = Gstr3b.ExemptValueOf(company, v);
+        if (total == 0m) return [];
+        if (GstReportSupport.IsOverseasStateCode(PartyGstOf(company, v)?.StateCode))
+            return [(GstAnnualCategory.ExportWithoutPayment, total)];
+
+        var parts = new SortedDictionary<GstAnnualCategory, decimal>();
+        void Add(GstAnnualCategory category, decimal value)
+        {
+            parts[category] = parts.GetValueOrDefault(category) + value;
+            total -= value;
+        }
+
+        var gst = new GstService(company);
+        if (v.InventoryLines.Count > 0)
+        {
+            var valueLedger = GstReportSupport.BucketingValueLedger(company, v);
+            var untaxed = !v.Lines.Any(l => l.HasGst);
+            foreach (var il in v.InventoryLines)
+                if (untaxed || GstReportSupport.IsNonTaxableStockLine(company, v, valueLedger, il))
+                    Add(UntaxedCategoryOf(gst.ResolveRate(company.FindStockItem(il.StockItemId), valueLedger, v.Date)),
+                        il.Value.Amount);
+        }
+        else
+        {
+            foreach (var (ledger, value, _) in Gstr1.ServiceLegs(company, v))
+                if (Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
+                    Add(ledger.SalesPurchaseGst is { IsTaxable: false } block
+                        ? UntaxedCategoryOf(GstService.RateResolution.NonTaxable(block.Taxability))
+                        : UntaxedCategoryOf(gst.ResolveRate(null, ledger, v.Date)), value);
+        }
+        if (total != 0m) Add(GstAnnualCategory.UntaxedRateNotResolved, total);
+        return parts.Where(p => p.Value != 0m).Select(p => (p.Key, p.Value)).ToList();
+    }
+
+    private static GstAnnualCategory UntaxedCategoryOf(GstService.RateResolution res)
+    {
+        if (GstService.IsUnresolved(res)) return GstAnnualCategory.UntaxedRateNotResolved;
+        if (res.IsTaxable)
+            return res.RateBasisPoints == 0 ? GstAnnualCategory.NilRated : GstAnnualCategory.UntaxedRateNotResolved;
+        return res.Taxability switch
+        {
+            GstTaxability.Exempt => GstAnnualCategory.Exempted,
+            GstTaxability.NilRated => GstAnnualCategory.NilRated,
+            GstTaxability.NonGst => GstAnnualCategory.NonGst,
+            _ => GstAnnualCategory.UntaxedRateNotResolved,
+        };
+    }
+
+    /// <summary>GSTR-9 Table 7 (by rule) and Table 6H, per document: the posted stat-adjustment lines
+    /// <c>Gstr9.ReadTable7</c> and <c>Gstr3b.ReadReversals</c> sum, by their tag.</summary>
+    private static void ReadAdjustments(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, GstAnnualSection section, ContributionSink sink)
+    {
+        foreach (var v in company.Vouchers)
+        {
+            if (!InWindow(company, v, from, to, registrationId)) continue;
+            foreach (var line in v.Lines)
+            {
+                if (line.Gst is not { Adjustment: { } adjustment } g) continue;
+                GstAnnualCategory? category = adjustment switch
+                {
+                    GstAdjustmentKind.Reclaim => GstAnnualCategory.ReclaimedItc,
+                    GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A => GstAnnualCategory.ReversalRule37,
+                    GstAdjustmentKind.ReversalRule42 => GstAnnualCategory.ReversalRule42,
+                    GstAdjustmentKind.ReversalRule43 => GstAnnualCategory.ReversalRule43,
+                    GstAdjustmentKind.ReversalSection17_5 => GstAnnualCategory.ReversalSection17_5,
+                    GstAdjustmentKind.ReversalIneligible or GstAdjustmentKind.ReversalCreditNote => GstAnnualCategory.ReversalOther,
+                    _ => null,   // a set-off, a cash payment, an ISD receipt
+                };
+                if (category is { } cat && (cat == GstAnnualCategory.ReclaimedItc) == (section == GstAnnualSection.ItcReclaimed))
+                    sink(v, cat, GstAnnualDocumentKind.Supply).Head(g.TaxHead, line.Amount.Amount);
+            }
+        }
+    }
+
+    private static string BreakupKeyOf(Company company, Voucher v, GstAnnualSection section, GstAnnualFigures figures) =>
+        section switch
+        {
+            GstAnnualSection.OutwardTaxable or GstAnnualSection.OutwardNotTaxable => PlaceOfSupplyOf(company, v),
+            GstAnnualSection.InwardReverseCharge => figures.Igst.Amount != 0m ? InterStateKey : IntraStateKey,
+            _ => string.Empty,
+        };
+
+    /// <summary>
+    /// The place of supply of an outward document, judged from the State of the registration that ISSUED it: the party's
+    /// recorded State where the posted tax agrees with it; that registration's own State where CGST and SGST were posted
+    /// against an out-of-State party, or the party has no State; and nothing where IGST was posted but the party's State is
+    /// the registration's own. It is <c>GstReportSupport.IssuedPlaceOfSupply</c>'s ladder, which compares with the
+    /// company's FIRST registration's State and so gives a branch's local sale the head office's State (IV-520).
+    /// </summary>
+    private static string PlaceOfSupplyOf(Company company, Voucher v)
+    {
+        static bool Statable(string? code) => IndianState.IsValidCode(code) || GstReportSupport.IsOverseasStateCode(code);
+        var home = company.Gst?.FindRegistration(GstReportSupport.RegistrationOf(v))?.StateCode ?? company.Gst?.HomeStateCode;
+        var party = PartyGstOf(company, v)?.StateCode;
+        var posted = GstReportSupport.PostedForwardRouting(v);
+        if (Statable(party) && (posted is null || home is null || posted == (party != home))) return party!;
+        return posted is true || !Statable(home) ? string.Empty : home!;
+    }
+}

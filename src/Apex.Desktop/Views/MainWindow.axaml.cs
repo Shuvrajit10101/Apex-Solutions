@@ -1694,6 +1694,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Census 6.12, wave 17 mc (T2-200 (5)) — Ctrl+J (Exception Reports) and Alt+J (Stat Adjustment) on the GST ANNUAL
+        // COMPUTATION, the two chords help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/ names
+        // there. Disjoint from the three arms above (a different report kind), and guarded on the predicate both doors
+        // refuse on, so neither chord is swallowed where it would do nothing.
+        if (e.Key == Key.J && vm.IsGstAnnualComputationReport
+            && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Alt)
+        {
+            if (e.KeyModifiers == KeyModifiers.Control) vm.OpenGstAnnualComputationExceptionReports();
+            else vm.OpenGstAnnualComputationStatAdjustment();
+            e.Handled = true;
+            return;
+        }
+
         // ── 🔴 THE Alt+K SAVED-VIEWS ARM WAS DELETED HERE, AND THE HOLE IS LEFT LABELLED ON PURPOSE. ──────────
         // It read `Key.K && Alt && vm.IsReportContext` -> `vm.OpenSavedViews()`. Two things were wrong with it
         // at once, and both are fixed rather than traded:
