@@ -7875,6 +7875,16 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return null;
         }
 
+        // IV-497: a price revision moves no goods, so there is no lot to put it on. A batch typed beside a value-only
+        // Amount is refused by name rather than dropped - before the batch masters below are raised for it.
+        if (complete.FirstOrDefault(l => l.IsValueOnlyEntry && l.Batch is not null) is { } revision)
+        {
+            Message = $"Item '{revision.SelectedItem!.Name}' has an Amount with no Quantity or Rate (a price revision), "
+                    + $"so no goods move and batch '{revision.Batch}' cannot be recorded on it. Clear the Batch/Lot, "
+                    + "or enter a Quantity and Rate.";
+            return null;
+        }
+
         // G-5: raise the batch masters the operator created inline on the sub-screen ("New Number", BOOK p.131)
         // BEFORE the lines are built, so the Mfg Dt. / Expiry Date typed beside the number are actually recorded
         // and the batch is a first-class master rather than a bare label. Done here — not when the sub-screen is
@@ -7902,7 +7912,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 }
                 inventoryLines.Add(new VoucherInventoryLine(
                     l.SelectedItem!.Id, l.SelectedGodown!.Id, 0m, new Money(l.ParsedValueOnlyAmount!.Value),
-                    direction: ItemInvoiceStockDirection));
+                    direction: ItemInvoiceStockDirection,
+                    costTrackingNumber: l.CostTracking));   // IV-497: more revenue on that lot (Item Cost Analysis)
                 continue;
             }
             if (l.ParsedRate is not { } rate || rate < 0m || (rate == 0m && !allowZero))

@@ -875,6 +875,10 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
             if (!IsValueOnlyEntry || LineValue != posted.Value)
                 return $"the '{item.Name}' line is a value-only price revision (no quantity, no rate), which this "
                      + "screen can re-key only on a section 34 debit note to a customer.";
+            CostTrackingNumber = posted.CostTrackingNumber ?? string.Empty;   // IV-497
+            if (CostTracking != posted.CostTrackingNumber || posted.BatchLabel is not null || posted.TrackingNumber is not null)
+                return $"the value-only '{item.Name}' line carries a batch, tracking or cost tracking number this screen "
+                     + "does not show on a price revision, so re-accepting would drop it.";
             return null;
         }
 

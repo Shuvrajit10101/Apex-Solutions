@@ -350,5 +350,99 @@ public sealed class ValueOnlyPriceRevisionDebitNoteTests : IDisposable
         Assert.Equal(94m, new InventoryLedger(c).OnHand(k.WidgetId, c.FinancialYearStart.AddYears(1).AddDays(-1)));
     }
 
+    private static TextBox RowBox(MainWindow w, object row, Func<TextBox, bool> which) =>
+        w.GetVisualDescendants().OfType<TextBox>()
+            .Single(t => ReferenceEquals(t.DataContext, row) && t.IsEffectivelyVisible && which(t));
+
+    private static void TypeInto(MainWindow w, TextBox box, string text)
+    {
+        box.Focus();
+        box.SelectAll();
+        w.KeyTextInput(text);
+        Pump(w);
+    }
+
+    /// <summary>
+    /// IV-496 / IV-497 — ONE NOTE, GOODS AND A PRICE REVISION, keyed through the real window and read off the reloaded
+    /// book. Row 1: 3 Widgets at ₹20,123.45 (₹60,370.35; CGST and SGST ₹5,433.33 each). Row 2: a ₹7,001.11 revision on cost lot
+    /// LOT/1. The batch first typed on row 2 is refused by name and nothing posts; with it cleared the note is accepted,
+    /// the lot's number is on the stored line and its revenue is in Item Cost Analysis, and the e-Way Bill screen lists
+    /// and writes the goods alone (₹71,237.01, one item, quantity 3), not the ₹79,498.32 note.
+    /// </summary>
+    [AvaloniaFact]
+    public void Goods_with_a_price_revision_key_post_and_e_way_bill_the_goods_alone()
+    {
+        const string name = "Mixed DN Co";
+        var k = Seed(name);
+        k.Vm.Company!.EnableCostTracking = true;
+        k.Vm.Company!.Gst!.EWayBillEnabled = true;
+        k.Vm.Company!.Gst!.EWayIntraStateApplicable = true;
+        k.Vm.Company!.Gst!.EWayApplicableFrom = k.Vm.Company!.FinancialYearStart;
+        var w = new MainWindow { DataContext = k.Vm, Width = 1440, Height = 900 };
+        Guid noteId;
+        try
+        {
+            w.Show();
+            Pump(w);
+            var sale = PostSale(w, k);
+            var e = OpenValueNote(w, k, k.CustomerId, sale);
+            e.InventoryLines[0].QuantityText = "3";
+            e.InventoryLines[0].RateText = "20123.45";
+            Pump(w);
+            if (e.InventoryLines.Count < 2) { e.AddInventoryLine(); Pump(w); }
+            var row = e.InventoryLines[1];
+            row.SelectedItem = e.StockItems.Single(i => i.Id == k.WidgetId);
+            row.SelectedGodown = e.Godowns.Single(g => g.Id == k.GodownId);
+            Pump(w);
+            TypeInto(w, RowBox(w, row, t => t.Name == "ItemValueOnlyAmount"), "7001.11");
+            TypeInto(w, RowBox(w, row, t => ToolTip.GetTip(t) is string s && s.Contains("Item Cost Analysis")), "LOT/1");
+            TypeInto(w, RowBox(w, row, t => Grid.GetColumn(t) == 5 && t.PlaceholderText == "—"), "B-7");
+            Assert.Equal("B-7", row.BatchLabel);
+
+            var before = k.Vm.Company!.Vouchers.Count;
+            w.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+            Pump(w);
+            Assert.Equal(before, k.Vm.Company!.Vouchers.Count);
+            Assert.Contains("batch 'B-7' cannot be recorded on it", e.Message);
+
+            row.BatchLabel = string.Empty;
+            Pump(w);
+            w.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+            Pump(w);
+            Assert.True(k.Vm.Company!.Vouchers.Count == before + 1, "mixed note not accepted: " + e.Message);
+            noteId = k.Vm.Company!.Vouchers.Last(v => v.TypeId == e.Type.Id).Id;
+        }
+        finally { w.Close(); }
+
+        var c = Reload(name);
+        var note = c.FindVoucher(noteId)!;
+        var revision = Assert.Single(note.InventoryLines, l => l.IsValueOnly);
+        Assert.Equal((7_001.11m, "LOT/1"), (revision.Value.Amount, revision.CostTrackingNumber));
+        var asOf = Fy(c).To;
+        var lot = Assert.Single(Apex.Ledger.Reports.ItemCostAnalysis.BuildBreakup(c, asOf));
+        Assert.Equal((7_001.11m, 0m), (lot.Revenue.Amount, lot.OutwardQuantity));
+
+        byte[]? written = null;
+        var screen = new GenerateEWayBillViewModel(c, new CompanyStorage(_dir), onChanged: null,
+            folder: "C:/nowhere", today: note.Date, now: () => new DateTimeOffset(note.Date.ToDateTime(TimeOnly.MinValue)),
+            writeBytes: (_, b) => written = b);
+        var listed = screen.Rows.Single(r => r.VoucherId == noteId);
+        Assert.Equal("71,237.01", listed.ConsignmentValue);
+        screen.HighlightedIndex = screen.Rows.IndexOf(listed);
+        screen.VehicleNumber = "MH12AB1234";
+        screen.DistanceKmText = "250";
+        screen.ShipToGstin = GstinParty;
+        Assert.True(screen.PrepareAndWriteJson(), screen.Message);
+        using var json = JsonDocument.Parse(written!);
+        Assert.Equal(71_237.01m, json.RootElement.GetProperty("totInvValue").GetDecimal());
+        Assert.Equal(3m, Assert.Single(json.RootElement.GetProperty("itemList").EnumerateArray().ToList())
+            .GetProperty("quantity").GetDecimal());
+
+        // Re-opened for alteration, the lot's number is still on the revision row, so re-accepting keeps it.
+        var open = VoucherEntryViewModel.ForAlter(c, noteId, new CompanyStorage(_dir), () => { }, () => { });
+        Assert.True(open.Refusal is null, "the mixed note did not re-open: " + open.Refusal);
+        Assert.Equal("LOT/1", open.Entry!.InventoryLines.Single(l => l.IsValueOnlyEntry).CostTracking);
+    }
+
     private static (DrCr, decimal) Pair(EntryLine l) => (l.Side, l.Amount.Amount);
 }
