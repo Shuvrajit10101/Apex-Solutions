@@ -1993,6 +1993,74 @@
 
                         </Grid>
 
+                        <!-- ============ GST Annual Computation (wave 16 la; census 6.12 O1-O4): every level ============
+                             Particulars | Taxable Value | IGST | CGST | SGST/UTGST | Cess | Total Tax — the same seven
+                             cells ReportColumnBands declares for print and export. A ListBox (Tag="drill", SelectedRow
+                             two-way) so Up/Down move the highlight and Enter drills section → month → voucher register →
+                             voucher, and HSN/SAC → transactions. Horizontal scroll so no money column collapses. -->
+                        <Grid x:Name="GstAnnualComputationPane" Grid.Row="3" Grid.RowSpan="2"
+                              IsVisible="{Binding IsGstAnnualComputation}">
+                          <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                          <Grid RowDefinitions="Auto,*" MinWidth="1060"
+                                Width="{Binding #GstAnnualComputationPane.Bounds.Width}"
+                                Height="{Binding #GstAnnualComputationPane.Bounds.Height}">
+                            <Border Grid.Row="0" Background="{StaticResource BrandNavy}">
+                              <Grid ColumnDefinitions="*,110,95,95,95,85,105" MinWidth="1060">
+                                <TextBlock Grid.Column="0" Text="Particulars" Classes="colHdr"/>
+                                <TextBlock Grid.Column="1" Text="Taxable Value" Classes="colHdr" TextAlignment="Right"/>
+                                <TextBlock Grid.Column="2" Text="IGST" Classes="colHdr" TextAlignment="Right"/>
+                                <TextBlock Grid.Column="3" Text="CGST" Classes="colHdr" TextAlignment="Right"/>
+                                <TextBlock Grid.Column="4" Text="SGST/UTGST" Classes="colHdr" TextAlignment="Right"/>
+                                <TextBlock Grid.Column="5" Text="Cess" Classes="colHdr" TextAlignment="Right"/>
+                                <TextBlock Grid.Column="6" Text="Total Tax" Classes="colHdr" TextAlignment="Right"/>
+                              </Grid>
+                            </Border>
+                            <ScrollViewer Grid.Row="1" Background="White">
+                              <ListBox ItemsSource="{Binding Rows}" Background="White" Tag="drill"
+                                       SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
+                                       DoubleTapped="OnAccountingReportDrill" KeyDown="OnAccountingReportKeyDown">
+                                <ListBox.Styles>
+                                  <Style Selector="ListBoxItem">
+                                    <Setter Property="Padding" Value="0"/>
+                                    <Setter Property="MinHeight" Value="0"/>
+                                  </Style>
+                                </ListBox.Styles>
+                                <ListBox.ItemTemplate>
+                                  <DataTemplate x:DataType="vm:ReportRow">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="Transparent">
+                                      <Grid ColumnDefinitions="*,110,95,95,95,85,105" MinWidth="1060" MinHeight="24">
+                                        <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,3"
+                                                   VerticalAlignment="Center" FontSize="12.5" TextWrapping="Wrap"
+                                                   FontWeight="{Binding IsHeader, Converter={StaticResource BoolWeight}}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding Col2}" TextAlignment="Right"
+                                                   Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                                                   FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Col3}" TextAlignment="Right"
+                                                   Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                                                   FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding Col4}" TextAlignment="Right"
+                                                   Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                                                   FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding Col5}" TextAlignment="Right"
+                                                   Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                                                   FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                        <TextBlock Grid.Column="5" Text="{Binding Col6}" TextAlignment="Right"
+                                                   Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                                                   FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                        <TextBlock Grid.Column="6" Text="{Binding Col7}" TextAlignment="Right"
+                                                   Margin="0,0,10,0" VerticalAlignment="Center" FontSize="12"
+                                                   FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                      </Grid>
+                                    </Border>
+                                  </DataTemplate>
+                                </ListBox.ItemTemplate>
+                              </ListBox>
+                            </ScrollViewer>
+                          </Grid>
+                          </ScrollViewer>
+                        </Grid>
+
                         <!-- ============ STATUTORY TDS/TCS reports (Phase 7 slice 8): outstandings / not-withheld /
                              interest / nature summary / ledgers-without-PAN ============
                              Wide statutory grids: each family is horizontally scrollable (fixed total width) so no

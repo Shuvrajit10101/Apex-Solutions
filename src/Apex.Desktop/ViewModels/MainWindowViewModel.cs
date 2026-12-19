@@ -3152,6 +3152,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         col.Add(MenuItemViewModel.Header("Annual Returns"));
         col.Add(new MenuItemViewModel("GSTR-9", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         col.Add(new MenuItemViewModel("GSTR-9C", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
+        // Wave 16 la (census 6.12 O1-O4, IV-458): the vendor's GST Annual Computation, the drill-down surface that
+        // feeds GSTR-9. Appended last so the two existing rows keep their places.
+        col.Add(new MenuItemViewModel("GST Annual Computation", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         return col;
     }
 
@@ -3498,6 +3501,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         reports.DrillToLedgerMonthlyRequested += (ledgerId, from, to) => OpenLedgerMonthlySummary(ledgerId, from, to);
         // Census 11.9 (wave 15, track kd): a Group Outstandings ledger row opens that ledger's Ledger Outstandings.
         reports.DrillToLedgerOutstandingsRequested += ledgerId => OpenLedgerOutstandingsDrill(ledgerId, reports);
+        // Wave 16 la (census 6.12 O1): a GST Annual Computation row opens its next level as a drill column.
+        reports.DrillToGstAnnualComputationRequested += OpenGstAnnualComputationLevel;
     }
 
     /// <summary>
@@ -8495,6 +8500,46 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         if (Company is null || !RegularGstDealerFeatureOn) return;
         OpenReport(ReportKind.Gstr9AnnualReturn);
+    }
+
+    /// <summary>
+    /// Wave 16 la (census 6.12 O1-O4, IV-458) — opens the <b>GST Annual Computation</b> overall summary (Reports →
+    /// Statutory Reports → Annual Returns → GST Annual Computation). A no-op unless the company is a Regular GST dealer.
+    /// </summary>
+    public void OpenGstAnnualComputation()
+    {
+        if (Company is null || !RegularGstDealerFeatureOn) return;
+        OpenReport(ReportKind.GstAnnualComputation);
+    }
+
+    /// <summary>
+    /// Wave 16 la (census 6.12 O1) — opens the next level of the GST Annual Computation as its own drill column, so
+    /// the level it came from persists beneath and Esc returns to it, exactly like every other drill in the product.
+    /// </summary>
+    public void OpenGstAnnualComputationLevel(GstAnnualComputationDrill drill)
+    {
+        if (Company is null || drill is null) return;
+        var vm = new ReportsViewModel(Company, ReportKind.GstAnnualComputation,
+            period: new Apex.Ledger.Reports.PeriodRange(drill.FyFrom, drill.FyTo));
+        vm.ShowGstAnnualComputationLevel(drill);
+        WireReportDrills(vm);
+        OpenDrillColumn(new GatewayColumn(vm.Title, vm), Screen.Report, vm.Title, () => Reports = vm);
+    }
+
+    /// <summary>True on the HSN/SAC Summary View / Registration Period View of the GST Annual Computation — the guard
+    /// the window's report-scoped F5 arm tests (census 6.12 O2/O3).</summary>
+    public bool IsGstAnnualComputationHsnViewReport =>
+        IsReportContext && Reports is { IsGstAnnualComputationHsnView: true };
+
+    /// <summary>F5 on the GST Annual Computation's HSN/SAC summary: Summary View ⇄ Registration Period View.</summary>
+    public void ReportToggleGstAnnualComputationHsnView()
+    {
+        if (Reports is { IsGstAnnualComputationHsnView: true } r && r.ToggleGstAnnualComputationHsnView())
+        {
+            // The column caption follows the view it now shows.
+            if (Columns.Count > 0 && ReferenceEquals(Columns[^1].Page, r)) Columns[^1].Title = r.Title;
+            ScreenTitle = r.Title;
+        }
     }
 
     /// <summary>
@@ -13930,6 +13975,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
+        // Wave 16 la (census 6.12 O1): on any level of the GST Annual Computation the arrows move the row highlight
+        // Enter drills — the vendor's drill from section to month to voucher has to be reachable without a mouse.
+        // Scoped to this report; the generic report arm is another track's.
+        if (CurrentScreen == Screen.Report && Reports is { IsGstAnnualComputation: true } gac)
+        {
+            gac.MoveGstAnnualComputationHighlight(direction);
+            return;
+        }
+
         // On the IMS screen the arrows move the 2B-line highlight (the line the Accept/Reject/Pending acts on).
         if (IsImsActionsScreen)
         {
@@ -15008,6 +15062,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             // GST Returns (Advanced).
             case "GSTR-9": OpenGstr9Report(); break;
             case "GSTR-9C": OpenGstr9cReport(); break;
+            case "GST Annual Computation": OpenGstAnnualComputation(); break;
             // Census row 6.24 — the Input Service Distributor return.
             case "GSTR-6 (ISD)": OpenGstr6Report(); break;
             // The offline-return JSON page (W2-06). "GSTR-9A" opens it already on the composition annual return —

@@ -5022,6 +5022,98 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | The picker lists the ledgers under Sundry Debtors or Sundry Creditors at any depth, plus any other ledger that keeps bill-by-bill. A bare letter filters it, as on the Account Books pickers. The Group picker lists every group. The picker column titles are "Ledger Outstandings" and "Group Outstandings", because "Ledger" already names the Account Books picker. **Known gap:** like Group Summary, an Alt+K saved view stores the kind token but not the ledger or group. Re-applying it opens the kind with a "Choose a ledger / group" line, so the operator must go through the picker again. Fixing this needs a master field on `SavedReportView`, which was out of scope here. |
 | **Tests** | `Outstandings_Ledger_picker_then_F6_criteria_re_age_and_Ctrl_E_writes_the_csv_on_a_fresh_store` (asserts the Sales ledger is not offered; mutation M9 reddens it). |
 
+## 2AT. ADDED 2026-12-08 — WAVE 16 TRACK `la`: GST ANNUAL COMPUTATION — DRILL-DOWN, F5 SUMMARY / REGISTRATION PERIOD VIEW, ONE HSN ROW PER RATE (census 6.12 O1-O4; IV-458..IV-465)
+
+> **This track's entries are IV-458..IV-465.** The wave plan pre-assigned IV-458..IV-462; the finish pass added
+> IV-463 and IV-464 and the review added IV-465. The sibling tracks' entries begin at IV-468, so the three do not
+> collide. No schema change.
+>
+> **Vendor ground** (TallyPrime), `help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/`
+> ("Last updated on: April 15, 2026"), opened BY CONTENT 2026-12-08 (IV-442 is the wave-15 grounding note):
+> - **O1:** *"You can drill down from any section to view the overall summary, monthly-summary, voucher register, and
+>   vouchers"*; from a Liability category to a "month-wise summary" and "voucher-level transactions".
+> - **O2 / O3:** *"Drill down from Outward or Inward Supplies, and then select the required GST registration."* and
+>   *"Press F5 to switch between Summary View and Registration Period View."* In Summary View you see the HSN/SAC
+>   summary and drill to the transactions; in Registration Period View you see a period-wise view, drill from a period,
+>   select the HSN/SAC and drill to the transactions.
+> - **O4:** *"In case a HSN/SAC has multiple tax rates, each rate is shown separately."*
+> - The page's top-level sections are Total Vouchers, Liability, Input Tax Credit, ITC Reversal and Ineligible ITC
+>   Declared, and HSN/SAC Summary; its columns are the taxable value and the tax values. It also names **Alt+J** (Stat
+>   Adjustment) and **Ctrl+J** (Exception Reports). Its breadcrumb is "GST Reports > GST Annual Computation"; it states
+>   no Gateway menu path.
+
+### IV-458 · **GST Annual Computation: overall summary → monthly summary → voucher register → voucher** (wave 16, track la — census 6.12 O1)
+
+| | |
+|---|---|
+| **Severity** | **None for what is built (clone). LOW for the sections not built. Area: GST.** |
+| **What TallyPrime does** | The O1 sentence above, on the report that feeds GSTR-9. |
+| **What we ship** | `ReportKind.GstAnnualComputation`, reached at Statutory Reports > Annual Returns > **GST Annual Computation** (a Regular GST dealer only; the menu path is ours — the vendor gives a breadcrumb only). The overall summary shows, under Liability, **4** (outward, tax payable), **4G** (inward on reverse charge) and **5** (outward, tax not payable); under Input Tax Credit, **6** (ITC availed) and **7** (ITC reversed, shown, not drillable); under HSN/SAC Summary, **17** (outward) and **18** (inward). Columns: Particulars, Taxable Value, IGST, CGST, SGST/UTGST, Cess, Total Tax — on screen, in print and in export (one `ReportColumnBands` declaration). 🔴 **No figure is a second aggregation:** the summary IS `Gstr9.Build`; a month IS that month's `Gstr3b.Build` (the returns GSTR-9 sums); each level opens as its own drill column, so Esc returns one level. Enter on a voucher row opens the voucher's detail. **Ours / not built:** the Total Vouchers section (included / incomplete HSN / not relevant / uncertain), the place-of-supply and supply-type breakup, the per-category rows of Liability (B2C, B2B, exports, SEZ, advances, notes as separate rows) and of ITC (imports, ISD, all other ITC as separate rows), Table 7's drill, and Alt+J / Ctrl+J on this report. The monthly summary is twelve calendar months even for a quarterly (QRMP) filer — it still foots, because a GSTR-3B figure is a sum of posted amounts with no rounding step (proved on a quarterly book in IV-463). |
+| **Tests** | `GstAnnualComputationTests.Section_to_month_to_register_to_voucher_by_keys_foots_to_gstr9_table_4_on_a_fresh_store` (menu walk, Down and Enter by real keys in a second shell over a fresh store; April CGST 251.85 = 111.11 + 140.74; Table 4 7,037.03; Esc returns to the register); `Every_level_of_every_section_foots_to_gstr9_on_the_reloaded_book_for_both_registrations`. Mutations (log `Apex-Review-Artifacts/w16/la/mutations.log`): M3 StepActive arm removed → both key tests red; M5 the Drill arm removed → both key tests red; M7 months shifted one month → all five red. |
+
+### IV-459 · **The voucher register reads each document by GSTR-3B's own rule, and shows any remainder instead of hiding it** (wave 16, track la)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: GST.** |
+| **What TallyPrime does** | Drills from the monthly summary to a voucher register. The page does not say how a voucher's share is computed. |
+| **What we ship** | `GstAnnualComputation.Register` reads each document's posted tax lines by the same rules `Gstr3b` applies to that section: 4 = forward Output lines signed by the return-note rule plus §34-linked outward notes signed by note type; 4G = the RCM liability legs; 5 = `Gstr3b.ExemptValueOf` on both sweeps; 6 = 4(A)(5) signed by `SignOf` (a purchase-linked credit note subtracts), the RCM ITC legs and the ISD receipts. The register's total is the month's GSTR-3B figure, and **any part of it no voucher row carries is shown as a "Not attributed to a voucher" row**; the monthly summary likewise shows a "Difference from the annual return" row if its months do not reach the GSTR-9 figure. Neither appears on the test book (asserted). Cess is not in 4's register for the reason it is not in 3.1(a) here: `Gstr3b.ReadSide` reads no cess head. |
+| **Tests** | `Every_level_of_every_section_foots_to_gstr9_on_the_reloaded_book_for_both_registrations` (Unattributed is zero in every month of every section for both registrations; Σ registers = GSTR-9). Mutation M2 (the outward register's sign set to 0.5) reddens it and the key test (the "Not attributed" row appears). |
+
+### IV-460 · **One HSN/SAC row per rate, built by the filed Table-12 rule with a finer key** (wave 16, track la — census 6.12 O4)
+
+| | |
+|---|---|
+| **Severity** | **None (clone) for the annual computation; LOW for the GSTR-9 screen, which keeps one row per HSN. Area: GST.** |
+| **What TallyPrime does** | *"In case a HSN/SAC has multiple tax rates, each rate is shown separately."* |
+| **What we ship** | `Gstr1.HsnSummaryByRate`, `Gstr1.InwardHsnSummaryByRate` and `Gstr1.HsnByVoucher` run the SAME accumulation as GSTR-1 Table 12 / GSTR-9 Table 18, with an accumulator keyed by (HSN/SAC, rate) — and, for the transactions level, by voucher. The rate is the integrated rate of the posted rate group the line's tax came from; an exempt / nil line is the 0% row. Per HSN, the money of its rate rows sums to the filed row exactly. **The filed Table 12 / 17 / 18 and the GSTR-9 screen are unchanged** (still one row per HSN): `Gstr1.Build` passes a plain dictionary, and the new `RateBasisPoints` / `VoucherId` members of `Gstr1HsnRow` stay null there. Whether the filed tables should carry a rate column is not decided here. The annual Summary View sums the months' rate rows by (HSN, rate) with GSTR-9's own unit rule (incommensurable months fall back to the base-unit quantity). The quantity rides in the Particulars cell beside the rate (no quantity column on this grid). |
+| **Tests** | `Each_rate_of_an_hsn_is_its_own_row_and_the_rate_rows_foot_to_tables_17_and_18` (SAC 998313 at 12% 2,345.67 / 140.74 and 18% 4,691.36 / 422.22; Σ rate rows = Table 17 / 18 for both registrations; Σ vouchers = each rate row); `The_summary_view_csv_carries_one_row_per_rate_under_the_seven_captions` (CSV bytes). Mutation M1 (rate dropped from the key) reddens both. |
+
+### IV-461 · **F5 Summary View / Registration Period View, and choosing the GST registration** (wave 16, track la — census 6.12 O2 / O3, 6.23)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: partial clone. Area: GST.** |
+| **What TallyPrime does** | The O2 / O3 sentences above. |
+| **What we ship** | Enter on **17** or **18** opens a "Select GST Registration" level listing every registration except an Input Service Distributor's (which files GSTR-6) when the book holds more than one, else the Summary View directly. **F5** on the Summary View or the Registration Period View switches the column between the two in place (scoped ahead of the app-wide F5 = Payment, as on the Deposit Slip). The Summary View lists each (HSN/SAC, rate) for the year and drills to its vouchers; the Registration Period View lists the twelve months and drills to that month's HSN/SAC rows and on to their vouchers. **Ours:** the overall summary and the section drills (4 / 4G / 5 / 6) are scoped to the PRIMARY registration, as the GSTR-9 screen is, and say so in a line when the book has more than one; a branch's section drill is **not reachable** from this report (its HSN/SAC summary is). The vendor's sentence places the registration choice on the HSN/SAC branch only. |
+| **Tests** | `Hsn_summary_choose_registration_then_F5_period_view_then_rate_row_to_voucher_by_keys_on_a_fresh_store` (real keys: 17 → Gujarat → Summary View with a 12% and an 18% row → F5 → Registration Period View, total = branch Table 17, F5 did not open a Payment → June → the 12% row → its voucher, 567.81 / 34.07). Mutations M4 (the F5 arm disabled) and M6 (the registration level skipped) each redden it. |
+
+### IV-462 · **What the levels do not carry** (wave 16, track la)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps. Area: GST.** |
+| **What TallyPrime does** | After drilling to vouchers "you can correct entries if needed"; names Alt+J and Ctrl+J. |
+| **What we ship** | Enter on a voucher row opens the read-only voucher detail (the product's drill target everywhere); correction is the operator's next step from there, not from this report. Alt+J / Ctrl+J are not bound on this report. An Alt+K saved view of any level reopens the overall summary (the token stores the kind, not the level — the IV-457 limitation). F2 / Alt+F2 choose the financial year on the overall summary (the `GstAnnualReturnWindow` rule GSTR-9 uses); a drill column carries the year it was opened with. |
+| **Tests** | n/a (record). |
+
+### IV-463 · **The annual computation foots with credit notes and for a quarterly filer** (wave 16, track la, finish pass)
+
+| | |
+|---|---|
+| **Severity** | **None (proof of IV-458 / IV-459 / IV-460 on two shapes the first build's book did not hold). Area: GST.** |
+| **What TallyPrime does** | The O1 / O4 sentences above. The page says nothing about notes or the filing periodicity. |
+| **What we ship** | No code change. A credit note linked to a sale (§34) and an unlinked credit note (a return note) each stand in the voucher register and in their rate row's transactions as a NEGATIVE row, and the rate rows net them. For a quarterly (QRMP) filer, GSTR-9 is built from four quarterly returns while the monthly summary shows twelve months; the months still sum to every GSTR-9 section, and every month's register sums to its month with nothing unattributed. |
+| **Tests** | `GstAnnualComputationNotesQuarterlyReloadTests.Quarterly_filer_months_and_registers_foot_to_gstr9_with_both_credit_notes_netted` (Table 4 2,666.67 / CGST 210.00; June register = the linked note at −555.55 / −50.00; July = the unlinked note at −111.11 / −6.67) and `Quarterly_filer_rate_rows_net_their_notes_and_foot_to_table_17` (998313 @ 12% 1,000.00 / 60.00, @ 18% 1,666.67 / 150.00; Σ = Table 17). Both on a book reloaded through a fresh `SqliteCompanyStore`. Mutations: M8 (unlinked return-note sign forced +1) and M9 (linked credit-note sign forced +1) redden the first; M10 (`Gstr1.HsnKey` ignores the voucher key) reddens the second. |
+
+### IV-464 · **The annual computation's own pane is in the on-screen band sweep** (wave 16, track la, finish pass)
+
+| | |
+|---|---|
+| **Severity** | **None (a guard the first build broke, now restored). Area: GST / reports.** |
+| **What TallyPrime does** | Not applicable (a test guard: what prints and exports is what the grid shows). |
+| **What we ship** | The first build drew the GST Annual Computation in a new named pane, `GstAnnualComputationPane`. The sweep `ReportBandOnScreenAgreementTests.Every_report_prints_and_exports_the_column_headings_its_own_grid_shows` reads headings only from the panes it names, so it reported this report as "NO column heading laid out on screen" and the full Desktop gate went red (1 of 5740). The pane is now in the sweep's list. The sweep then compares the seven on-screen headings with the printed and exported bands, and they agree. The key-driven tests in IV-458 found the realised `ListBox` but never checked that it was visible. This sweep does check that. |
+| **Tests** | `ReportBandOnScreenAgreementTests.Every_report_prints_and_exports_the_column_headings_its_own_grid_shows` (green). Mutation M11 forces the pane's `IsVisible` to `False`, and the sweep reddens with "GstAnnualComputation: NO column heading laid out on screen". |
+
+### IV-465 · **Review record: the goods and ITC shapes, and the HSN/SAC columns the vendor names that we do not show** (wave 16, track la, reviewer)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps (the columns) plus a proof (the goods and ITC shapes). Area: GST.** |
+| **What TallyPrime does** | The same page, re-opened by content 2026-12-09, says the outward HSN/SAC summary shows, for each HSN/SAC, "the corresponding Type of Supply", the UQC, the quantity and the tax values, and says the same of the inward summary (re-opened by content 2026-12-19). Both of our HSN/SAC summaries draw their rows through the one label, so the gap below applies to outward and inward alike. |
+| **What we ship** | **Not shown:** the Type of Supply (goods / services) of an HSN/SAC row. The UQC and quantity are shown, but inside the Particulars cell beside the rate (IV-460), not in columns of their own. The Table 7 row on the overall summary shows its Total Tax, while its IGST / CGST / SGST cells are blank, because GSTR-9 Table 7 here is kept by rule (7A..7H), not by tax head. **Proved here:** the branch's own books were services-only and held no purchase return, reverse-charge purchase or ISD receipt. A goods book reloaded through a fresh `SqliteCompanyStore` now holds a two-rate invoice, an inter-state sale, a mixed taxable / exempt invoice, a linked and an unlinked credit note, a purchase, a purchase return, an RCM purchase and an ISD receipt. Every section foots month by month and voucher by voucher, with nothing unattributed. HSN 847130 shows as a 12% row and an 18% row whose money and quantity sum to the Table-17 row. |
+| **Tests** | `GstAnnualComputationGoodsItcReloadTests.Goods_book_with_purchase_return_rcm_and_isd_foots_every_register_to_gstr9` (Table 4 3,012.33 / IGST 82.22 / CGST 213.33; 4G 900.00 / 900.00; Table 6 CGST 2,602.55, cess 50.05; the purchase return at −22.51 / −22.50) and `Goods_hsn_rows_split_by_rate_and_foot_to_tables_17_and_18`. Reviewer mutations (log `Apex-Review-Artifacts/w16/la-review/rmutations.log`): RM1 (the goods line passes rate 0 to the HSN key) reddens the second; RM2 (the 4G register skips the RCM liability legs), RM3 (the Table-6 register ignores `SignOf`), RM4 (ISD receipts dropped from the register) and RM5 (RCM ITC legs dropped from the register) each redden the first. All five survived every test the branch shipped. |
+
 ## 2AV. ADDED 2026-12-08 — WAVE 16 TRACK `lc`: ARROWS ON EVERY REPORT PAGE (T2-195), AND AN OUTSTANDING BILL'S TRANSACTION DETAILS SHOWN AND HIDDEN IN PLACE (T2-199; census 11.13, 11.9; T2-197; IV-478..IV-482)
 
 > **This track's block is IV-478..IV-487** (the orchestrator's assignment, which overrides the wave plan's

@@ -458,6 +458,14 @@ public enum ReportKind
     Gstr9AnnualReturn,
 
     /// <summary>
+    /// Wave 16 track la (census 6.12 O1-O4, IV-458..IV-462) — <b>GST Annual Computation</b>, the drill-down surface
+    /// that feeds GSTR-9: overall summary → monthly summary → voucher register → voucher, and the HSN/SAC summary
+    /// with its F5 Summary View / Registration Period View and one row per rate. One kind for every level; the
+    /// level a column shows is its <see cref="GstAnnualComputationDrill"/>.
+    /// </summary>
+    GstAnnualComputation,
+
+    /// <summary>
     /// The <b>Form GSTR-9C reconciliation statement</b> (census 6.12): Part A Table 5 (books turnover → return
     /// turnover → unreconciled), Part III Tables 9–11 (tax per return vs tax per books → unreconciled tax) and
     /// Part B Table 12 (ITC per books → net ITC per GSTR-9 → unreconciled). Projects
@@ -870,7 +878,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// actually renders — which fails on any future family added to a builder and forgotten here.</para></summary>
     public bool IsAccountingReport => !IsInventoryReport && !IsGstReport && !IsStatutoryReport
         && !IsPayrollReport && !IsWideMatrixReport
-        && !IsVatComputation && !IsCstForms;
+        && !IsVatComputation && !IsCstForms && !IsGstAnnualComputation;
 
     // ---- statutory-report layout flags (drive which statutory DataTemplate the view shows; Phase 7 slice 8) ----
     // The TDS and TCS reports mirror each other, so each pair shares a column layout; the header labels that differ
@@ -1991,6 +1999,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // The layout flags are computed from Kind; notify the view so the right DataTemplate shows.
         OnPropertyChanged(nameof(IsInventoryReport));
         OnPropertyChanged(nameof(IsGstReport));
+        OnPropertyChanged(nameof(IsGstAnnualComputation));
+        OnPropertyChanged(nameof(IsGstAnnualComputationHsnView));
         OnPropertyChanged(nameof(IsAccountingReport));
         OnPropertyChanged(nameof(IsStockSummary));
         OnPropertyChanged(nameof(IsGodownSummary));
@@ -2178,6 +2188,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // turns it back into a shell crash.
             case ReportKind.Gstr9AnnualReturn: RunStatutoryForm(BuildGstr9AnnualReturn); break;
             case ReportKind.Gstr9cReconciliation: RunStatutoryForm(BuildGstr9cReconciliation); break;
+            // Wave 16 la (census 6.12 O1-O4): its own grid, so a refusal lands as a grid row (see the builder).
+            case ReportKind.GstAnnualComputation: BuildGstAnnualComputation(); break;
             case ReportKind.CreditNotesAgainstPurchases: RunStatutoryForm(BuildCreditNotesAgainstPurchases); break;
 
             // W-BJ2 — the rest of the financial-year-ComboBox family. Through RunStatutoryForm for the identical
@@ -2696,6 +2708,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // KeyNotFoundException on the very gesture the re-home delivers. Frozen strings.
         [ReportKind.Gstr9AnnualReturn] = "Gstr9AnnualReturn",
         [ReportKind.Gstr9cReconciliation] = "Gstr9cReconciliation",
+        // Wave 16 (la, IV-458) — GST Annual Computation. A saved view reopens its overall summary. Frozen string.
+        [ReportKind.GstAnnualComputation] = "GstAnnualComputation",
         [ReportKind.CreditNotesAgainstPurchases] = "CreditNotesAgainstPurchases",
         // W-BJ2 — the rest of the financial-year-ComboBox family. Same rule, same reason. Frozen strings.
         [ReportKind.ItcSetOffProjection] = "ItcSetOffProjection",
@@ -3007,6 +3021,15 @@ public sealed partial class ReportsViewModel : ViewModelBase
             case ReportKind.ChequeRegisterDetail:
                 if (row.DrillVoucherId != Guid.Empty)
                     DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                break;
+
+            // Wave 16 la (census 6.12 O1): every level drills one level down — a voucher row to the voucher, any
+            // other drillable row to the next level of the annual computation as its own cascade column.
+            case ReportKind.GstAnnualComputation:
+                if (row.DrillVoucherId != Guid.Empty)
+                    DrillToVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (_gacNextByRow.TryGetValue(row, out var next))
+                    DrillToGstAnnualComputationRequested?.Invoke(next);
                 break;
 
             // A monthly-summary month row opens that MONTH's ledger vouchers — the window is the month's,
