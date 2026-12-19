@@ -65,14 +65,14 @@ internal sealed class MaBook : IDisposable
     }
 
     public static InventoryVoucherLineViewModel Key(
-        VoucherEntryViewModel entry, int row, Guid itemId, string qty, string rate,
+        VoucherEntryViewModel entry, int row, Guid itemId, string qty, string? rate,
         string? tracking = null, string? lot = null)
     {
         while (entry.InventoryLines.Count <= row) entry.AddInventoryLine();
         var line = entry.InventoryLines[row];
         line.SelectedItem = entry.StockItems.Single(i => i.Id == itemId);
         line.QuantityText = qty;
-        line.RateText = rate;
+        if (rate is not null) line.RateText = rate;   // null: leave it to the price list
         if (tracking is not null) line.TrackingNumber = tracking;
         if (lot is not null) line.CostTrackingNumber = lot;
         return line;
@@ -119,6 +119,7 @@ public sealed class ItemInvoiceTrackingCarryTests
     /// lot is keyed there.</summary>
     [Theory]
     [InlineData(VoucherBaseType.Purchase, true)]
+    [InlineData(VoucherBaseType.Sales, true)]
     [InlineData(VoucherBaseType.CreditNote, false)]
     [InlineData(VoucherBaseType.DebitNote, false)]
     public void An_item_invoice_accepted_unchanged_keeps_both_numbers_on_the_reloaded_book(
