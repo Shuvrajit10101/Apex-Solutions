@@ -37,7 +37,8 @@ public sealed class KeyedListRateV74SchemaTests
         var customer = L("Orbit", "Sundry Debtors", true);
         var sales = L("Sales", "Sales Accounts", false);
         VoucherInventoryLine Line(Guid item, decimal qty, decimal rate, decimal? list, decimal? pct, string? track) =>
-            new(item, c.MainLocation!.Id, qty, Money.FromRupees(rate), StockDirection.Outward, trackingNumber: track,
+            // No direction given, so the voucher stamps it (WithDirection) and the pair has to survive the copy.
+            new(item, c.MainLocation!.Id, qty, Money.FromRupees(rate), trackingNumber: track,
                 listRate: list is { } l ? Money.FromRupees(l) : null, discountPercent: pct);
         var lines = new[]
         {
