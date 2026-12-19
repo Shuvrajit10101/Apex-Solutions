@@ -5347,12 +5347,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var taxable = new List<GstService.TaxableLine>();
         foreach (var leg in existing.Lines.Where(l => l.Side == DrCr.Credit && !l.HasGst))
         {
-            if (_company.FindLedger(leg.LedgerId) is not { } ledger) return null;
-            var res = _gst.ResolveRate(item: null, ledger, Date);
-            if (GstService.IsUnresolved(res)) return null;
-            if (!res.IsTaxable) continue;
-            taxable.Add(new GstService.TaxableLine(
-                leg.Amount, res.RateBasisPoints, _gst.ResolveCess(item: null, ledger, Date, quantity: 0m)));
+            if (_company.FindLedger(leg.LedgerId) is not { } ledger
+                || !TryAddServiceTaxable(ledger, leg.Amount, taxable)) return null;
         }
         return _gst.ComputeInvoiceTax(
             taxable, _gst.IsInterState(SelectedParty?.Ledger?.PartyGst?.StateCode), GstDirection);
@@ -7156,20 +7152,31 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
             var value = new Money(amt); // the line amount IS the taxable value (a service carries no qty×rate)
 
-            // Resolve the rate AS OF the voucher Date from the LEDGER's SAC (item: null ⇒ ResolveBase step-2). A rate
-            // history override only fires when the ledger's HSN/SAC matches a dated row — else byte-identical.
-            var res = _gst.ResolveRate(item: null, l.SelectedLedger, Date);
-            if (GstService.IsUnresolved(res))
+            if (!TryAddServiceTaxable(l.SelectedLedger, value, taxable))
                 return new AccountingInvoiceGst(EmptyInvoiceTax(), interState, l.SelectedLedger);
-            if (!res.IsTaxable) continue; // Exempt/Nil/Non-GST service ⇒ no tax
-
-            // Compensation Cess for a service is ad-valorem only (no quantity) — pass quantity 0. null ⇒ no cess.
-            var cess = _gst.ResolveCess(item: null, l.SelectedLedger, Date, quantity: 0m);
-            taxable.Add(new GstService.TaxableLine(value, res.RateBasisPoints, cess));
         }
 
         var tax = _gst.ComputeInvoiceTax(taxable, interState, GstDirection);
         return new AccountingInvoiceGst(tax, interState, UnresolvedLedger: null);
+    }
+
+    /// <summary>
+    /// Adds one service leg to the taxable set, or nothing when the ledger is Exempt/Nil/Non-GST. Returns <c>false</c> when
+    /// the ledger is taxable with no resolvable rate. The one rule for a live Particulars row and for a posted leg being
+    /// re-priced in alteration, so the two cannot resolve differently.
+    /// </summary>
+    private bool TryAddServiceTaxable(DomainLedger? ledger, Money value, List<GstService.TaxableLine> into)
+    {
+        // Resolve the rate AS OF the voucher Date from the LEDGER's SAC (item: null ⇒ ResolveBase step-2). A rate
+        // history override only fires when the ledger's HSN/SAC matches a dated row — else byte-identical.
+        var res = _gst.ResolveRate(item: null, ledger, Date);
+        if (GstService.IsUnresolved(res)) return false;
+        if (!res.IsTaxable) return true; // Exempt/Nil/Non-GST service ⇒ no tax
+
+        // Compensation Cess for a service is ad-valorem only (no quantity) — pass quantity 0. null ⇒ no cess.
+        into.Add(new GstService.TaxableLine(
+            value, res.RateBasisPoints, _gst.ResolveCess(item: null, ledger, Date, quantity: 0m)));
+        return true;
     }
 
     /// <summary>
