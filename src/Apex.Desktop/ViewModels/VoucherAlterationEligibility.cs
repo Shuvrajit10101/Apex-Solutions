@@ -364,8 +364,8 @@ public static class VoucherAlterationEligibility
 
     private static string? EntryModeRefusal(Voucher voucher, VoucherType type)
     {
-        // Rows 17 and 22 — the item invoice. 🔴 S5e NARROWED THIS ARM FROM THE WHOLE FAMILY TO SALES, and BOTH of
-        // the reasons the blanket sentence gave were re-measured rather than inherited:
+        // Rows 17 and 22 — the item invoice. No arm refuses the family any more. S5e opened it for purchases and T2-11
+        // for sales. The batch split S5b refused it for was re-measured rather than inherited:
         //
         //   • THE BATCH SPLIT IS AN AMBIGUITY, NOT AN IRRECOVERABILITY. TryAppendSplitBatchLines does post one item
         //     line per batch, so N posted rows fit two keyed states (one split row, or N separate rows) — but the
@@ -374,28 +374,18 @@ public static class VoucherAlterationEligibility
         //     N-separate-rows keying, so rehydrating FLAT is a true inverse of the posted shape. What is lost is
         //     the operator's knowledge that the sub-screen was used, and no figure depends on it.
         //
-        //   • THE DISCOUNT ONLY BITES SALES. ShowPriceLevelSelector is
-        //     `IsItemInvoice && CanBeItemInvoice && !IsPurchaseInvoice && _company.EnableMultiplePriceLevels`, and
-        //     it is the SOLE writer of InventoryVoucherLineViewModel.ShowDiscount (AddInventoryLine seeds it,
-        //     SyncPriceLevelOnLines maintains it, and nothing else in src/ assigns it — PosBillingViewModel builds
-        //     its item rows without touching it, so it defaults false there). ParsedDiscountPercent returns 0
-        //     whenever ShowDiscount is false, so EffectiveRate == ParsedRate EXACTLY on every Purchase item
-        //     invoice and on every POS bill, unconditionally and with no history dependence: the posted rate IS
-        //     the keyed rate.
+        // 🔴 T2-11 (wave 17, track ma; schema v74) — THE SALES ARM IS LIFTED. It was refused because only the
+        // DISCOUNTED rate was posted: the list rate and the discount behind it were stored nowhere, so a re-open could
+        // not show what was keyed and a re-accept would have discounted the discounted rate again. Both are now on the
+        // line (VoucherInventoryLine.ListRate / DiscountPercent), and the row re-opens on them.
         //
-        // 🔴 AND THE SALES ARM IS NOT NARROWED FURTHER TO "the price-level flag is on", although only those
-        // invoices can actually carry an unrecoverable list rate. Company.EnableMultiplePriceLevels is a LIVE
-        // flag: reading it here to decide what a voucher POSTED months ago can carry is the master-drift trap this
-        // whole predicate exists to avoid — switch it off after posting a discounted invoice and the same voucher
-        // would suddenly look recoverable, with the discount column hidden and the list rate silently lost. The
-        // posted line carries no marker to tell the two apart, so the whole Sales arm is refused by name.
-        if (voucher.HasInventoryLines && type.BaseType == VoucherBaseType.Sales)
-            return "This voucher was entered as a SALES ITEM INVOICE. Only the effective rate is posted — the "
-                 + "list rate and the price-level discount that produced it are not recorded anywhere on the "
-                 + "line, so re-opening it could not show the operator the rate they keyed, and re-accepting "
-                 + "would discount the effective rate a second time. Altering a sales item invoice needs a "
-                 + "schema column for the list rate and the discount; a purchase item invoice, whose posted "
-                 + "rate IS the keyed rate, opens today.";
+        // 🔴 A LINE POSTED BEFORE v74 STILL HOLDS NO LIST RATE, and nothing here or on the row invents one. It opens at
+        // its POSTED rate with a blank discount, which re-posts the same figure. Company.EnableMultiplePriceLevels is
+        // deliberately not read: it says what the company does today, not what this voucher was posted with.
+        //
+        // What stays refused on a sale is refused by name elsewhere in this chain: a live IRN
+        // (StatutoryDocumentRefusal), a TCS collection (ItemGridDerivedLegRefusal), and an invoice an advance was
+        // adjusted against (OffLineSideEffectRefusal).
 
         // 🔴 CENSUS 4.7/4.8 (T0-10) — THE RETURN-NOTE ITEM-INVOICE ARM IS LIFTED, AND ITS OWN PRECONDITION IS
         // WHAT LIFTED IT. The struck arm read:
@@ -513,9 +503,9 @@ public static class VoucherAlterationEligibility
 
         if (voucher.Lines.FirstOrDefault(l => l.HasTcs) is { } collected)
             return $"This item invoice carries a TCS collection ({collected.Tcs!.CollectionCode}). The collected "
-                 + "amount and its assessable value are stamped on the line and read by Form 27EQ, and neither "
-                 + "the purchase item grid nor the POS screen runs the collection engine — so re-accepting would "
-                 + "drop it.";
+                 + "amount and its assessable value are stamped on the line and read by Form 27EQ, and they "
+                 + "depend on the customer's receipts for the year as they stood when it was posted, which "
+                 + "alteration does not re-derive. Re-accepting could drop or restate the collection.";
 
         if (voucher.Lines.FirstOrDefault(l => l.Gst is { IsReverseCharge: true }) is not null)
             return "This item invoice carries a reverse-charge self-accounting pair. The reverse-charge engine is "

@@ -1045,6 +1045,8 @@ public static class CanonicalMapper
         // Census 9.8 / 9.7: the two operator-entered tracking data, verbatim. The domain already normalises
         // blank to null, so an untracked line emits neither key nor attribute (ER-13).
         TrackingNumber = l.TrackingNumber, CostTrackingNumber = l.CostTrackingNumber,
+        // T2-11 (v74): the keyed terms behind a discounted rate. null ⇒ omitted ⇒ byte-identical (ER-13).
+        ListRatePaisa = l.ListRate is { } list ? MoneyCodec.ToPaisa(list) : null, DiscountPercent = l.DiscountPercent,
     };
 
     // ------------------------------------------------------------- inventory / order vouchers

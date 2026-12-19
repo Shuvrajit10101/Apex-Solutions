@@ -1536,7 +1536,10 @@ internal sealed class ImportPlan
                 // to resolve; re-mapping them would invent a link the operator never typed. Without this the
                 // import silently erased every bill-to-note link in the exported company.
                 trackingNumber: il.TrackingNumber,
-                costTrackingNumber: il.CostTrackingNumber)).ToList();
+                costTrackingNumber: il.CostTrackingNumber,
+                // T2-11 (v74): the keyed terms, verbatim. The line refuses a pair that does not produce its rate.
+                listRate: il.ListRatePaisa is { } lp ? MoneyCodec.FromPaisa(lp) : null,
+                discountPercent: il.DiscountPercent)).ToList();
 
         // Phase 6 slice 7: POS payment tenders (empty for every non-POS voucher). The tender ledgers resolve by name.
         var posTenders = v.PosTenders.Count == 0

@@ -4120,9 +4120,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private void SeedAlterationMode(Voucher voucher)
     {
         // 🔴 S5e — THE ITEM-INVOICE BRANCH IS NOW LIVE. It shipped stubbed and documented as unreachable
-        // (finding L2-10) because EntryModeRefusal refused the whole family at the door; that refusal is now
-        // narrowed to SALES, so a PURCHASE item invoice reaches this line and it is the landing site the stub was
-        // kept for. Deleting it no longer reddens nothing: the screen would open a stock-bearing purchase on the
+        // (finding L2-10) because EntryModeRefusal refused the whole family at the door; that refusal is gone
+        // (S5e for purchases, T2-11 for sales), so every item invoice reaches this line and it is the landing site the
+        // stub was kept for. Deleting it no longer reddens nothing: the screen would open a stock-bearing voucher on the
         // plain Dr/Cr grid, show the derived legs as editable rows, and AcceptAlterationCore's mode gate would then
         // refuse an alteration the operator could not fix.
         if (voucher.HasInventoryLines) { Mode = VoucherEntryMode.ItemInvoice; return; }
@@ -4986,6 +4986,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     {
         if (costLegs.Count == 0) return null;
 
+        // T2-11: a SALES invoice has no additional-cost panel, so a leg here is a voucher class's additional entry.
+        if (_type.BaseType == VoucherBaseType.Sales)
+            return $"it carries a leg on '{_company.FindLedger(costLegs[0].LedgerId)?.Name ?? "an unknown ledger"}' "
+                 + "beside the sale, the party and the tax, which is the shape a voucher class's additional entry posts. "
+                 + "This screen cannot re-key it and re-accepting would drop it; cancel and raise a fresh invoice "
+                 + "under the same class.";
+
         if (!ShowAdditionalCosts)
             return $"it carries {costLegs.Count} additional-cost leg(s), and 'Track Additional Costs' is no longer "
                  + "on for this voucher type — the panel would not open, so re-accepting would drop them from the "
@@ -5107,6 +5114,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!ValidateSection34()) return false;
 
         if (BuildItemInvoice() is not { } built) return false;
+
+        // T2-11: an invoice that already carries a TCS collection is refused at the door (its amount depends on the
+        // year's receipts as they stood at posting). The mirror is refused here: a party or item that became
+        // TCS-applicable since posting must not add a collection to a bill nobody re-priced.
+        if (built.EntryLines.Any(l => l.HasTcs))
+        {
+            Message = "This invoice was posted with no TCS, and accepting it now would collect TCS on it: the customer, "
+                    + "an item, the party or the company's TCS setting has changed. Alteration does not add a "
+                    + "collection. Undo that change, or cancel this invoice and raise a fresh one.";
+            return false;
+        }
 
         // 🔴 THE COMPENSATION-CESS MAGNITUDE IS PINNED SEPARATELY, AND FIRST — because the shape signature below
         // structurally cannot see it. A Cess leg's stamped rate is a SENTINEL 0 for a Specific (per-unit) cess, an
@@ -6098,8 +6116,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private void SyncPriceLevelOnLines()
     {
         var on = ShowPriceLevelSelector;
-        foreach (var l in InventoryLines) l.ShowDiscount = on;
+        foreach (var l in InventoryLines) l.ShowDiscount = on || l.HoldsPostedDiscount;
+        OnPropertyChanged(nameof(ShowDiscountColumn));
     }
+
+    /// <summary>The Disc % heading: on with the price-level feature, and also while a re-opened row holds a discount it
+    /// was POSTED with (T2-11), so that cell is never on screen without its heading.</summary>
+    public bool ShowDiscountColumn => ShowPriceLevelSelector || InventoryLines.Any(l => l.HoldsPostedDiscount);
 
     partial void OnSelectedPriceLevelChanged(PriceLevelSelectorOption? value)
     {
@@ -6410,6 +6433,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         OnPropertyChanged(nameof(ShowActualBilledColumns));
         OnPropertyChanged(nameof(QuantityHeader));
         OnPropertyChanged(nameof(ShowPriceLevelSelector));
+        OnPropertyChanged(nameof(ShowDiscountColumn));
         OnPropertyChanged(nameof(LineTotalCaption));
         OnPropertyChanged(nameof(ShowInvoiceLineNarration));   // census 5.11 wave 8 (IV-235)
         // Census 2.6 — ActiveVoucherClass is itself mode-gated, so a Ctrl+H out of item-invoice mode must put the
@@ -6879,7 +6903,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 // path would not, so whether a bill reconciled against its Receipt Note would depend on whether
                 // its item happened to be batch-tracked.
                 trackingNumber: line.Tracking,
-                costTrackingNumber: line.CostTracking));
+                costTrackingNumber: line.CostTracking,
+                listRate: line.KeyedListRate, discountPercent: line.KeyedDiscountPercent));   // T2-11 (v74)
 
         return true;
     }
@@ -7942,6 +7967,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                           "(enable 'Allow zero-valued transactions' to enter a free-goods line at ₹0).";
                 return null;
             }
+            if (l.KeyedDiscountPercent is { } discount && !VoucherInventoryLine.IsStorableDiscount(discount))
+            {
+                Message = $"Item '{l.SelectedItem!.Name}': the discount {l.DiscountText.Trim()}% can have at most 3 "
+                        + "decimal places.";
+                return null;
+            }
             // 🔴 Census 4.7/4.8 (T0-10) — THE ONE HOME. This line used to read
             // `IsPurchaseInvoice ? Inward : Outward`: a two-way test on a four-way fact, which would have stamped a
             // SALES RETURN as outward and taken the returned goods off the shelf a second time.
@@ -7978,7 +8009,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 // that drops it leaves its goods pending for ever, which is the exact failure the report exists
                 // to make visible. Both read null when their column is hidden.
                 trackingNumber: l.Tracking,
-                costTrackingNumber: l.CostTracking));
+                costTrackingNumber: l.CostTracking,
+                // T2-11 (v74): the terms behind a discounted rate, so the invoice can be re-opened on them.
+                listRate: l.KeyedListRate, discountPercent: l.KeyedDiscountPercent));
         }
 
         // Σ item value (tax EXCLUDED) — the amount the STOCK leg carries, so the pairing invariant

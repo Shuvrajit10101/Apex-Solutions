@@ -888,6 +888,13 @@ public sealed class CompanyImportService
                 errors.Add($"{label} has an item line referencing a stock item that is neither imported nor present.");
             if (!plan.CanResolveGodown(il.GodownId, _target))
                 errors.Add($"{label} has an item line referencing a godown that is neither imported nor present.");
+            // T2-11 (v74): the keyed terms must be whole and must produce the posted rate, or the line would refuse
+            // them mid-apply instead of as a per-record error here.
+            if ((il.ListRatePaisa, il.DiscountPercent) is not (null, null)
+                && !(il.ListRatePaisa is { } lp && il.DiscountPercent is { } pct
+                     && VoucherInventoryLine.IsStorableDiscount(pct)
+                     && VoucherInventoryLine.NetRate(MoneyCodec.FromPaisa(lp), pct) == MoneyCodec.FromPaisa(il.RatePaisa)))
+                errors.Add($"{label} has an item line whose list rate and discount do not produce its rate.");
         }
     }
 

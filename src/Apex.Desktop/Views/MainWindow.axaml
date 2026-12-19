@@ -3865,7 +3865,7 @@
                                   <!-- Price-Level Discount % column (slice 5; RQ-30) — Sales + F11 flag only. A trailing
                                        gated column ⇒ byte-identical when off (ER-13). -->
                                   <TextBlock Grid.Column="9" Text="Disc %" Classes="colHdr" TextAlignment="Right"
-                                             Width="60" IsVisible="{Binding ShowPriceLevelSelector}"/>
+                                             Width="60" IsVisible="{Binding ShowDiscountColumn}"/>
                                 </Grid>
                               </Border>
 

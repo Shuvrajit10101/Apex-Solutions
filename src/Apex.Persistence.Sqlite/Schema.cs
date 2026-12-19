@@ -286,7 +286,7 @@ public static class Schema
     /// straight to this version via <see cref="CreateV1"/>, while an older database is migrated up to it one version at a
     /// time. Keep this in lock-step with <see cref="CreateV1"/>: any table/column/index added to a migration must also
     /// appear in <see cref="CreateV1"/> (the migration-equivalence test enforces this).</summary>
-    public const int CurrentVersion = 73;
+    public const int CurrentVersion = 74;
 
     /// <summary>The scale forex amounts and rates are stored at (× 1,000,000 = "micros"), as INTEGER.</summary>
     public const long ForexScale = 1_000_000L;
@@ -1912,7 +1912,11 @@ public static class Schema
             -- and the Purchase invoice's line (here) carry the SAME tracking_number, and that shared string is
             -- what reconciles goods-in against the bill. Both NULL on every pre-v58 line (ER-13).
             tracking_number      TEXT     NULL,
-            cost_tracking_number TEXT     NULL
+            cost_tracking_number TEXT     NULL,
+            -- v74 (T2-11): the list rate and discount the operator keyed behind a discounted rate_paisa. Both NULL on
+            -- an undiscounted line and on every pre-v74 line. Declarations byte-identical to MigrateV73ToV74.
+            list_rate_paisa         INTEGER NULL,
+            discount_percent_millis INTEGER NULL
         );
         CREATE INDEX ix_voucher_inventory_lines_tracking ON voucher_inventory_lines(tracking_number);
         CREATE INDEX ix_voucher_inventory_lines_cost_track ON voucher_inventory_lines(cost_tracking_number);
@@ -5716,6 +5720,38 @@ public static class Schema
         DROP TABLE budgets_v69_scratch;
         CREATE INDEX ix_budgets_company         ON budgets(company_id);
         """;
+
+    // ────────────────────────────────────────
+    // v74 — THE KEYED TERMS OF A DISCOUNTED ITEM-INVOICE LINE (T2-11, wave 17 track ma). Object names are published
+    // here ONCE so the migration, CreateV1, the downgrade and the tests all speak about the SAME set.
+    // ────────────────────────────────────────
+
+    /// <summary>The two <c>voucher_inventory_lines</c> columns v74 adds.</summary>
+    public static readonly IReadOnlyList<string> V74VoucherInventoryLineColumns =
+        new[] { "list_rate_paisa", "discount_percent_millis" };
+
+    /// <summary>
+    /// v73 → v74 (T2-11): the list rate and the discount % the operator keyed on an item-invoice line, beside the
+    /// discounted <c>rate_paisa</c> that posts. Only the product was stored before, so a sales item invoice could not
+    /// be re-opened. <c>discount_percent_millis</c> is percent × 1,000, the scale <c>price_list_lines</c> uses.
+    ///
+    /// <para>🔴 <b>NOTHING IS BACK-FILLED, AND NOTHING MAY BE.</b> A pre-v74 line may hold a discounted rate whose list
+    /// rate was never written down; both columns stay NULL, which reads "not recorded". There is no <c>UPDATE</c>, so
+    /// every pre-v74 row and every figure on it reads exactly as it did at v73 (ER-13).</para>
+    ///
+    /// <para>Keyed by its table so the store can skip it for a MINIMAL legacy fixture that never built it, the guard
+    /// the v73 rung uses. Run inside a transaction that bumps <c>schema_version</c> to 74.</para>
+    /// </summary>
+    public static readonly IReadOnlyList<(string Table, string Sql)> MigrateV73ToV74Steps = new[]
+    {
+        ("voucher_inventory_lines",
+            "ALTER TABLE voucher_inventory_lines ADD COLUMN list_rate_paisa         INTEGER NULL;"),
+        ("voucher_inventory_lines",
+            "ALTER TABLE voucher_inventory_lines ADD COLUMN discount_percent_millis INTEGER NULL;"),
+    };
+
+    /// <summary>The whole v74 rung as one script — for a caller that knows the table exists.</summary>
+    public static string MigrateV73ToV74 => string.Join(Environment.NewLine, MigrateV73ToV74Steps.Select(st => st.Sql));
 
     // ────────────────────────────────────────
     // v73 — THE TRANSPORTER CATEGORY (T2-188, wave 15 track kb). Object names are published here ONCE so the

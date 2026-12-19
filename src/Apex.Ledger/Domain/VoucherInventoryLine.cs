@@ -96,6 +96,28 @@ public sealed class VoucherInventoryLine
     /// </summary>
     public string? CostTrackingNumber { get; }
 
+    /// <summary>
+    /// The per-unit <b>list rate the operator keyed</b> before a discount, kept beside the discounted
+    /// <see cref="Rate"/> so the line can be re-opened as it was entered (T2-11; schema v74). Set together with
+    /// <see cref="DiscountPercent"/>, and only when a discount was applied.
+    /// <para>🔴 <b><c>null</c> does not mean "no discount was given".</b> It means none is RECORDED: a line posted
+    /// before v74 may hold a discounted <see cref="Rate"/> whose list rate was never stored. Nothing may invent one.
+    /// No figure is computed from this pair — <see cref="Value"/> reads <see cref="Rate"/> alone.</para>
+    /// </summary>
+    public Money? ListRate { get; }
+
+    /// <summary>The discount % that turned <see cref="ListRate"/> into <see cref="Rate"/> (above 0, below 100, to 3
+    /// decimal places, as a price-list slab holds it); <c>null</c> exactly when <see cref="ListRate"/> is.</summary>
+    public decimal? DiscountPercent { get; }
+
+    /// <summary>The one definition of a discounted unit rate: <c>list × (1 − discount/100)</c>, to the paisa.</summary>
+    public static Money NetRate(Money listRate, decimal discountPercent) =>
+        new Money(listRate.Amount * (1m - discountPercent / 100m)).RoundToPaisa();
+
+    /// <summary>True when <paramref name="discountPercent"/> can be stored: above 0, below 100, 3 decimals.</summary>
+    public static bool IsStorableDiscount(decimal discountPercent) =>
+        discountPercent > 0m && discountPercent < 100m && decimal.Round(discountPercent, 3) == discountPercent;
+
     public VoucherInventoryLine(
         Guid stockItemId,
         Guid godownId,
@@ -106,7 +128,9 @@ public sealed class VoucherInventoryLine
         decimal? billedQuantity = null,
         Guid? unitId = null,
         string? trackingNumber = null,
-        string? costTrackingNumber = null)
+        string? costTrackingNumber = null,
+        Money? listRate = null,
+        decimal? discountPercent = null)
     {
         // T2-176 (wave 16, track ld): a quantity of EXACTLY zero is the VALUE-ONLY line — see IsValueOnly. It is
         // the only zero-quantity shape accepted: no billed quantity, and a positive amount carried in Rate.
@@ -134,6 +158,26 @@ public sealed class VoucherInventoryLine
             throw new InvalidOperationException(
                 $"Item-invoice line rate {rate.Amount} must be to the paisa (2 decimal places).");
 
+        // T2-11 (v74): the keyed pair is whole or absent, and it must explain the posted rate exactly — otherwise a
+        // re-open would show terms that do not produce the figure on the book.
+        if (listRate is null != discountPercent is null)
+            throw new ArgumentException(
+                "An item-invoice line records its list rate and its discount together, or neither.", nameof(listRate));
+        if (listRate is { } list && discountPercent is { } percent)
+        {
+            if (!IsStorableDiscount(percent))
+                throw new ArgumentException(
+                    $"Item-invoice line discount {percent}% must be above 0, below 100 and to 3 decimal places.",
+                    nameof(discountPercent));
+            if (!list.IsPaisaExact)
+                throw new InvalidOperationException(
+                    $"Item-invoice line list rate {list.Amount} must be to the paisa (2 decimal places).");
+            if (quantity == 0m || NetRate(list, percent) != rate)
+                throw new ArgumentException(
+                    $"Item-invoice line rate {rate.Amount} is not its list rate {list.Amount} less {percent}%.",
+                    nameof(listRate));
+        }
+
         StockItemId = stockItemId;
         GodownId = godownId;
         Quantity = quantity;
@@ -145,6 +189,9 @@ public sealed class VoucherInventoryLine
         // v58 (9.8/9.7): normalise blank → null so "  " and "not entered" cannot become two report buckets.
         TrackingNumber = string.IsNullOrWhiteSpace(trackingNumber) ? null : trackingNumber.Trim();
         CostTrackingNumber = string.IsNullOrWhiteSpace(costTrackingNumber) ? null : costTrackingNumber.Trim();
+        ListRate = listRate;
+        // Trailing zeros dropped, so "7.50" keyed and 7.5 read back off the store export the same bytes.
+        DiscountPercent = discountPercent / 1.0000000000000000000000000000m;
     }
 
     /// <summary>The paisa-exact extended value of this line = <see cref="BilledQuantity"/> × <see cref="Rate"/> —
@@ -191,8 +238,9 @@ public sealed class VoucherInventoryLine
     /// stamping runs on EVERY item-invoice line attached to a voucher, so a field omitted here is <c>null</c> on
     /// every line the operator ever keys — the line would round-trip through persistence correctly and still lose
     /// its value, because the loss happens before persistence sees it. <see cref="TrackingNumber"/> and
-    /// <see cref="CostTrackingNumber"/> are carried for exactly that reason.</para></summary>
+    /// <see cref="CostTrackingNumber"/> are carried for exactly that reason, and so are <see cref="ListRate"/> and
+    /// <see cref="DiscountPercent"/> (v74).</para></summary>
     public VoucherInventoryLine WithDirection(StockDirection direction) =>
         new(StockItemId, GodownId, Quantity, Rate, direction, BatchLabel, BilledQuantity, UnitId,
-            TrackingNumber, CostTrackingNumber);
+            TrackingNumber, CostTrackingNumber, ListRate, DiscountPercent);
 }

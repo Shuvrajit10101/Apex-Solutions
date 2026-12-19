@@ -1210,6 +1210,10 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
             Items.Clear();
             foreach (var posted in voucher.InventoryLines)
             {
+                // T2-11: this grid has no Discount % column, so recorded terms (an import) could not be re-keyed here.
+                if (posted.DiscountPercent is { } percent)
+                    return $"This bill cannot be re-opened: one of its item lines carries a {percent}% discount off a "
+                         + "list rate, and the POS grid has no discount column, so re-accepting would drop it.";
                 var row = AddItemLine();
                 if (row.RehydrateFrom(posted) is { } lineRefusal)
                     return "This bill cannot be re-opened: " + lineRefusal;
