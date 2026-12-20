@@ -77,10 +77,13 @@ public static class EWayConsignment
 
     /// <summary>
     /// The voucher's forward tax legs in posting order, each reduced to the part borne by moving goods. The taxable
-    /// value is exact (group less the value-only lines bucketed to it); CGST/SGST/IGST are the POSTED amounts taken
-    /// pro rata on it, so nothing is re-priced from a rate. Cess is reduced by what the value-only line itself bore
-    /// (<see cref="GstService.CessCharge.CessBeforeRounding"/> at quantity zero: an ad-valorem share, and nothing
-    /// for a per-unit or RSP cess, which follows quantity). A group left with no value is dropped.
+    /// value is the goods' own line values. CGST/SGST/IGST are what the posted rate gives on it whenever that rule
+    /// gives the posted tax on the whole group, so amending the price revision alone never moves the goods' figures;
+    /// a posted tax the rule does not explain is taken pro rata. Cess is the goods' own. A leg left with no value or no
+    /// tax is dropped: a cess leg kept at nil would state a cess rate on goods that bear none.
+    ///
+    /// <para>When the posted groups cannot be explained (<see cref="UnmatchedValueOnlyItem"/>) every leg comes back
+    /// whole, which can only over-state the consignment.</para>
     /// </summary>
     public static IReadOnlyList<TaxLeg> MovingTaxLegs(Company company, Voucher voucher)
     {
@@ -88,45 +91,47 @@ public static class EWayConsignment
         ArgumentNullException.ThrowIfNull(voucher);
 
         var posted = PostedLegs(voucher);
-
-        var revisions = Revisions(company, voucher, posted, out _);
-        if (revisions.Count == 0) return posted;
+        if (SplitGroups(company, voucher, posted, out _) is not { } groups) return posted;
 
         var moving = new List<TaxLeg>(posted.Count);
-        int? group = posted.FirstOrDefault(l => l.Gst.TaxHead != GstTaxHead.Cess) is { Gst: not null } first
-            ? first.IntegratedRate : null;   // a cess leg seen before any head belongs to the first group
-        foreach (var leg in posted)
+        foreach (var (leg, rate) in WithGroups(posted))
         {
-            var isCess = leg.Gst.TaxHead == GstTaxHead.Cess;
-            if (!isCess) group = leg.IntegratedRate;   // a cess leg belongs to the group posted just before it
-            if (group is not { } key || !revisions.TryGetValue(key, out var revision))
+            if (rate is not { } key || !groups.TryGetValue(key, out var group) || !group.HasRevision)
             {
                 moving.Add(leg);
                 continue;
             }
-            var taxable = leg.TaxableValue.Amount - revision.Value;
-            if (taxable <= 0m) continue;
-            var amount = isCess
-                ? Math.Max(0m, leg.Amount.Amount - new Money(revision.Cess).RoundToPaisa().Amount)
-                : ProRata.Rupees(leg.Amount.Amount, taxable, leg.TaxableValue.Amount);
-            moving.Add(leg with { Amount = new Money(amount), TaxableValue = new Money(taxable) });
+            var amount = leg.Gst.TaxHead == GstTaxHead.Cess
+                ? new Money(group.GoodsCess).RoundToPaisa().Amount
+                : HeadTaxOn(leg, group.GoodsValue);
+            if (group.GoodsValue > 0m && amount > 0m)
+                moving.Add(leg with { Amount = new Money(amount), TaxableValue = new Money(group.GoodsValue) });
         }
         return moving;
     }
 
     /// <summary>
-    /// The first value-only item whose value cannot be matched to a posted rate group (its GST rate was changed after a
-    /// multi-rate note was posted), or <c>null</c>. Its share of the posted tax is then unknowable:
-    /// <see cref="MovingTaxLegs"/> leaves it in (never under-covering) and
-    /// <see cref="EWayBillService.PrepareRecord"/> refuses to state a figure on the document.
+    /// The value-only item to name when the voucher's item lines, rated by the masters as they stand now, no longer
+    /// add up to the rate groups (and cess) it was posted with, or <c>null</c> when they do. Some item was made exempt,
+    /// re-rated, or had its cess changed since, so which tax the revision bore cannot be told.
     /// </summary>
     public static StockItem? UnmatchedValueOnlyItem(Company company, Voucher voucher)
     {
         ArgumentNullException.ThrowIfNull(company);
         ArgumentNullException.ThrowIfNull(voucher);
-        var posted = PostedLegs(voucher);
-        Revisions(company, voucher, posted, out var unmatched);
+        SplitGroups(company, voucher, PostedLegs(voucher), out var unmatched);
         return unmatched is null ? null : company.FindStockItem(unmatched.StockItemId);
+    }
+
+    /// <summary>Refuses, by item name, a note whose goods cannot be valued apart from its price revision. Every path that
+    /// states a figure on the document asks it: preparing the record, and writing the EWB-01.</summary>
+    public static void EnsureKnown(Company company, Voucher voucher)
+    {
+        if (UnmatchedValueOnlyItem(company, voucher) is { } item)
+            throw new InvalidOperationException(
+                $"'{item.Name}' is a value-only price revision on this note, and the GST details of the note's items no "
+                + "longer agree with the tax it was posted with, so the value of the goods moving cannot be separated "
+                + "from it. Alter and accept the note again, or raise the price revision on its own debit note.");
     }
 
     private static List<TaxLeg> PostedLegs(Voucher voucher)
@@ -140,54 +145,108 @@ public static class EWayConsignment
         return posted;
     }
 
-    /// <summary>Per posted rate group, the value-only value and the (unrounded) cess it bore. Lines are bucketed by the
-    /// same rule the EWB-01 writer buckets goods with: a non-taxable line is in no group, and a single posted group
-    /// takes every taxable line.</summary>
-    private static Dictionary<int, (decimal Value, decimal Cess)> Revisions(
+    /// <summary>Each posted leg with the rate group it belongs to: a head's own, and for a cess leg the group posted just
+    /// before it (a cess leg seen before any head belongs to the first group).</summary>
+    private static IEnumerable<(TaxLeg Leg, int? Rate)> WithGroups(List<TaxLeg> posted)
+    {
+        int? group = posted.Where(l => l.Gst.TaxHead != GstTaxHead.Cess).Select(l => (int?)l.IntegratedRate).FirstOrDefault();
+        foreach (var leg in posted)
+        {
+            if (leg.Gst.TaxHead != GstTaxHead.Cess) group = leg.IntegratedRate;
+            yield return (leg, group);
+        }
+    }
+
+    /// <summary>The leg's head of the tax on <paramref name="goodsValue"/>.</summary>
+    private static decimal HeadTaxOn(TaxLeg leg, decimal goodsValue)
+    {
+        return Head(leg.TaxableValue) == leg.Amount.Amount
+            ? Head(new Money(goodsValue))
+            : ProRata.Rupees(leg.Amount.Amount, goodsValue, leg.TaxableValue.Amount);
+
+        decimal Head(Money taxable)
+        {
+            var tax = GstService.ComputeLineTax(taxable, leg.IntegratedRate, leg.Gst.TaxHead == GstTaxHead.Integrated);
+            return (leg.Gst.TaxHead switch
+            {
+                GstTaxHead.Central => tax.Cgst,
+                GstTaxHead.State => tax.Sgst,
+                _ => tax.Igst,
+            }).Amount;
+        }
+    }
+
+    /// <summary>What the moving goods contribute to one posted rate group.</summary>
+    private readonly record struct Group(decimal GoodsValue, decimal GoodsCess, bool HasRevision);
+
+    /// <summary>
+    /// Per posted rate group, the goods' value and (unrounded) cess, or <c>null</c> when there is nothing to split or it
+    /// cannot be split. The voucher does not store which group a line was taxed in, so the masters assign it by the
+    /// rule the posting used, and the assignment is <b>checked against the posted figures</b>: every group's value and
+    /// cess must come out exactly. Two assignments are tried on a single-group note, where the group is known and only
+    /// membership is in doubt: the lines taxable now, then, if the goods still are, every line (a revision whose item
+    /// was made exempt after posting).
+    /// </summary>
+    private static Dictionary<int, Group>? SplitGroups(
         Company company, Voucher voucher, List<TaxLeg> posted, out VoucherInventoryLine? unmatched)
     {
         unmatched = null;
-        var result = new Dictionary<int, (decimal Value, decimal Cess)>();
-        if (!voucher.InventoryLines.Any(l => l.IsValueOnly)) return result;
+        if (!voucher.InventoryLines.Any(l => l.IsValueOnly)) return null;
 
-        var groups = new Dictionary<int, decimal>();
-        foreach (var leg in posted)
-            if (leg.Gst.TaxHead != GstTaxHead.Cess)
-                groups[leg.IntegratedRate] = Math.Max(
-                    groups.GetValueOrDefault(leg.IntegratedRate), leg.TaxableValue.Amount);
-        if (groups.Count == 0) return result;
+        var values = new Dictionary<int, decimal>();
+        var cess = new Dictionary<int, decimal>();
+        foreach (var (leg, rate) in WithGroups(posted))
+        {
+            if (rate is not { } key) continue;
+            if (leg.Gst.TaxHead == GstTaxHead.Cess) cess[key] = cess.GetValueOrDefault(key) + leg.Amount.Amount;
+            else values[key] = Math.Max(values.GetValueOrDefault(key), leg.TaxableValue.Amount);
+        }
+        if (values.Count == 0) return null;
 
-        var gst = new GstService(company);
         var valueLedger = GstReportSupport.BucketingValueLedger(company, voucher);
-        foreach (var il in voucher.InventoryLines)
-        {
-            if (!il.IsValueOnly || GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, il)) continue;
-            var item = company.FindStockItem(il.StockItemId);
-            var rate = groups.Count == 1
-                ? groups.Keys.First()
-                : GstReportSupport.BucketingRateOf(company, voucher, item, valueLedger);
-            var sofar = result.GetValueOrDefault(rate);
-            if (!groups.TryGetValue(rate, out var groupValue) || sofar.Value + il.Value.Amount > groupValue)
-            {
-                unmatched ??= il;
-                continue;
-            }
-            result[rate] = (sofar.Value + il.Value.Amount,
-                sofar.Cess + CessOn(gst, item, valueLedger, voucher.Date, il.Value));
-        }
-        return result;
-    }
+        var taxable = voucher.InventoryLines
+            .Where(l => !GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, l)).ToList();
 
-    private static decimal CessOn(
-        GstService gst, StockItem? item, Domain.Ledger? valueLedger, DateOnly date, Money value)
-    {
-        try
+        var split = Assign(taxable);
+        if (split is null && values.Count == 1 && MovingLines(voucher).All(taxable.Contains))
+            split = Assign(voucher.InventoryLines);
+        if (split is null)
+            unmatched = voucher.InventoryLines.FirstOrDefault(
+                            l => l.IsValueOnly && !(taxable.Contains(l) && values.ContainsKey(RateOf(l))))
+                        ?? voucher.InventoryLines.First(l => l.IsValueOnly);
+        return split;
+
+        int RateOf(VoucherInventoryLine line) => values.Count == 1
+            ? values.Keys.Single()
+            : GstReportSupport.BucketingRateOf(company, voucher, company.FindStockItem(line.StockItemId), valueLedger);
+
+        Dictionary<int, Group>? Assign(IReadOnlyList<VoucherInventoryLine> lines)
         {
-            return gst.ResolveCess(item, valueLedger, date, 0m)?.CessBeforeRounding(value) ?? 0m;
+            var result = new Dictionary<int, Group>();
+            foreach (var byRate in lines.Where(l => l.Value.Amount != 0m).GroupBy(RateOf))
+            {
+                var goods = byRate.Where(l => !l.IsValueOnly).ToList();
+                var goodsCess = goods.Sum(CessOn);
+                if (byRate.Sum(l => l.Value.Amount) != values.GetValueOrDefault(byRate.Key)
+                    || new Money(goodsCess + byRate.Where(l => l.IsValueOnly).Sum(CessOn)).RoundToPaisa().Amount
+                        != cess.GetValueOrDefault(byRate.Key))
+                    return null;
+                result[byRate.Key] = new Group(goods.Sum(l => l.Value.Amount), goodsCess, goods.Count < byRate.Count());
+            }
+            return values.Keys.All(result.ContainsKey) ? result : null;
         }
-        catch (InvalidOperationException)
+
+        decimal CessOn(VoucherInventoryLine line)
         {
-            return 0m;   // an RSP-factor cess with no RSP on the master: it follows quantity, so a value-only line bore none
+            try
+            {
+                return new GstService(company).ResolveCess(company.FindStockItem(line.StockItemId), valueLedger,
+                    voucher.Date, line.BilledQuantity)?.CessBeforeRounding(line.Value) ?? 0m;
+            }
+            catch (InvalidOperationException)
+            {
+                return 0m;   // an RSP cess whose RSP is gone from the master: the posted cess then does not come out
+            }
         }
     }
 }

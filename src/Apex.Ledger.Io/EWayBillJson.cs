@@ -181,6 +181,8 @@ public static class EWayBillJson
     private static Ewb01Dto BuildEwb01Dto(Company company, Voucher voucher, EWayBillRecord record)
     {
         var gst = company.Gst ?? throw new InvalidOperationException("e-Way Bill requires an enabled GST configuration.");
+        // The record was checked when it was prepared; an item may have been re-rated since.
+        EWayConsignment.EnsureKnown(company, voucher);
         var party = voucher.PartyId is Guid pid ? company.FindLedger(pid) : null;
         var partyGst = party?.PartyGst;
 
