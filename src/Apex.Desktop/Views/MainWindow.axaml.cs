@@ -2164,10 +2164,12 @@ public partial class MainWindow : Window
                 break;
             case Key.Up when !IsTyping(e) && !IsPickerOpen(e):
                 vm.MoveUp();
+                ScrollReportHighlightIntoView(vm);
                 e.Handled = true;
                 break;
             case Key.Down when !IsTyping(e) && !IsPickerOpen(e):
                 vm.MoveDown();
+                ScrollReportHighlightIntoView(vm);
                 e.Handled = true;
                 break;
             // Right / Enter drills into the highlighted item (adds the column to the right and moves
@@ -2696,6 +2698,29 @@ public partial class MainWindow : Window
 
         e.Handled = true;
         ScrollColumnarStepIntoView();
+    }
+
+    /// <summary>
+    /// T2-195 — keeps a report's highlighted line on screen when its rows are drawn by a plain ItemsControl, which has
+    /// no selection to follow (a ListBox scrolls to its own). Only the vertical offset moves:
+    /// <c>BringIntoView</c> would also jump a wide report sideways to the far end of the row.
+    /// </summary>
+    private void ScrollReportHighlightIntoView(MainWindowViewModel vm)
+    {
+        if (!vm.IsLiveReportPage || vm.Reports!.HighlightedLine is not { } line) return;
+
+        var row = this.GetVisualDescendants().OfType<ItemsControl>()
+            .Where(c => c is not ListBox && c.IsEffectivelyVisible)
+            .Select(c => c.ContainerFromItem(line)).FirstOrDefault(c => c is not null);
+        if (row is null) return;
+
+        var scroller = row.GetVisualAncestors().OfType<ScrollViewer>()
+            .FirstOrDefault(s => s.Extent.Height > s.Viewport.Height);
+        if (scroller is null || row.TranslatePoint(default, scroller) is not { } at) return;
+
+        var below = at.Y + row.Bounds.Height - scroller.Viewport.Height;
+        var shift = at.Y < 0 ? at.Y : Math.Max(0, below);
+        if (shift != 0) scroller.Offset = scroller.Offset.WithY(scroller.Offset.Y + shift);
     }
 
     /// <summary>The step's lines and its account list sit in ScrollViewers and their rows never take focus (the caret

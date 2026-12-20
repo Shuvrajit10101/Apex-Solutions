@@ -672,6 +672,14 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// </summary>
     [ObservableProperty] private ReportRow? _selectedRow;
 
+    partial void OnSelectedRowChanged(ReportRow? oldValue, ReportRow? newValue) => Repaint(oldValue, newValue);
+
+    private static void Repaint(HighlightableRow? oldValue, HighlightableRow? newValue)
+    {
+        if (oldValue is not null) oldValue.IsSelected = false;
+        if (newValue is not null) newValue.IsSelected = true;
+    }
+
     // ---- inventory-report layout flags (drive which DataTemplate the view shows; slice 3.4b) ----
 
     /// <summary>True for any of the nine inventory reports (they use the wide inventory grids, not the
@@ -2100,6 +2108,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         PayrollRows.Clear();
         // Wave 16 (lc): a rebuilt matrix has no row the old highlight could stand on.
         SelectedMatrixRow = null;
+        SelectedLine = null;
         PayslipEarnings.Clear();
         PayslipDeductions.Clear();
         PayslipEmployerContributions.Clear();
@@ -2344,12 +2353,14 @@ public sealed partial class ReportsViewModel : ViewModelBase
     {
         ComparativeColumns.Clear();
         ComparativeRows.Clear();
+        SelectedLine = null;
         NotifyComparativeVisibility();
 
         if (_extraColumns.Count == 0 || ComparativeKind is not { } kind) return;
 
         var specs = new List<ComparativeReport.ColumnSpec> { BaseColumnSpec() };
         specs.AddRange(_extraColumns);
+        SelectedRow = null;   // the single-column row it marked is hidden now; Enter and Alt+X must not act on it
 
         var comparative = ComparativeReport.Build(_company, kind, specs);
 
@@ -6143,11 +6154,22 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// </summary>
     [ObservableProperty] private PayrollMatrixRowVm? _selectedMatrixRow;
 
-    partial void OnSelectedMatrixRowChanged(PayrollMatrixRowVm? oldValue, PayrollMatrixRowVm? newValue)
-    {
-        if (oldValue is not null) oldValue.IsSelected = false;
-        if (newValue is not null) newValue.IsSelected = true;
-    }
+    partial void OnSelectedMatrixRowChanged(PayrollMatrixRowVm? oldValue, PayrollMatrixRowVm? newValue) =>
+        Repaint(oldValue, newValue);
+
+    /// <summary>
+    /// T2-195 (wave 17, md) — the keyboard highlight on the two reports whose lines are in collections of their own:
+    /// a comparative report's <see cref="ComparativeRows"/>, and the Payslip's earnings, deductions and employer
+    /// contributions (read in that order). Neither line drills; the highlight marks the line being read.
+    /// </summary>
+    [ObservableProperty] private HighlightableRow? _selectedLine;
+
+    partial void OnSelectedLineChanged(HighlightableRow? oldValue, HighlightableRow? newValue) =>
+        Repaint(oldValue, newValue);
+
+    /// <summary>The line the highlight is on, whichever collection it lives in; the window scrolls it into view.</summary>
+    public HighlightableRow? HighlightedLine =>
+        (HighlightableRow?)SelectedLine ?? (HighlightableRow?)SelectedMatrixRow ?? SelectedRow;
 
     /// <summary>
     /// Wave 16 (track lc, T2-195) — Up / Down on ANY report page. <b>Measured before this</b> (T2-195, and the probe
@@ -6156,8 +6178,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// alone, so on Day Book, Trial Balance, Bills Receivable and every other report the highlight Enter drills could
     /// not be moved by keyboard at all.
     ///
-    /// <para>A matrix report moves <see cref="SelectedMatrixRow"/> over its <see cref="PayrollRows"/>; every other
-    /// report moves <see cref="SelectedRow"/> over <see cref="Rows"/>. Totals, headings and blank spacer rows are
+    /// <para>A comparative report and the Payslip move <see cref="SelectedLine"/>. A matrix report moves
+    /// <see cref="SelectedMatrixRow"/> over its <see cref="PayrollRows"/> and then its second section's
+    /// <see cref="PayrollRows2"/>; every other report moves <see cref="SelectedRow"/> over <see cref="Rows"/>. Totals, headings and blank spacer rows are
     /// stepped over (<see cref="IsKeyboardRow"/>). From no highlight, Down takes the first row and Up the last; the
     /// highlight clamps at either end rather than wrapping — the Memorandum Register's existing rule, kept so the two
     /// arms cannot disagree. Vendor (help.tallysolutions.com/working-with-reports/, re-opened by content 2026-12-09,
@@ -6173,19 +6196,20 @@ public sealed partial class ReportsViewModel : ViewModelBase
             return;
         }
 
-        if (IsPayrollMatrix && PayrollRows.Count > 0)
-        {
-            var candidates = PayrollRows.Where(r => !r.IsTotal).ToList();
-            if (candidates.Count == 0) return;
-            var at = SelectedMatrixRow is { } cur ? candidates.IndexOf(cur) : -1;
-            SelectedMatrixRow = candidates[Step(at, direction, candidates.Count)];
-            return;
-        }
+        if (IsComparative)
+            SelectedLine = Next(ComparativeRows, SelectedLine);
+        else if (IsPayslipReport)
+            SelectedLine = Next(PayslipEarnings.Concat(PayslipDeductions).Concat(PayslipEmployerContributions), SelectedLine);
+        else if (IsPayrollMatrix && PayrollRows.Count > 0)
+            SelectedMatrixRow = Next(PayrollRows.Concat(PayrollRows2).Where(r => !r.IsTotal), SelectedMatrixRow);
+        else
+            SelectedRow = Next(Rows.Where(IsKeyboardRow), SelectedRow);
 
-        var rows = Rows.Where(IsKeyboardRow).ToList();
-        if (rows.Count == 0) return;
-        var index = SelectedRow is { } current ? rows.IndexOf(current) : -1;
-        SelectedRow = rows[Step(index, direction, rows.Count)];
+        T? Next<T>(IEnumerable<T> stops, T? current) where T : HighlightableRow
+        {
+            var list = stops.ToList();
+            return list.Count == 0 ? null : list[Step(current is null ? -1 : list.IndexOf(current), direction, list.Count)];
+        }
     }
 
     private static int Step(int at, int direction, int count) => at < 0
@@ -6193,9 +6217,11 @@ public sealed partial class ReportsViewModel : ViewModelBase
         : Math.Clamp(at + Math.Sign(direction), 0, count - 1);
 
     /// <summary>A row the report arrows stop on: anything that drills, and every content line that is not a total,
-    /// a heading or a blank spacer.</summary>
+    /// a heading or a blank spacer. An inventory or tax report's line has its text in the Col cells alone.</summary>
     public static bool IsKeyboardRow(ReportRow row) =>
-        row.CanDrill || (!row.IsTotal && !row.IsHeader && !string.IsNullOrWhiteSpace(row.Particulars));
+        row.CanDrill || (!row.IsTotal && !row.IsHeader
+            && !(string.IsNullOrWhiteSpace(row.Particulars) && string.IsNullOrWhiteSpace(row.Col1)
+                 && string.IsNullOrWhiteSpace(row.Col2) && string.IsNullOrWhiteSpace(row.Col3)));
 
     /// <summary>
     /// Census 11.9 / 11.13 (wave 16, track lc) — Enter on an outstanding BILL row of Overdue Receivables / Payables or
@@ -10458,7 +10484,7 @@ public sealed class ComparativeColumnVM
 /// its optional <see cref="GroupName"/>, and one pre-formatted value <see cref="Cells"/> string per column
 /// (aligned to the grid's columns; a blank string marks a column where the key is absent). Presentation-only.
 /// </summary>
-public sealed class ComparativeRowVM
+public sealed class ComparativeRowVM : HighlightableRow
 {
     public string Label { get; }
     public string? GroupName { get; }
@@ -10575,14 +10601,10 @@ public sealed class PayrollMatrixCellVm
 
 /// <summary>One row of a payroll matrix — the per-column <see cref="Cells"/> and whether it is the bold footing
 /// Grand-Total row.</summary>
-public sealed partial class PayrollMatrixRowVm : ObservableObject
+public sealed class PayrollMatrixRowVm : HighlightableRow
 {
     public IReadOnlyList<PayrollMatrixCellVm> Cells { get; init; } = Array.Empty<PayrollMatrixCellVm>();
     public bool IsTotal { get; init; }
-
-    /// <summary>Wave 16 (track lc, T2-195) — true while this row is the matrix's keyboard highlight
-    /// (<see cref="ReportsViewModel.SelectedMatrixRow"/>); the row template paints it.</summary>
-    [ObservableProperty] private bool _isSelected;
 
     /// <summary>Census 11.9 / 11.13 (wave 16, track lc) — on a Bills Receivable / Payable bill row, the bill's party
     /// ledger; with <see cref="BillReference"/> it is the key Enter shows / hides the transaction details by.</summary>
@@ -10601,7 +10623,7 @@ public sealed partial class PayrollMatrixRowVm : ObservableObject
 
 /// <summary>One printed line of the Payslip detail — a head <see cref="Name"/> and its always-rendered
 /// <see cref="Amount"/> (an earning, a deduction, or an employer contribution).</summary>
-public sealed class PayslipLineVm
+public sealed class PayslipLineVm : HighlightableRow
 {
     public string Name { get; init; } = string.Empty;
     public string Amount { get; init; } = string.Empty;
