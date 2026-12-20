@@ -234,14 +234,16 @@ public sealed partial class ReportsViewModel
 
     /// <summary>The grey text beside a bill in the Particulars-style views, one fact per F12 value. The values the
     /// operator switched ON come first, because the grid trims this line from its right-hand end.</summary>
-    private string BillFacts(OutstandingBill b, params string[] tail)
+    private string BillFacts(OutstandingBill b, bool openingLast, params string[] tail)
     {
         var facts = new List<string>();
         if (_billConfig.IncludePostDated && PostDatedText(b) is { Length: > 0 } pd) facts.Add("Post-dated " + pd);
         if (_billConfig.ShowForeignExchange && ForeignText(b) is { Length: > 0 } fx) facts.Add(fx);
-        if (_billConfig.ShowOpeningAmount) facts.Add("Opening " + IndianFormat.AmountAlways(b.Original));
+        var opening = _billConfig.ShowOpeningAmount ? "Opening " + IndianFormat.AmountAlways(b.Original) : null;
+        if (opening is not null && !openingLast) facts.Add(opening);
         if (_billConfig.ShowDueOn) facts.Add("Due " + FormatDate(b.DueDate));
         facts.AddRange(tail.Where(t => t.Length > 0));
+        if (opening is not null && openingLast) facts.Insert(facts.Count - 1, opening);
         return string.Join("  ·  ", facts);
     }
 
@@ -262,7 +264,10 @@ public sealed partial class ReportsViewModel
         return new ReportRow
         {
             Particulars = $"{FormatDate(b.Date)}  {Or(b.Reference)}" + (nameParty ? "  ·  " + PartyName(b) : string.Empty),
-            Secondary = BillFacts(b, OverdueFact(b), Outstandings.BucketLabel(b, _asOf, _ageingMethod, windows)),
+            // With the party in the label there is less room, so the two facts the vendor names for this level (due date,
+            // days overdue) go before the opening amount.
+            Secondary = BillFacts(b, openingLast: nameParty, OverdueFact(b),
+                Outstandings.BucketLabel(b, _asOf, _ageingMethod, windows)),
             // Each bill on the side its OWN money sits on: a debtor's named Advance (or an over-settled bill) is a
             // credit row beside the debit invoices (census 11.9 review F1, IV-454).
             Debit = b.Side == DrCr.Debit ? pending : string.Empty,

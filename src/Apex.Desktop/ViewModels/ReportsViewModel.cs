@@ -5886,7 +5886,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
                         : Or(b.Reference),
                     // Census 11.13 F6: the bill's ageing window under the chosen basis rides last, so the basis
                     // switch is visible on every bill row and not only in the summary band below the total.
-                    Secondary = BillFacts(b, $"Bill date {FormatDate(b.Date)}",
+                    Secondary = BillFacts(b, openingLast: false, $"Bill date {FormatDate(b.Date)}",
                         Outstandings.BucketLabel(b, asOf, method, report.Windows)),
                     Amount = IndianFormat.Amount(b.Pending),
                     Indent = 18,

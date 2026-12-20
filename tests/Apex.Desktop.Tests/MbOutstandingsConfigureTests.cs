@@ -517,7 +517,7 @@ public sealed class MbOutstandingsConfigureTests : IDisposable
             Assert.Null(vm.InventoryVoucherEntry);
             var z1 = r.Rows.Single(x => x.BillReference == "Z-1");
             Assert.EndsWith("  Z-1  ·  Zeta Stores", z1.Particulars, StringComparison.Ordinal);
-            Assert.Contains("Due " + ApexDate.Format(_book.S.AddDays(20)) + "  ·  70 days overdue", z1.Secondary, StringComparison.Ordinal);
+            Assert.StartsWith("Due " + ApexDate.Format(_book.S.AddDays(20)) + "  ·  70 days overdue  ·  Opening 5,000.50", z1.Secondary, StringComparison.Ordinal);
             Assert.Equal("4,000.39", z1.Debit);
             Assert.Equal("90.09", r.Rows.Single(x => x.BillReference == "A-ADV").Credit);
             Assert.Equal("50.05", r.Rows.Single(x => x.Particulars == "On Account  ·  Zeta Stores").Credit);
@@ -714,9 +714,9 @@ public sealed class MbOutstandingsConfigureTests : IDisposable
     // ================================================================ reach on a small screen; state does not leak
 
     [AvaloniaFact]
-    public void Every_F12_value_is_reachable_by_Tab_and_inside_the_window_at_1366_by_768()
+    public void Every_F12_value_is_reachable_by_Tab_and_inside_the_window_at_1280_by_720()
     {
-        var (w, vm) = _book.OpenInWindow(1366, 768);
+        var (w, vm) = _book.OpenInWindow(1280, 720);
         try
         {
             Open(w, vm, Outs.Append("Receivables").ToArray());
@@ -727,8 +727,16 @@ public sealed class MbOutstandingsConfigureTests : IDisposable
                 var c = (Control)w.FocusManager!.GetFocusedElement()!;
                 KdKeys.Pump(w);
                 var at = c.TranslatePoint(new Avalonia.Point(0, 0), w)!.Value;
-                Assert.True(at.Y >= 0 && at.Y + c.Bounds.Height <= 768, $"{name} is at {at.Y}, off the 768 window");
+                Assert.True(at.Y >= 0 && at.Y + c.Bounds.Height <= 720, $"{name} is at {at.Y}, off the 720 window");
             }
+            // Apply and the status line beside it: the panel scrolls to them.
+            TabTo(w, c => c is Button b && Equals(b.Content, "Apply (Ctrl+A)"), "Apply");
+            var apply = (Control)w.FocusManager!.GetFocusedElement()!;
+            KdKeys.Pump(w);
+            var bottom = apply.TranslatePoint(new Point(0, apply.Bounds.Height), w)!.Value.Y;
+            var viewport = apply.GetVisualAncestors().OfType<ScrollViewer>().First();
+            var end = viewport.TranslatePoint(new Point(0, viewport.Bounds.Height), w)!.Value.Y;
+            Assert.True(bottom <= end + 0.5 && end <= 720, $"Apply ends at {bottom}, its viewport at {end}");
         }
         finally { w.Close(); }
     }

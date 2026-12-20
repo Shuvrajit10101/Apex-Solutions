@@ -20472,6 +20472,8 @@
                             <Border Grid.Row="2" Background="White"
                                     BorderBrush="{StaticResource GridLine}" BorderThickness="1"
                                     Padding="16" VerticalAlignment="Top">
+                              <!-- The panel scrolls when it is taller than its window (focus brings a control into view). -->
+                              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                               <StackPanel Spacing="14" MinWidth="300">
 
                                 <!-- RQ-1: period / as-of -->
@@ -20572,6 +20574,8 @@
                                 <StackPanel Spacing="6" IsVisible="{Binding SupportsOutstandingsOptions}">
                                   <TextBlock Text="Outstandings" FontWeight="Bold"
                                              Foreground="{StaticResource BrandNavy}"/>
+                                  <!-- Two across: one under another, the last controls fell below a 768-high window. -->
+                                  <UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="6">
                                   <CheckBox Content="Include Post-Dated Transactions" MinHeight="0" Padding="8,2"
                                             IsChecked="{Binding IncludePostDated, Mode=TwoWay}"
                                             IsVisible="{Binding SupportsOutstandingsOptions}"
@@ -20600,6 +20604,7 @@
                                             IsChecked="{Binding ShowBillNarrations, Mode=TwoWay}"
                                             IsVisible="{Binding ShowBillValues}"
                                             Foreground="{StaticResource BrandNavy}"/>
+                                  </UniformGrid>
                                   <TextBlock Text="Qty Info and Narrations show under a bill whose details are open (Enter on the bill). Order numbers are not offered: a voucher here does not store one."
                                              IsVisible="{Binding ShowBillValues}"
                                              FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap" MaxWidth="360"/>
@@ -20639,6 +20644,7 @@
                                           Click="OnApplyReportConfigClick"/>
                                 </Grid>
                               </StackPanel>
+                              </ScrollViewer>
                             </Border>
                           </Grid>
                         </DataTemplate>
