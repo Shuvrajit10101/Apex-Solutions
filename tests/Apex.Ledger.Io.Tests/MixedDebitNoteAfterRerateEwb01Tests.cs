@@ -213,4 +213,25 @@ public sealed class MixedDebitNoteAfterRerateEwb01Tests
 
         Assert.Equal(70_750.20m, new EWayBillService(_c).ConsignmentValue(note).Amount);
     }
+
+    /// <summary>An item taxable at 0% posts no tax leg. Nothing on a master changed here, so the bill is neither refused
+    /// nor over-stated: the goods at 18% alone, whether the 0% line is goods or is itself the revision, and whether the
+    /// note posted one rate group or two.</summary>
+    [Fact]
+    public void A_zero_rated_taxable_line_does_not_stop_the_split()
+    {
+        var pump = Item("Pump", Rate(1800));
+        var salt = Item("Salt", Rate(0));
+        var kit = Item("Kit", Rate(1800));
+        var pipe = Item("Pipe", Rate(500));
+
+        var goodsAtZero = Post((pump, 1m, 51_311.13m), (salt, 1m, 1_000.07m), (kit, 0m, 41_003.47m));
+        Assert.Equal((51_311.13m, 9_236.00m, 60_547.13m), Heads(Ewb01(goodsAtZero)));
+
+        var revisionAtZero = Post((pump, 1m, 51_311.13m), (salt, 0m, 1_000.07m));
+        Assert.Equal((51_311.13m, 9_236.00m, 60_547.13m), Heads(Ewb01(revisionAtZero)));
+
+        var twoGroups = Post((pump, 1m, 51_311.13m), (pipe, 1m, 2_000.20m), (salt, 1m, 1_000.07m), (kit, 0m, 41_003.47m));
+        Assert.Equal((53_311.33m, 9_336.01m, 62_647.34m), Heads(Ewb01(twoGroups)));
+    }
 }

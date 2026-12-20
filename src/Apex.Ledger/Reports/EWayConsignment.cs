@@ -183,9 +183,10 @@ public static class EWayConsignment
     /// Per posted rate group, the goods' value and (unrounded) cess, or <c>null</c> when there is nothing to split or it
     /// cannot be split. The voucher does not store which group a line was taxed in, so the masters assign it by the
     /// rule the posting used, and the assignment is <b>checked against the posted figures</b>: every group's value and
-    /// cess must come out exactly. Two assignments are tried on a single-group note, where the group is known and only
-    /// membership is in doubt: the lines taxable now, then, if the goods still are, every line (a revision whose item
-    /// was made exempt after posting).
+    /// cess must come out exactly. The lines taxable now are tried, then those without the lines taxable at 0% (posting
+    /// writes no tax leg for them, so they are in no group). On a single-group note, where the group is known and only
+    /// membership is in doubt, every line is tried last if the goods are still taxable (a revision whose item was made
+    /// exempt after posting).
     /// </summary>
     private static Dictionary<int, Group>? SplitGroups(
         Company company, Voucher voucher, List<TaxLeg> posted, out VoucherInventoryLine? unmatched)
@@ -207,7 +208,7 @@ public static class EWayConsignment
         var taxable = voucher.InventoryLines
             .Where(l => !GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, l)).ToList();
 
-        var split = Assign(taxable);
+        var split = Assign(taxable) ?? Assign(taxable.Where(l => MasterRateOf(l) != 0).ToList());
         if (split is null && values.Count == 1 && MovingLines(voucher).All(taxable.Contains))
             split = Assign(voucher.InventoryLines);
         if (split is null)
@@ -216,9 +217,10 @@ public static class EWayConsignment
                         ?? voucher.InventoryLines.First(l => l.IsValueOnly);
         return split;
 
-        int RateOf(VoucherInventoryLine line) => values.Count == 1
-            ? values.Keys.Single()
-            : GstReportSupport.BucketingRateOf(company, voucher, company.FindStockItem(line.StockItemId), valueLedger);
+        int MasterRateOf(VoucherInventoryLine line) =>
+            GstReportSupport.BucketingRateOf(company, voucher, company.FindStockItem(line.StockItemId), valueLedger);
+
+        int RateOf(VoucherInventoryLine line) => values.Count == 1 ? values.Keys.Single() : MasterRateOf(line);
 
         Dictionary<int, Group>? Assign(IReadOnlyList<VoucherInventoryLine> lines)
         {
