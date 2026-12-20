@@ -112,6 +112,10 @@ public enum Screen
     // arm can claim a key while it is up.
     MemorandumExceptionReportsMenu,
 
+    // Census 6.12, wave 17 mc (T2-200 (5)) — Ctrl+J (Exception Reports) and Alt+J (Stat Adjustment) over the GST Annual
+    // Computation: one MENU column id for both, since only one can be up at a time.
+    GstAnnualComputationMenu,
+
     // 14.2 — Switch To (Ctrl+G): the jump-anywhere destination list. Its own screen id (not a mode on the
     // Gateway) because it owns the keyboard while it is up: bare letters TYPE INTO ITS PREFIX FILTER rather
     // than activating a menu hotkey, which is the one thing the cascade's own columns do not do.
@@ -1047,7 +1051,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         && SecurityUsers is null && PasswordPolicy is null && DataVault is null && CompanyUnlock is null
         && LedgerVouchers is null && VoucherDetail is null && InventoryVoucherDetail is null;
 
-    partial void OnReportsChanged(ReportsViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
+    partial void OnReportsChanged(ReportsViewModel? value)
+    {
+        // Alt+G can replace the register with another report while CurrentScreen stays Screen.Report; the columnar
+        // options step belongs to the register it was opened over.
+        ColumnarOptions = null;
+        OnPropertyChanged(nameof(IsMenuScreen));
+    }
+
     partial void OnVoucherEntryChanged(VoucherEntryViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnInventoryVoucherEntryChanged(InventoryVoucherEntryViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnLedgerMasterChanged(LedgerMasterViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
@@ -3920,6 +3931,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             var page = Columns[i].Page;
             if (page is null) continue;
             if (ReferenceEquals(page, Reports)) return false;
+            // Wave 17 mc: the two posting screens Alt+J opens over the GST Annual Computation.
+            if (page is PostItcReversalViewModel or RecordIsdCreditViewModel) return true;
             if (page is VoucherDetailViewModel or InventoryVoucherDetailViewModel or LedgerVouchersViewModel
                 or VoucherEntryViewModel or InventoryVoucherEntryViewModel or PosBillingViewModel)
                 return true;
@@ -3973,7 +3986,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public bool IsActionMenuColumn =>
         CurrentScreen is Screen.ChangeViewMenu or Screen.PrintMenu or Screen.ExportMenu or Screen.ShareMenu
-            or Screen.MemorandumExceptionReportsMenu;   // wave 16 lb — the register's Ctrl+J menu
+            or Screen.MemorandumExceptionReportsMenu    // wave 16 lb — the register's Ctrl+J menu
+            or Screen.GstAnnualComputationMenu;         // wave 17 mc — the annual computation's Ctrl+J / Alt+J menus
 
     /// <summary>
     /// True only while the report page is the <b>ACTIVE COLUMN</b> — the operator is standing ON the report, not
@@ -4698,7 +4712,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         IReadOnlyList<(string, Action)>? reportViews = Reports is { Kind: ReportKind.MemorandumRegister }
             ? new (string, Action)[]
             {
-                (ChangeViewMenu.ColumnarVerb, () => ChooseMemorandumView(Screen.ChangeViewMenu, MemorandumRegisterView.Columnar)),
+                (ChangeViewMenu.ColumnarVerb, () => { PopMenuColumn(Screen.ChangeViewMenu); OpenMemorandumColumnarOptions(); }),
                 (ChangeViewMenu.ExtractVerb, () => ChooseMemorandumView(Screen.ChangeViewMenu, MemorandumRegisterView.Extract)),
             }
             : null;
@@ -4727,15 +4741,43 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// <b>F8 (Columnar) on the Memorandum Register</b> (census 4.17, wave 16 lb). Vendor, verbatim
-    /// (help.tallysolutions.com/memorandum-voucher/): <i>"To view the Voucher Register in column-based format, press
-    /// F8 (Columnar)"</i>. F8 again returns to the register (ours, IV-471). A no-op on every other screen.
+    /// <b>F8 (Columnar) on the Memorandum Register</b> (census 4.17). Vendor, verbatim
+    /// (help.tallysolutions.com/memorandum-voucher/): <i>"press F8 (Columnar) and enable the options you want to
+    /// view"</i>. Opens the options step over the register; nothing changes until it is accepted. On the Columnar view
+    /// F8 opens it again, so the options can be altered. A no-op on every other screen.
     /// </summary>
-    public void ReportToggleMemorandumColumnar()
+    public void OpenMemorandumColumnarOptions()
     {
-        if (!IsMemorandumRegisterReport) return;
-        Reports!.ToggleMemorandumColumnar();
-        ScreenTitle = Reports.Title;
+        if (!IsMemorandumRegisterReport || Company is null || Reports is not { } register) return;
+        ColumnarOptions = new MemorandumColumnarOptionsViewModel(Company, register);
+    }
+
+    /// <summary>The <i>Columnar Register Alteration</i> step, non-null only while it is up over the register.</summary>
+    [ObservableProperty] private MemorandumColumnarOptionsViewModel? _columnarOptions;
+
+    /// <summary>True while the step is up (the window's key arm and the overlay both gate on it).</summary>
+    public bool IsColumnarOptionsOpen => ColumnarOptions is not null;
+
+    partial void OnColumnarOptionsChanged(MemorandumColumnarOptionsViewModel? value) =>
+        OnPropertyChanged(nameof(IsColumnarOptionsOpen));
+
+    /// <summary>Esc on the step: closes it and leaves the register as it was.</summary>
+    public void CloseMemorandumColumnarOptions() => ColumnarOptions = null;
+
+    /// <summary>Enter / Tab on the step: the next line, and from the last one the Columnar view.</summary>
+    public void AdvanceMemorandumColumnarOptions()
+    {
+        if (ColumnarOptions is { } step && step.Advance()) AcceptMemorandumColumnarOptions();
+    }
+
+    /// <summary>Ctrl+A on the step: draws the register in columns with the options keyed. Stays up, naming the
+    /// reason, when a column has no account.</summary>
+    public void AcceptMemorandumColumnarOptions()
+    {
+        if (ColumnarOptions is not { } step || !step.TryRead(out var options)) return;
+        ColumnarOptions = null;
+        step.Report.ShowMemorandumColumnar(options);
+        ScreenTitle = step.Report.Title;
         BuildButtonBar();
     }
 
@@ -8625,6 +8667,74 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public bool IsGstAnnualComputationHsnViewReport =>
         IsReportContext && Reports is { IsGstAnnualComputationHsnView: true };
 
+    /// <summary>True while any level of the GST Annual Computation is the active page — the guard of its Ctrl+J and
+    /// Alt+J arms (census 6.12, T2-200 (5)).</summary>
+    public bool IsGstAnnualComputationReport => IsLiveReportPage && Reports is { IsGstAnnualComputation: true };
+
+    /// <summary>
+    /// <b>Ctrl+J (Exception Reports) on the GST Annual Computation</b> (wave 17 mc, T2-200 (5), IV-523). Vendor
+    /// (help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/): <i>"Press Ctrl+J (Exception
+    /// Reports) to view such vouchers and take action."</i> Lists the two sets of vouchers that need correcting, for the
+    /// registration and year on screen. The vendor's own two lists (transactions accepted as valid, vouchers ignored with
+    /// conflicts) need a per-voucher override this product does not store, so they are not offered.
+    /// </summary>
+    public void OpenGstAnnualComputationExceptionReports()
+    {
+        if (!IsGstAnnualComputationReport || Company is null) return;
+        var context = Reports!.GstAnnualComputationContext;
+        var column = new GatewayColumn("Exception Reports");
+        foreach (var line in new[] { GstAnnualVoucherLine.Uncertain, GstAnnualVoucherLine.IncompleteHsn })
+        {
+            var chosen = line;
+            column.Add(new MenuItemViewModel(GstAnnualComputation.CaptionOf(chosen), () =>
+            {
+                PopMenuColumn(Screen.GstAnnualComputationMenu);
+                OpenGstAnnualComputationLevel(context with
+                { Level = GstAnnualComputationLevel.VoucherList, Line = chosen, VoucherTypeId = null });
+            }, string.Empty, kind: MenuItemKind.Action));
+        }
+        PushMenuColumn(column, Screen.GstAnnualComputationMenu);
+    }
+
+    /// <summary>
+    /// <b>Alt+J (Stat Adjustment) on the GST Annual Computation</b> (wave 17 mc, T2-200 (5), IV-523). Vendor, same page:
+    /// <i>"You can press Alt+J (Stat Adjustment) from the report to record adjustment entries for GST liability or input
+    /// tax credit."</i> Offers the two adjustment screens this product has, each opened beside the report; what they post
+    /// is on the report when Esc returns to it. There is no screen for a LIABILITY adjustment.
+    /// </summary>
+    public void OpenGstAnnualComputationStatAdjustment()
+    {
+        if (!IsGstAnnualComputationReport || Company is null) return;
+        // The registration on screen is the one the adjustment is most likely for; the screen's own picker changes it.
+        var registrationId = Reports!.GstAnnualComputationContext.RegistrationId;
+        var column = new GatewayColumn("Stat Adjustment");
+        column.Add(new MenuItemViewModel("Post ITC Reversal", () =>
+        {
+            PopMenuColumn(Screen.GstAnnualComputationMenu);
+            var page = new PostItcReversalViewModel(Company, _storage, onChanged: RefreshGstAnnualComputationColumns);
+            if (page.Registrations.FirstOrDefault(r => r.Id == registrationId) is { } own) page.SelectedRegistration = own;
+            OpenDrillColumn(new GatewayColumn("Post ITC Reversal", page), Screen.PostItcReversal,
+                "Post ITC Reversal", () => PostItcReversal = page);
+        }, string.Empty, kind: MenuItemKind.Action));
+        column.Add(new MenuItemViewModel("Record ISD Credit", () =>
+        {
+            PopMenuColumn(Screen.GstAnnualComputationMenu);
+            var page = new RecordIsdCreditViewModel(Company, _storage, onChanged: RefreshGstAnnualComputationColumns);
+            if (page.Registrations.FirstOrDefault(r => r.Id == registrationId) is { } own) page.SelectedRegistration = own;
+            OpenDrillColumn(new GatewayColumn("Record ISD Credit", page), Screen.RecordIsdCredit,
+                "Record ISD Credit", () => RecordIsdCredit = page);
+        }, string.Empty, kind: MenuItemKind.Action));
+        PushMenuColumn(column, Screen.GstAnnualComputationMenu);
+    }
+
+    /// <summary>Every open level of the annual computation is rebuilt, so no column keeps a figure from before a posting.</summary>
+    private void RefreshGstAnnualComputationColumns()
+    {
+        foreach (var column in Columns)
+            if (column.Page is ReportsViewModel report) report.RefreshGstAnnualComputation();
+        BuildButtonBar();
+    }
+
     /// <summary>F5 on the GST Annual Computation's HSN/SAC summary: Summary View ⇄ Registration Period View.</summary>
     public void ReportToggleGstAnnualComputationHsnView()
     {
@@ -12264,6 +12374,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Census 4.17 clause (1) — the operator's CHOSEN type and amount travel with the armed id.
         var pendingConvertTarget = _pendingConvertTargetTypeId;
         var pendingConvertAmount = _pendingConvertAmount;
+        var pendingConvertMarkCleared = _pendingConvertMarkCleared;
         ResetMasterAcceptPrompt();
         if (pendingCancel != Guid.Empty)
         {
@@ -12279,7 +12390,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (pendingConvert != Guid.Empty)
         {
-            ConvertPendingMemorandum(pendingConvert, pendingConvertTarget, pendingConvertAmount);
+            ConvertPendingMemorandum(pendingConvert, pendingConvertTarget, pendingConvertAmount,
+                pendingConvertMarkCleared);
             return true;
         }
 
@@ -12370,6 +12482,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertMemorandumId = Guid.Empty;
         _pendingConvertTargetTypeId = Guid.Empty;
         _pendingConvertAmount = null;
+        _pendingConvertMarkCleared = false;
     }
 
     /// <summary>
@@ -12384,6 +12497,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         // Census 4.17 clause (1) — the convert chooser belongs to the Memorandum Register and dies with it.
         ConvertMemo = null;
+        ColumnarOptions = null;   // and so does its columnar options step
         ResetMasterAcceptPrompt();
         Notice = string.Empty;
     }
@@ -12545,7 +12659,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <paramref name="amount"/>, then persists. The engine refuses an inactive or non-accounting target and an
     /// amount the memo's lines cannot take; the refusal lands on <see cref="Message"/> as before.
     /// </summary>
-    public Voucher? ConvertMemorandum(Guid memorandumVoucherId, VoucherType target, Apex.Ledger.Money? amount)
+    public Voucher? ConvertMemorandum(Guid memorandumVoucherId, VoucherType target, Apex.Ledger.Money? amount,
+        bool postDatedMarkCleared = false)
     {
         if (Company is null) return null;
         ArgumentNullException.ThrowIfNull(target);
@@ -12553,7 +12668,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         try
         {
             var service = new Apex.Ledger.Services.LedgerService(Company);
-            var regular = service.ConvertToRegular(memorandumVoucherId, target.Id, amount);
+            var regular = service.ConvertToRegular(memorandumVoucherId, target.Id, amount, postDatedMarkCleared);
             _storage.Save(Company);
             Message = $"Memorandum converted to {target.Name} No. {Company.FormatVoucherNumber(regular)}.";
             return regular;
@@ -12584,6 +12699,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Census 4.17 clause (1) — the amount the armed conversion was confirmed or re-entered at.</summary>
     private Apex.Ledger.Money? _pendingConvertAmount;
+
+    /// <summary>True when the memo is marked post-dated in the book and the operator cleared the mark (Ctrl+T) on its
+    /// alteration screen before converting (IV-468); the engine refuses a marked memo otherwise.</summary>
+    private bool _pendingConvertMarkCleared;
 
     /// <summary>
     /// Census 4.17 clause (1) — the "Convert Memorandum" chooser (target type + amount), non-null only while it is
@@ -12786,13 +12905,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// conversion must drop the row. Without the refresh the register would keep showing a memo that no longer
     /// exists, and the next keystroke on that row would resolve to a deleted voucher.</para>
     /// </summary>
-    private void ConvertPendingMemorandum(Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount)
+    private void ConvertPendingMemorandum(
+        Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount, bool postDatedMarkCleared)
     {
         // Census 4.17 clause (1) — the CHOSEN type, by identity. An armed id with no chosen type cannot arise (the
         // only writer arms all three together) but if it did, refusing is the truthful outcome, not a Journal.
         Voucher? converted = null;
         if (Company?.FindVoucherType(targetTypeId) is { } target)
-            converted = ConvertMemorandum(memorandumVoucherId, target, amount);
+            converted = ConvertMemorandum(memorandumVoucherId, target, amount, postDatedMarkCleared);
         else
             Message = "Cannot convert: the chosen voucher type no longer exists.";
 
@@ -12918,6 +13038,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertMemorandumId = memo.Id;
         _pendingConvertTargetTypeId = target!.Id;
         _pendingConvertAmount = amount;
+        _pendingConvertMarkCleared = memo.PostDated && !entry.IsPostDated;
         AcceptPromptText = ConvertPromptText(memo, target.Name, amount ?? memo.TotalDebit);
         IsAcceptPromptOpen = true;
         return true;
@@ -15578,6 +15699,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case VoucherDetailViewModel vd:
                 VoucherDetail = vd;
                 return Screen.VoucherDetail;
+            // Wave 17 mc — the two posting screens Alt+J opens beside the GST Annual Computation. Unbound here, a column
+            // opened over one and closed again would leave the form drawn and its Ctrl+A doing nothing.
+            case PostItcReversalViewModel pir:
+                PostItcReversal = pir;
+                return Screen.PostItcReversal;
+            case RecordIsdCreditViewModel ric:
+                RecordIsdCredit = ric;
+                return Screen.RecordIsdCredit;
             // Census 4.9–4.16 — the pure-stock drill column, on the same rule as the accounting one beside it.
             // Without this arm ClearSubScreens would null the property on a pop and the surviving column would
             // render EMPTY while its GatewayColumn was still in the cascade.
@@ -16174,10 +16303,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ButtonBar.Add(new ButtonBarItem("F6", "Receipt", () => OpenVoucherFromTypeKey(VoucherBaseType.Receipt), hasCompany));
         ButtonBar.Add(new ButtonBarItem("F7", "Journal", () => OpenVoucherFromTypeKey(VoucherBaseType.Journal), hasCompany));
         // Census 4.17, wave 16 lb: on the Memorandum Register F8 is the vendor's "Columnar" (the window's report-scoped
-        // F8 arm fires ReportToggleMemorandumColumnar there). ONE F8 row: the shell's lookup takes the first match.
+        // F8 arm fires OpenMemorandumColumnarOptions there). ONE F8 row: the shell's lookup takes the first match.
         if (IsMemorandumRegisterReport)
-            ButtonBar.Add(new ButtonBarItem("F8",
-                Reports is { IsMemorandumColumnar: true } ? "Register" : "Columnar", ReportToggleMemorandumColumnar, true));
+            ButtonBar.Add(new ButtonBarItem("F8", "Columnar", OpenMemorandumColumnarOptions, true));
         else
             ButtonBar.Add(new ButtonBarItem("F8", "Sales", () => OpenVoucherFromTypeKey(VoucherBaseType.Sales), hasCompany));
         ButtonBar.Add(new ButtonBarItem("F9", "Purchase", () => OpenVoucherFromTypeKey(VoucherBaseType.Purchase), hasCompany));
@@ -16331,6 +16459,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (Reports is { Kind: ReportKind.MemorandumRegister })
             ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenMemorandumExceptionReports,
                 IsMemorandumRegisterReport));
+        // Wave 17 mc (census 6.12, T2-200 (5)) — the GST Annual Computation's two chords, lit where its arms fire.
+        else if (Reports is { IsGstAnnualComputation: true })
+        {
+            ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenGstAnnualComputationExceptionReports,
+                IsGstAnnualComputationReport));
+            ButtonBar.Add(new ButtonBarItem("Alt+J", "Stat Adjustment", OpenGstAnnualComputationStatAdjustment,
+                IsGstAnnualComputationReport));
+        }
         else
             ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenExceptionReports,
                 IsChartOfAccountsScreen));

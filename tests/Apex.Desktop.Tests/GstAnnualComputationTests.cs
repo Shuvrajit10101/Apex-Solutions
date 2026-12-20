@@ -393,17 +393,18 @@ public sealed class GstAnnualComputationTests : IDisposable
         finally { w.Close(); }
     }
 
-    /// <summary>The exported CSV of the Summary View carries the seven captions and a row per rate.</summary>
+    /// <summary>The exported CSV of the Summary View carries its captions and a row per rate. Wave 17 mc (T2-201): the
+    /// Type of Supply, UQC and Quantity columns stand between the label and the figures, blank units for a service.</summary>
     [Fact]
-    public void The_summary_view_csv_carries_one_row_per_rate_under_the_seven_captions()
+    public void The_summary_view_csv_carries_one_row_per_rate_under_its_captions()
     {
         var c = Reload();
         var r = new ReportsViewModel(c, ReportKind.GstAnnualComputation);
         r.ShowGstAnnualComputationLevel(new GstAnnualComputationDrill(GstAnnualComputationLevel.HsnSummaryView,
             _fyFrom, FyTo, c.Gst!.PrimaryRegistration!.Id));
         var csv = Encoding.UTF8.GetString(CsvWriter.Write(ReportTabularProjector.Project(r)));
-        Assert.Contains("Particulars,Taxable Value,IGST,CGST,SGST/UTGST,Cess,Total Tax", csv);
-        Assert.Contains($"{Sac}  Consulting 12  @ 12%,2345.67,,140.74,140.74,,281.48", csv);
-        Assert.Contains($"{Sac}  Consulting 18  @ 18%,4691.36,,422.22,422.22,,844.44", csv);
+        Assert.Contains("Particulars,Type of Supply,UQC,Quantity,Taxable Value,IGST,CGST,SGST/UTGST,Cess,Total Tax", csv);
+        Assert.Contains($"{Sac}  Consulting 12  @ 12%,Services,,,2345.67,,140.74,140.74,,281.48", csv);
+        Assert.Contains($"{Sac}  Consulting 18  @ 18%,Services,,,4691.36,,422.22,422.22,,844.44", csv);
     }
 }

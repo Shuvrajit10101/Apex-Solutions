@@ -26,9 +26,9 @@ namespace Apex.Desktop.Tests;
 /// straight out of the switch and the keystroke does nothing. The memorandum projection already set the row's
 /// voucher id (census 4.17) and STILL could not be drilled — carrying the id lights up the verbs that resolve
 /// it through the shell, never Enter. The reversing-journal projection never copied the id its engine row has
-/// always carried, so neither half worked there. Vendor: <i>"You can drill down on any line by simply pressing
-/// Enter"</i> and <i>"Enter – To drill-down on a selected line in a report"</i>
-/// (<c>help.tallysolutions.com/working-with-reports/</c>, by content 2026-10-13).</para>
+/// always carried, so neither half worked there. Vendor: <i>"you can drill down from any report line to view
+/// detailed information for deeper analysis."</i>
+/// (<c>help.tallysolutions.com/working-with-reports/</c>, by content 2026-12-20; the page names no key).</para>
 ///
 /// <para><b>11.10.</b> The Cost Centre Monthly Summary, which the census recorded as absent "because that
 /// primitive does not exist (T1-32)". Vendor: <i>"You can view the monthly breakup of income and expense
