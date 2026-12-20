@@ -944,7 +944,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,*,140,160" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="12.5"
@@ -966,37 +967,35 @@
                             </ScrollViewer>
                           </Grid>
 
-                          <!-- == Census 4.17, wave 16 track lb (T2-198) — Memorandum Register, COLUMNAR view (F8, or
-                                  Ctrl+H > Columnar): Date | Vch No. | Particulars | Amount | one column per ledger
-                                  the period's memoranda touch (net Dr/Cr per memo; a sixth-plus ledger folds into
-                                  "Other Ledgers", IV-471). The ledger captions are bound to the view model
-                                  (MemoColumnarHeader5..9) because they are the company's own ledger names.
-                               MinWidth-pinned with a fluid Width, the Order Register's shape, so the one "*"
-                               (Particulars) column keeps >= 150px in a narrow pane and the grid scrolls instead.
-                               Wave 16 lb review R2: the five LEDGER tracks are 130px, not 110. A ledger cell carries
-                               a Dr/Cr suffix, and at the 11.5pt cell advance (6.3228) "12,34,56,789.01 Dr" needs
-                               113.8px + the 8px right margin; at 110 every figure of one crore or more was drawn
-                               with an ellipsis (MemorandumColumnarRebuildTests, crore test). 130 states
-                               "99,99,99,999.99 Dr" in full. 90+90+150+110+5x130 = 1090. -->
+                          <!-- == Census 4.17 (T2-198) — Memorandum Register, COLUMNAR view (F8, or Ctrl+H > Columnar):
+                                  Date | Vch No. | Particulars | Amount, then the details and account columns chosen on
+                                  the options step. Their number is the operator's choice, so header and rows draw
+                                  MemoColumnarColumns / MemoCells, each carrying its own width
+                                  (ReportsViewModel.MemoAccountWidth states "99,99,99,999.99 Dr" in full).
+                               The fluid Width with a bound MinWidth keeps Particulars (the one "*") >= 150px and
+                               scrolls the grid sideways instead. -->
                           <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
                                         IsVisible="{Binding IsMemorandumColumnar}">
-                          <Grid x:Name="MemorandumColumnarGrid" RowDefinitions="Auto,*" Width="{Binding #InventoryReportPane.Bounds.Width}" MinWidth="1090">
+                          <Grid x:Name="MemorandumColumnarGrid" RowDefinitions="Auto,*"
+                                Width="{Binding #InventoryReportPane.Bounds.Width}" MinWidth="{Binding MemoColumnarMinWidth}">
                             <Border Grid.Row="0" Background="{StaticResource BrandNavy}">
-                              <Grid ColumnDefinitions="90,90,*,110,130,130,130,130,130" MinWidth="1090">
+                              <Grid ColumnDefinitions="90,90,*,110,Auto">
                                 <TextBlock Grid.Column="0" Text="Date" Classes="colHdr"/>
                                 <TextBlock Grid.Column="1" Text="Vch No." Classes="colHdr"/>
                                 <TextBlock Grid.Column="2" Text="Particulars" Classes="colHdr"/>
                                 <TextBlock Grid.Column="3" Text="Amount" Classes="colHdr" TextAlignment="Right"/>
-                                <TextBlock Grid.Column="4" Text="{Binding MemoColumnarHeader5}" Classes="colHdr" TextAlignment="Right"
-                                           TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Grid.Column="5" Text="{Binding MemoColumnarHeader6}" Classes="colHdr" TextAlignment="Right"
-                                           TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Grid.Column="6" Text="{Binding MemoColumnarHeader7}" Classes="colHdr" TextAlignment="Right"
-                                           TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Grid.Column="7" Text="{Binding MemoColumnarHeader8}" Classes="colHdr" TextAlignment="Right"
-                                           TextTrimming="CharacterEllipsis"/>
-                                <TextBlock Grid.Column="8" Text="{Binding MemoColumnarHeader9}" Classes="colHdr" TextAlignment="Right"
-                                           TextTrimming="CharacterEllipsis"/>
+                                <ItemsControl Grid.Column="4" ItemsSource="{Binding MemoColumnarColumns}">
+                                  <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                  </ItemsControl.ItemsPanel>
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:PayrollMatrixColumnVm">
+                                      <TextBlock Text="{Binding Header}" Width="{Binding Width}" Classes="colHdr"
+                                                 TextAlignment="{Binding IsNumeric, Converter={StaticResource NumAlign}}"
+                                                 TextTrimming="CharacterEllipsis"/>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                               </Grid>
                             </Border>
                             <ListBox Grid.Row="1" Background="White" x:Name="MemorandumColumnarList"
@@ -1011,9 +1010,10 @@
                               </ListBox.Styles>
                               <ListBox.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ReportRow">
-                                  <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
-                                    <Grid ColumnDefinitions="90,90,*,110,130,130,130,130,130" MinWidth="1090" MinHeight="24">
-                                      <TextBlock Grid.Column="0" Grid.ColumnSpan="9" Text="{Binding Col1}" Margin="8,3"
+                                  <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                          TextElement.FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}">
+                                    <Grid ColumnDefinitions="90,90,*,110,Auto" MinHeight="24">
+                                      <TextBlock Grid.Column="0" Grid.ColumnSpan="5" Text="{Binding Col1}" Margin="8,3"
                                                  IsVisible="{Binding IsHeader}" TextWrapping="Wrap"
                                                  VerticalAlignment="Center" FontSize="12"/>
                                       <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
@@ -1024,32 +1024,23 @@
                                                  TextTrimming="CharacterEllipsis"/>
                                       <TextBlock Grid.Column="2" Text="{Binding Col3}" Margin="0,0,8,0"
                                                  VerticalAlignment="Center" FontSize="11.5"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                                 TextTrimming="CharacterEllipsis"/>
                                       <TextBlock Grid.Column="3" Text="{Binding Col4}" TextAlignment="Right"
                                                  Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11.5"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
-                                      <TextBlock Grid.Column="4" Text="{Binding Col5}" TextAlignment="Right"
-                                                 Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11.5"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
-                                      <TextBlock Grid.Column="5" Text="{Binding Col6}" TextAlignment="Right"
-                                                 Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11.5"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
-                                      <TextBlock Grid.Column="6" Text="{Binding Col7}" TextAlignment="Right"
-                                                 Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11.5"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
-                                      <TextBlock Grid.Column="7" Text="{Binding Col8}" TextAlignment="Right"
-                                                 Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11.5"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
-                                      <TextBlock Grid.Column="8" Text="{Binding Col9}" TextAlignment="Right"
-                                                 Margin="0,0,8,0" VerticalAlignment="Center" FontSize="11.5"
-                                                 TextTrimming="CharacterEllipsis"
-                                                 FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}"/>
+                                                 TextTrimming="CharacterEllipsis"/>
+                                      <ItemsControl Grid.Column="4" ItemsSource="{Binding MemoCells}">
+                                        <ItemsControl.ItemsPanel>
+                                          <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                          <DataTemplate x:DataType="vm:PayrollMatrixCellVm">
+                                            <TextBlock Text="{Binding Text}" Width="{Binding Width}" Padding="4,0,8,0"
+                                                       VerticalAlignment="Center" FontSize="11.5"
+                                                       TextAlignment="{Binding IsNumeric, Converter={StaticResource NumAlign}}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                          </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                      </ItemsControl>
                                     </Grid>
                                   </Border>
                                 </DataTemplate>
@@ -1079,7 +1070,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,140,140,90" MinHeight="24">
                                         <TextBlock Grid.Column="0" Grid.ColumnSpan="4"
                                                    Text="{Binding Col1}" Margin="8,3"
@@ -1146,7 +1138,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="86,52,*,108,62,92,86" MinHeight="24">
                                         <TextBlock Grid.Column="0" Grid.ColumnSpan="7"
                                                    Text="{Binding Col1}" Margin="8,3"
@@ -1270,7 +1263,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <!-- A section heading row spans the whole width: its caption is one of the
                                            vendor's two ("Goods Recd. but Bills not Recd." / "Bills Recd. but
                                            Goods not Recd."), and squeezing it into the 110px Date column would
@@ -1333,7 +1327,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,112,112,112,112" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="12.5"
@@ -1369,7 +1364,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,190" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="12.5"
@@ -1402,7 +1398,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="120,*,80,80,90,95" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="12"
@@ -1501,7 +1498,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="110,*,*,110,110,110" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="12"
@@ -1550,7 +1548,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="100,150,*,*,120,100,100,110" MinWidth="980" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="11.5"
@@ -1607,7 +1606,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="95,60,150,*,120,90,100,120" MinWidth="900" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="11.5"
@@ -1664,7 +1664,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="95,120,150,*,110,95,95,95" MinWidth="920" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="11.5"
@@ -1721,7 +1722,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,110,95,95,120,100,100,100,120" MinWidth="1080" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="11.5"
@@ -1776,7 +1778,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,120,110,110,130,140,110,120" MinWidth="1030" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="11.5"
@@ -1833,7 +1836,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="170,*,130,90,90,120,90,120" MinWidth="1080" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    VerticalAlignment="Center" FontSize="11.5"
@@ -1893,7 +1897,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,120,120,120,150,150" MinWidth="830" Height="24">
                                         <!-- 🔴 A SECTION-HEADER ROW SPANS THE FULL WIDTH, exactly as the GSTR-1 grid
                                              below already does. The Rate/Head star track is 830-660 = 170px at this
@@ -1973,7 +1978,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,120,115,75,120,110,110,110,90" MinWidth="950" Height="24">
                                         <!-- G2: a section-header row (B2B / B2C / Rate-wise / HS-SAC) shows its label
                                              SPANNING the full width so it is never clipped into the narrow Party/HSN
@@ -2054,7 +2060,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,100,95,95,95,95" MinWidth="1040" MinHeight="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,3"
                                                    VerticalAlignment="Center" FontSize="12.5"
@@ -2266,7 +2273,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="96,*,98,98,104,84" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    IsVisible="{Binding !IsHeader}"
@@ -2317,7 +2325,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="96,*,100,84,92,84,86" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    IsVisible="{Binding !IsHeader}"
@@ -2418,7 +2427,8 @@
                                   <ItemsControl ItemsSource="{Binding Rows}">
                                     <ItemsControl.ItemTemplate>
                                       <DataTemplate x:DataType="vm:ReportRow">
-                                        <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                        <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                                Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                           <Grid ColumnDefinitions="*,84,92,84,84,84,58,95" Height="24">
                                             <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                        IsVisible="{Binding !IsHeader}"
@@ -2482,7 +2492,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="96,*,90,88,88,92,120" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    IsVisible="{Binding !IsHeader}"
@@ -2532,7 +2543,8 @@
                               <ItemsControl ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ReportRow">
-                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                    <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                       <Grid ColumnDefinitions="*,135,76,130,98" Height="24">
                                         <TextBlock Grid.Column="0" Text="{Binding Col1}" Margin="8,0"
                                                    IsVisible="{Binding !IsHeader}"
@@ -2604,7 +2616,8 @@
                             <ItemsControl ItemsSource="{Binding ComparativeRows}">
                               <ItemsControl.ItemTemplate>
                                 <DataTemplate x:DataType="vm:ComparativeRowVM">
-                                  <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                  <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                          Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                     <StackPanel Orientation="Horizontal" Height="24">
                                       <StackPanel Orientation="Horizontal" Spacing="6" Width="220"
                                                   VerticalAlignment="Center" Margin="8,0">
@@ -2725,6 +2738,7 @@
                                   <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:PayrollMatrixRowVm">
                                       <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                              Background="{Binding IsSelected, Converter={StaticResource SelBrush}}"
                                               TextElement.FontWeight="{Binding IsTotal, Converter={StaticResource BoolWeight}}">
                                         <ItemsControl ItemsSource="{Binding Cells}" Height="24">
                                           <ItemsControl.ItemsPanel>
@@ -2795,7 +2809,8 @@
                                   <ItemsControl ItemsSource="{Binding PayslipEarnings}">
                                     <ItemsControl.ItemTemplate>
                                       <DataTemplate x:DataType="vm:PayslipLineVm">
-                                        <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                        <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                                Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                           <Grid ColumnDefinitions="*,120" Height="23">
                                             <TextBlock Text="{Binding Name}" Margin="8,0" VerticalAlignment="Center"
                                                        FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -2826,7 +2841,8 @@
                                   <ItemsControl ItemsSource="{Binding PayslipDeductions}">
                                     <ItemsControl.ItemTemplate>
                                       <DataTemplate x:DataType="vm:PayslipLineVm">
-                                        <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+                                        <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1"
+                                                Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                           <Grid ColumnDefinitions="*,120" Height="23">
                                             <TextBlock Text="{Binding Name}" Margin="8,0" VerticalAlignment="Center"
                                                        FontSize="12" TextTrimming="CharacterEllipsis"/>
@@ -2865,7 +2881,8 @@
                                 <ItemsControl ItemsSource="{Binding PayslipEmployerContributions}">
                                   <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="vm:PayslipLineVm">
-                                      <Grid ColumnDefinitions="*,150" Height="22">
+                                      <Grid ColumnDefinitions="*,150" Height="22"
+                                            Background="{Binding IsSelected, Converter={StaticResource SelBrush}}">
                                         <TextBlock Text="{Binding Name}" Margin="8,0" VerticalAlignment="Center" FontSize="12"/>
                                         <TextBlock Grid.Column="1" Text="{Binding Amount}" TextAlignment="Right"
                                                    Margin="0,0,8,0" VerticalAlignment="Center" FontSize="12"/>
@@ -24376,6 +24393,75 @@
                                     <TextBlock Name="ConvertMemoHint"
                                                Text="↑ ↓ to choose the type · Enter to confirm (Y/N) · Esc to close"
                                                FontSize="10.5" Foreground="#6A6A6A"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+            </Border>
+        </Grid>
+
+        <!-- ============ Memorandum Register: Columnar Register Alteration (census 4.17, T2-198) ============
+             The options step F8 (Columnar) and Ctrl+H > Columnar open: the "Show ..." switches, then Type of Column /
+             Name of Account pairs. The caret stays in the account box, which takes typing only on a Name of Account
+             line; the window's key handler owns every other key. Declared BEFORE Go To, like the chooser above. -->
+        <Grid Grid.Row="0" Grid.RowSpan="4" IsVisible="{Binding IsColumnarOptionsOpen}" Background="#66000000">
+            <Border Width="560" MaxHeight="560" VerticalAlignment="Top" Margin="0,70,0,0"
+                    Background="White" BorderBrush="{StaticResource BrandNavy}" BorderThickness="2"
+                    BoxShadow="0 6 18 0 #40000000">
+                <ContentControl Content="{Binding ColumnarOptions}">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:MemorandumColumnarOptionsViewModel">
+                            <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
+                                <Border Grid.Row="0" Background="{StaticResource BrandNavy}" Padding="12,7">
+                                    <TextBlock Text="Columnar Register Alteration" Foreground="White" FontWeight="Bold"
+                                               FontSize="14"/>
+                                </Border>
+                                <ScrollViewer Grid.Row="1" Margin="10,8,10,4" MaxHeight="230">
+                                    <ItemsControl Name="ColumnarOptionLines" ItemsSource="{Binding Lines}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ColumnarOptionLine">
+                                                <Border Padding="8,3"
+                                                        Background="{Binding IsSelected,
+                                                                    Converter={StaticResource SelBrush}}">
+                                                    <Grid ColumnDefinitions="170,*">
+                                                        <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12.5"/>
+                                                        <TextBlock Grid.Column="1" Text="{Binding Value}" FontSize="12.5"
+                                                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                                    </Grid>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <TextBox Grid.Row="2" Name="ColumnarAccountBox" Margin="10,2"
+                                         Text="{Binding AccountText, Mode=TwoWay}"
+                                         IsReadOnly="{Binding !IsOnAccountLine}"
+                                         PlaceholderText="Type the name of the account"
+                                         AttachedToVisualTree="OnConvertMemoAmountAttached"/>
+                                <ScrollViewer Grid.Row="3" Margin="10,2" MaxHeight="150"
+                                              IsVisible="{Binding IsOnAccountLine}">
+                                    <ItemsControl Name="ColumnarAccounts" ItemsSource="{Binding Accounts}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:ColumnarAccountChoice">
+                                                <Border Padding="8,3"
+                                                        Background="{Binding IsSelected,
+                                                                    Converter={StaticResource SelBrush}}">
+                                                    <TextBlock Text="{Binding Name}" FontSize="12.5"
+                                                               TextTrimming="CharacterEllipsis"/>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+                                <StackPanel Grid.Row="4" Margin="10,4,10,10" Spacing="2">
+                                    <TextBlock Name="ColumnarOptionsError" FontSize="11" FontStyle="Italic"
+                                               TextWrapping="Wrap" Foreground="{StaticResource AlertRed}"
+                                               Text="{Binding Error}"
+                                               IsVisible="{Binding Error,
+                                                           Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                    <TextBlock Text="↑ ↓ Enter to move · Y / N or Space to change · Ctrl+A to accept · Esc to close"
+                                               FontSize="10.5" Foreground="#6A6A6A" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

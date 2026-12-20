@@ -445,4 +445,65 @@ public sealed class ValueOnlyPriceRevisionDebitNoteTests : IDisposable
     }
 
     private static (DrCr, decimal) Pair(EntryLine l) => (l.Side, l.Amount.Amount);
+
+    /// <summary>
+    /// T2-202 L4 (N6). A price revision that carries a batch (this screen never writes one; an import can) is refused by
+    /// name when it is opened for alteration, because the screen has nowhere to show the batch and would drop it.
+    /// Ctrl+Enter on the note's Day Book row, on the book reloaded through a fresh store.
+    /// </summary>
+    [AvaloniaFact]
+    public void A_value_only_line_carrying_a_batch_is_refused_by_name_on_re_open()
+    {
+        const string name = "Value Only DN Batch Co";
+        var k = Seed(name);
+        var w = new MainWindow { DataContext = k.Vm, Width = 1440, Height = 900 };
+        Guid noteId;
+        try
+        {
+            w.Show();
+            Pump(w);
+            var sale = PostSale(w, k);
+            var e = OpenValueNote(w, k, k.CustomerId, sale);
+            TypeAmount(w, "125.01");
+            w.KeyPressQwerty(PhysicalKey.A, RawInputModifiers.Control);
+            Pump(w);
+            noteId = k.Vm.Company!.Vouchers.Last(v => v.TypeId == e.Type.Id).Id;
+        }
+        finally { w.Close(); }
+
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        var entry = new CompanyStorage(_dir).ListCompanies().Single(x => x.Name == name);
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={entry.DatabasePath};Pooling=False"))
+        {
+            db.Open();
+            using var cmd = db.CreateCommand();
+            cmd.CommandText = "UPDATE voucher_inventory_lines SET batch_label = 'LOT-9' WHERE quantity_micro = 0";
+            Assert.Equal(1, cmd.ExecuteNonQuery());
+        }
+
+        var vm = new MainWindowViewModel(new CompanyStorage(_dir));
+        w = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
+        try
+        {
+            w.Show();
+            vm.ShowCompanySelect();
+            vm.Menu.Single(m => m.Label == name).Activate();
+            Pump(w);
+            Assert.Equal("LOT-9", Assert.Single(vm.Company!.FindVoucher(noteId)!.InventoryLines).BatchLabel);
+            vm.OpenReport(ReportKind.DayBook);
+            Pump(w);
+            for (var i = 0; i < 10 && vm.Reports!.SelectedRow?.DrillVoucherId != noteId; i++)
+            {
+                w.KeyPressQwerty(PhysicalKey.ArrowDown, RawInputModifiers.None);
+                Pump(w);
+            }
+            Assert.Equal(noteId, vm.Reports!.SelectedRow?.DrillVoucherId);
+            w.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Control);
+            Pump(w);
+
+            Assert.Null(vm.VoucherEntry);
+            Assert.Contains("the value-only 'Widget' line carries a batch", vm.Notice);
+        }
+        finally { w.Close(); }
+    }
 }

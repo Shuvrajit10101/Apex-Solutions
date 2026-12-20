@@ -1,8 +1,16 @@
 using System;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Apex.Ledger;
 using Apex.Desktop.Services;
 
 namespace Apex.Desktop.ViewModels;
+
+/// <summary>A report line the arrows can stop on (T2-195). <see cref="IsSelected"/> is set by the report's view model as
+/// the highlight moves, and a row template with no selection of its own paints it.</summary>
+public abstract partial class HighlightableRow : ObservableObject
+{
+    [ObservableProperty] private bool _isSelected;
+}
 
 /// <summary>
 /// A single presentation row for the report grids. Carries a particulars label,
@@ -12,7 +20,7 @@ namespace Apex.Desktop.ViewModels;
 /// two-column (Trial Balance) row, or the single Amount cell otherwise — so the Credit and Amount
 /// cells (which share the same grid column) never render on top of each other.
 /// </summary>
-public sealed class ReportRow
+public sealed class ReportRow : HighlightableRow
 {
     public string Particulars { get; init; } = string.Empty;
     public string Secondary { get; init; } = string.Empty;
@@ -71,6 +79,12 @@ public sealed class ReportRow
     /// had no room for — the HSN row occupied all of them, so the statutory cess column could not be shown at all
     /// (see <c>Gstr1HsnRow.Cess</c>).</summary>
     public string Col9 { get; init; } = string.Empty;
+
+    /// <summary>The cells after the four fixed ones on the Memorandum Register's Columnar view (census 4.17, wave 17
+    /// md): the switched-on details, then the account columns. Their number is the operator's choice, so they cannot be
+    /// <c>Col5..Col9</c>. Empty on every other report.</summary>
+    public System.Collections.Generic.IReadOnlyList<PayrollMatrixCellVm> MemoCells { get; init; }
+        = Array.Empty<PayrollMatrixCellVm>();
 
     /// <summary>
     /// True for a past-expiry batch row (Batch Age Analysis, RQ-8): the row is flagged <b>distinctly</b> (a red

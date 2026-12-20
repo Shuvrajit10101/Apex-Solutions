@@ -5158,6 +5158,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 ### IV-471 · **Memorandum Register COLUMNAR: which columns, the fold beyond five ledgers, and F8 toggling back** (wave 16, track lb; T2-198)
 
+> **SUPERSEDED 2026-12-20 by `IV-528` and `IV-529` (wave 17):** the options step is built, the five-slot fold is gone, and F8 no longer toggles back.
+
 | | |
 |---|---|
 | **Severity** | **LOW. Class: ours where the vendor is silent (the door is cloned). Area: RPT.** |
@@ -5217,6 +5219,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 > **`IV-246` is superseded and `IV-455` (b) is closed by this block.**
 
 ### IV-478 · **Up / Down on every report page: what they stop on, and where they stop** (wave 16, track lc, T2-195)
+
+> **RESIDUE CLOSED 2026-12-20 by `IV-530` (wave 17).**
 
 | | |
 |---|---|
@@ -5360,7 +5364,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM (closed). Class: a wrong figure on a statutory document, fixed; applying the rule to a price revision is our reading. Area: GST / EWB.** |
 | **What the sources say** | Opened by content 2026-12-19. CGST Rule 138(1) (`cbic-gst.gov.in/pdf/24092021-CGST-Rules-2017-Part-A-Rules.pdf`): the bill is due from a person "who causes movement of goods of consignment value exceeding fifty thousand rupees"; Explanation 2 takes the value from the document "issued in respect of the said consignment", with the tax charged. The e-Way Bill portal's FAQ (`docs.ewaybillgst.gov.in/html/faq.html`), on an invoice for goods and services: "Consignment value and HSN needs to be determined for goods only not for services as only the goods are in movement". Neither names a price revision. The vendor's price-revision page (`help.tallysolutions.com/increase-in-sale-value/`) does not mention the e-Way Bill, nor a note that mixes the two. |
-| **What we ship** | A value-only line adds neither its value nor its tax to the consignment and is not an item on the EWB-01. One rule, `EWayConsignment`, is read by the threshold test, the e-Way Bill screen's value column, the stored record, the alteration warning and the EWB-01 writer, so they cannot disagree. Before, one Pump of ₹10,987.13 (with tax) beside a ₹41,003.47 revision read **Required** at ₹59,371.23 and declared a second item of quantity 0. The goods' taxable value is exact. Their tax is the posted tax taken pro rata, so it can differ by a paisa from tax worked on the goods alone. Cess keeps what the revision did not bear (a per-unit cess follows quantity and stays whole). **Ours:** if the revision's GST rate was changed after a note with several rates was posted, its share of the tax cannot be known, and preparing the bill is refused naming the item. **Corrected 2026-12-19 (wave 16 census): two statements above are too broad.** The refusal does not cover every such change: if the item is made Exempt after posting, or is re-rated onto a rate the note already carries, nothing is refused and the value is wrong (measured: 59,371.23 for goods worth 10,987.13). And the pro-rata tax was measured up to 2 paise away, not one. Both are open as census `T2-202`. |
+| **What we ship** | A value-only line adds neither its value nor its tax to the consignment and is not an item on the EWB-01. One rule, `EWayConsignment`, is read by the threshold test, the e-Way Bill screen's value column, the stored record, the alteration warning and the EWB-01 writer, so they cannot disagree. Before, one Pump of ₹10,987.13 (with tax) beside a ₹41,003.47 revision read **Required** at ₹59,371.23 and declared a second item of quantity 0. The goods' taxable value is exact. Their tax is the posted tax taken pro rata, so it can differ by a paisa from tax worked on the goods alone. Cess keeps what the revision did not bear (a per-unit cess follows quantity and stays whole). **Ours:** if the revision's GST rate was changed after a note with several rates was posted, its share of the tax cannot be known, and preparing the bill is refused naming the item. **Corrected 2026-12-19 (wave 16 census): two statements above are too broad.** The refusal does not cover every such change: if the item is made Exempt after posting, or is re-rated onto a rate the note already carries, nothing is refused and the value is wrong (measured: 59,371.23 for goods worth 10,987.13). And the pro-rata tax was measured up to 2 paise away, not one. Both are closed by `IV-531` (wave 17). |
 | **Tests** | `ValueOnlyDebitNoteEWayCoverageTests` (threshold; two rates with ad-valorem cess; per-unit cess; exempt goods; the refusal), `MixedDebitNoteEwb01Tests` (emitted EWB-01 bytes, inter-state and intra-state, equal to those of the goods alone), and `ValueOnlyPriceRevisionDebitNoteTests.Goods_with_a_price_revision_key_post_and_e_way_bill_the_goods_alone` (keyed through the window, reloaded, listed and written from the e-Way Bill screen). Mutations F1a to F1f each redden at least one. |
 
 ### IV-497 · **A price-revision line keeps its Cost Tracking No. and refuses a batch** (wave 16, track ld, landing fix)
@@ -5462,6 +5466,67 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | Advances on which tax was paid but no invoice was issued, and outward supplies subject to reverse charge, are rows of the report. |
 | **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track). (7) On a printed page a long category caption is cut to the column's width. |
 | **Tests** | n/a (record). |
+
+## 2BA. ADDED 2026-12-20 — WAVE 17 TRACK `md`: THE COLUMNAR OPTIONS STEP (census 4.17, T2-198), THE REPORT HIGHLIGHT ON EVERY REPORT (T2-195), E-WAY RESIDUALS (T2-202), THE POST-DATED MEMO IN THE ENGINE (T2-204) (IV-528..IV-532)
+
+> **This track's block is IV-528..IV-537**; IV-533..IV-537 are unused. No schema change.
+>
+> **Vendor ground** (TallyPrime), both pages opened BY CONTENT 2026-12-20:
+> `help.tallysolutions.com/memorandum-voucher/` (last updated October 22, 2026): **"press F8 (Columnar) and enable the
+> options you want to view."** `help.tallysolutions.com/tally-prime/sales-process/how-to-work-with-sales-register-in-tallyprime/`
+> (last updated November 4, 2026), on the Voucher Register's F8: **"In the Columnar Register Alteration screen, configure
+> the details to be displayed."**, with *Show buyer name* and *Show order details* as its examples, then **"Select the
+> required Type of Column and Name of Account."**, the types being *All items (automatic columns)*, *All items (in one
+> column)*, *Group* and *Ledger*, each described in one sentence. The options are named on the Sales Register's page; that
+> the Memorandum Register's F8 opens the same screen is our reading, since both pages call the report a Voucher Register.
+>
+> **What is cloned:** the step, its name, the four Types of Column and Name of Account, from F8 and from Ctrl+H >
+> Columnar. "All items (automatic columns)" now gives **each** ledger its own column, as the page says; the five-slot
+> fold of `IV-471` is gone.
+
+### IV-528 · **Columnar Register Alteration on the Memorandum Register: the switches, the keys, how long it lasts** (wave 17, track md; T2-198)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: the step is cloned; the list of switches and the keys are ours. Area: RPT.** |
+| **What TallyPrime does** | Names two switches as examples (*Show buyer name*, *Show order details*) and says the register can show the party's address, GSTIN, PAN and port code. It lists no further switch, no default and no key. |
+| **What we ship** | F8 opens the step over the unchanged register. Five Yes/No switches, all No at first: *Show party name*, *Show party address*, *Show GSTIN/UIN*, *Show PAN*, *Show narration*. Then Type of Column and, for Group or Ledger, Name of Account, repeated until *End of List*. **Switches that cannot apply to a memorandum, and are not offered:** buyer name as such (a memorandum has no buyer or consignee; its party takes that place), order details (it carries no order reference), port code (no export detail). *Show narration* is ours. **Party:** the one the memo records, else the first ledger it touches under Sundry Debtors or Sundry Creditors; none, and the cells are blank. **Keys, ours:** Up/Down, Enter and Tab move, Y/N and Space change a switch, Space and Left/Right step the type, typing filters accounts by the start of the name, Ctrl+A accepts, Esc closes with nothing changed; every other key is held while the step is up. The options are kept while the report is open and proposed again by the next F8; they are not stored. **F8 no longer toggles back** (it was ours, `IV-471`): on the Columnar view it re-opens the step, and Ctrl+H > Show Original View returns to the register. |
+| **Tests** | `MemorandumColumnarOptionsTests` (real keys, a reloaded book; screen, CSV bytes, PDF operands), with the updated `MemorandumRegisterViewsTests` and `MemorandumColumnarRebuildTests`. Mutations (log `Apex-Review-Artifacts/w17/md-mutations.log`): A3 (party not read off the ledgers), A5 (typed letters never reach the account box), A6 (Y/N taken on an account line), A7 (F8 skips the step), A8 (print and export stop at five columns) and A9 (chords reach the register behind the step) each redden. |
+
+### IV-529 · **How chosen columns foot: Other Ledgers, "(others)", and the one-column layout** (wave 17, track md; T2-198)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: RPT.** |
+| **What TallyPrime does** | Says what one Group or Ledger column shows; not what happens to accounts in none of them, nor to a ledger chosen beside its own group. |
+| **What we ship** | Every ledger goes into exactly one column, so each row nets to nil: its own Ledger column, else its nearest chosen group, else a last column *Other Ledgers*, present only when something is left out. A group that gives up a ledger to a more specific column is captioned "Cash-in-Hand (others)" so the figure is not read as the whole group. The same account twice is refused by name. **All items (in one column):** the memo's ledgers are listed under one another as Ledger Account with the gross amount and side beside it, and two total lines whose debit and credit each equal the Amount total. A list inside one cell was rejected: the printed page clips a long text cell and would lose figures. The arrows stop on memos only. |
+| **Tests** | `MemorandumColumnarOptionsTests.Group_and_Ledger_columns_chosen_by_typing_foot_through_Other_Ledgers`, `A_ledger_chosen_beside_its_own_group_is_counted_once_and_the_group_says_others`, `All_items_in_one_column_lists_every_ledger_under_its_memo_and_the_arrows_stop_on_memos_only`. Mutations A1 (a chosen ledger no longer wins over its group) and A2 (no "(others)") each redden. |
+
+### IV-530 · **The report highlight is painted and kept on screen on every report** (wave 17, track md; T2-195, closes the residue of IV-478)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (was: Enter could act on a row off screen). Class: ours where the vendor is silent. Area: NAV / RPT.** |
+| **What TallyPrime does** | "you can drill down from any report line to view detailed information for deeper analysis." (`working-with-reports`, opened by content 2026-12-20.) It does not describe the highlight. |
+| **What we ship** | The three gaps `IV-478` records are closed. (1) On a report drawn without a list control the highlighted line is scrolled into view, vertically only, so a wide report does not jump sideways. (2) Those reports paint it amber, as the matrix reports do. An inventory or tax line whose text is in its columns alone (Godown Summary) was not a stop for the arrows and now is. (3) A comparative report, the Payslip (earnings, deductions, employer contributions, in that order) and a matrix report's second section move too. **Residue:** Enter on a comparative or Payslip line does nothing. Adding a comparison column clears the single-column highlight, because Enter would otherwise open a row that is hidden. |
+| **Tests** | `ReportHighlightOnEveryReportTests`: every report kind over the populated fixture in a 620px window, Down to the last line, the painted control found and inside every scroller around it. Enter on a 60-bill Bills Receivable is pinned on its own reloaded book. Mutations B1 (no scroll), B2 (Godown Summary not painted), B3 (comparative), B4 (Payslip), B5 (second section), B6 (Price List's first slab), B7 (hidden highlight kept) and B8 (matrix highlight kept over a rebuild) each redden. |
+
+### IV-531 · **A mixed debit note's goods are valued apart from its price revision only when every posted figure is explained** (wave 17, track md; T2-202, replaces part of IV-496)
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: a wrong figure on a statutory document after a master change; the method is ours. Area: GST / EWB.** |
+| **What the sources say** | As `IV-496`; nothing on a master changed after posting. |
+| **What we ship** | The voucher does not store which rate group a line was taxed in, so the masters assign it and the result is **checked against the posted figures**: every group's taxable value and cess must come out exactly. If they do not (an item re-rated onto a rate the note also carries, goods made exempt, a changed cess), preparing the bill **and writing the EWB-01** are refused, naming the revision; until then the threshold test reads the whole note, which can only over-state. On a single-rate note a revision made exempt or re-rated is still separable and is left out. A line taxable at 0% posts no GST leg, so it is in no group; when the lines taxable now do not add up it is set aside and the check is run again (review fix: an unaltered note holding one was refused). CGST/SGST/IGST on the goods is the posted rate on their own value when that rule explains the posted tax (else pro rata), so amending the revision alone no longer moves the goods by a paisa; cess is the goods' own. A leg that falls to nil is dropped, so goods without cess no longer declare `cessRate` 12. **Limit:** two items that swapped rates on lines of equal value still add up, and cannot be told apart. Two unaltered shapes are still refused, never mis-stated, because a line's tax is in no group of its own: a 0% item that carries cess, and an item at a rate no other line shares whose value is too small to bear a paisa of tax (under ₹0.10 at 5%). Raise the price revision on its own note there. A note whose lines never agreed with its tax (a hand-built import) is refused rather than estimated. |
+| **Tests** | `MixedDebitNoteAfterRerateEwb01Tests` (EWB-01 bytes and refusals), `ValueOnlyDebitNoteEWayCoverageTests` (two figures corrected by a paisa: they pinned the pro-rata drift), `ValueOnlyPriceRevisionDebitNoteTests.A_value_only_line_carrying_a_batch_is_refused_by_name_on_re_open`. Mutations N1, N2, N3 and N6 of the wave-16 review, which survived, now redden; so do C4 to C9, and RV1 (the 0% lines counted in the groups) reddens `A_zero_rated_taxable_line_does_not_stop_the_split`; V4 (0% lines always set aside) reddens `A_revision_re_rated_to_zero_beside_exempt_goods_is_still_left_out`. |
+
+### IV-532 · **The engine refuses to convert a memorandum marked post-dated** (wave 17, track md; T2-204)
+
+| | |
+|---|---|
+| **Severity** | **LOW (no user could reach it). Class: ours where the vendor is silent. Area: ENT.** |
+| **What we ship** | `LedgerService.ConvertToRegular` refuses a marked memo as it refuses a cancelled one, because the voucher it posts is un-marked. The alteration screen, where the operator has cleared the mark with Ctrl+T (`IV-468`), says so explicitly (`postDatedMarkCleared`) and converts as before. |
+| **Tests** | `MemorandumPostDatedConvertTests` (engine) and the existing `MemorandumPostDatedConversionGuardTests` (the cleared-mark route by real keys). Mutations E1 (engine guard) and E2 (cleared mark not passed on) each redden. |
 
 ## 3. Grouped by area
 

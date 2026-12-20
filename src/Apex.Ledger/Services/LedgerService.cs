@@ -962,8 +962,12 @@ public sealed class LedgerService
     /// <para>The target must be an ACTIVE, non-specialised type of a <see cref="IsConvertibleTargetBaseType"/>
     /// kind — refused here as well as in the shell, so no caller can post a "real" voucher under a switched-off
     /// series or into a kind that never reaches the books.</para>
+    /// <para>A memo marked POST-DATED is refused, as a cancelled one is: the voucher below is posted un-marked, so the
+    /// mark would vanish and the entry count today. <paramref name="postDatedMarkCleared"/> true is the one way
+    /// through, for a caller on whose screen the operator has cleared the mark (IV-468, IV-532).</para>
     /// </summary>
-    public Voucher ConvertToRegular(Guid memorandumVoucherId, Guid targetTypeId, Money? amount)
+    public Voucher ConvertToRegular(
+        Guid memorandumVoucherId, Guid targetTypeId, Money? amount, bool postDatedMarkCleared = false)
     {
         var memo = _company.FindVoucher(memorandumVoucherId)
             ?? throw new InvalidOperationException($"Voucher {memorandumVoucherId} not found.");
@@ -979,6 +983,9 @@ public sealed class LedgerService
         if (memo.Cancelled)
             throw new InvalidOperationException(
                 $"Voucher {memorandumVoucherId} is a cancelled memorandum; a cancelled memorandum is not converted.");
+        if (memo.PostDated && !postDatedMarkCleared)
+            throw new InvalidOperationException(
+                $"Voucher {memorandumVoucherId} is a memorandum marked post-dated; clear the mark before converting it.");
 
         var targetType = _company.FindVoucherType(targetTypeId)
             ?? throw new InvalidOperationException($"Target voucher type {targetTypeId} not found.");

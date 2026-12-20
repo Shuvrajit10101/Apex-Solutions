@@ -140,8 +140,8 @@ public sealed class ValueOnlyDebitNoteEWayCoverageTests
 
     /// <summary>
     /// Two rate groups and an ad-valorem cess. Goods: one Car ₹60,123.45 @ 28% + 12% cess. Revisions: the same Car
-    /// ₹7,001.11 and a Widget ₹3,333.33 @ 18%. The record keeps 60,123.45 + 16,834.57 IGST + 7,214.82 cess (the posted
-    /// ₹8,054.95 less the ₹840.13 the Car revision bore) = ₹84,172.84; the 18% group leaves entirely.
+    /// ₹7,001.11 and a Widget ₹3,333.33 @ 18%. The record keeps 60,123.45 + 16,834.57 IGST + 7,214.81 cess (the Car's
+    /// own 12%, of the posted ₹8,054.95) = ₹84,172.83; the 18% group leaves entirely.
     /// </summary>
     [Fact]
     public void Each_rate_group_and_its_cess_lose_only_what_the_price_revision_bore()
@@ -156,11 +156,12 @@ public sealed class ValueOnlyDebitNoteEWayCoverageTests
         var note = PostMixed(f, (car, 1m, 60_123.45m), (car, 0m, 7_001.11m), (widget, 0m, 3_333.33m));
 
         var record = new EWayBillService(f.C).PrepareRecord(note, NoteDate);
-        Assert.Equal(8_417_284L, record.ConsignmentValuePaisa);
+        Assert.Equal(8_417_283L, record.ConsignmentValuePaisa);
     }
 
     /// <summary>A per-unit cess follows quantity, so the revision bore none and the goods keep all of it: 3 × ₹18,333.52
-    /// = ₹55,000.56, IGST ₹15,400.15 (the posted ₹17,577.93 on ₹62,778.33, pro rata) and 3 × ₹101.01 = ₹303.03.</summary>
+    /// = ₹55,000.56, IGST ₹15,400.16 (28% of it; the posted ₹17,577.93 taken pro rata is ₹15,400.15) and 3 × ₹101.01 =
+    /// ₹303.03.</summary>
     [Fact]
     public void A_per_unit_cess_stays_whole_on_the_goods()
     {
@@ -172,7 +173,7 @@ public sealed class ValueOnlyDebitNoteEWayCoverageTests
         });
         var note = PostMixed(f, (drum, 3m, 18_333.52m), (drum, 0m, 7_777.77m));
         var value = new EWayBillService(f.C).ConsignmentValue(note).Amount;
-        Assert.Equal(55_000.56m + 15_400.15m + 303.03m, value);
+        Assert.Equal(55_000.56m + 15_400.16m + 303.03m, value);
     }
 
     /// <summary>Exempt goods beside a taxable revision: the only tax on the note is the revision's, so the goods are
