@@ -15542,8 +15542,8 @@
                     <!-- PAGE: Post ITC Reversal (Phase 9 UI-2; RQ-27). INTERACTIVE: opening it only projects the ECRS
                          balance / candidates / history; the Post / Post-candidate / Reclaim buttons are the only
                          mutators. A reclaim over the ECRS cap is refused by the engine and shown in the message strip. -->
-                    <ContentControl IsVisible="{Binding #Root.((vm:MainWindowViewModel)DataContext).PostItcReversal, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                    Content="{Binding #Root.((vm:MainWindowViewModel)DataContext).PostItcReversal}">
+                    <ContentControl IsVisible="{Binding PostItcReversal, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                    Content="{Binding PostItcReversal}">
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:PostItcReversalViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="6">
@@ -15710,8 +15710,8 @@
                          vendor's own services-only bound is stated beside them. The screen clones the RECIPIENT
                          side of ISD, which is the side the vendor's product has; it deliberately offers no
                          distribution and no GSTR-6, because three of the vendor's own pages show it has neither. -->
-                    <ContentControl IsVisible="{Binding #Root.((vm:MainWindowViewModel)DataContext).RecordIsdCredit, Converter={x:Static ObjectConverters.IsNotNull}}"
-                                    Content="{Binding #Root.((vm:MainWindowViewModel)DataContext).RecordIsdCredit}">
+                    <ContentControl IsVisible="{Binding RecordIsdCredit, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                    Content="{Binding RecordIsdCredit}">
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:RecordIsdCreditViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto" Margin="6">

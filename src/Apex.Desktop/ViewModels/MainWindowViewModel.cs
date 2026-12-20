@@ -15636,6 +15636,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case VoucherDetailViewModel vd:
                 VoucherDetail = vd;
                 return Screen.VoucherDetail;
+            // Wave 17 mc — the two posting screens Alt+J opens beside the GST Annual Computation. Unbound here, a column
+            // opened over one and closed again would leave the form drawn and its Ctrl+A doing nothing.
+            case PostItcReversalViewModel pir:
+                PostItcReversal = pir;
+                return Screen.PostItcReversal;
+            case RecordIsdCreditViewModel ric:
+                RecordIsdCredit = ric;
+                return Screen.RecordIsdCredit;
             // Census 4.9–4.16 — the pure-stock drill column, on the same rule as the accounting one beside it.
             // Without this arm ClearSubScreens would null the property on a pop and the surviving column would
             // render EMPTY while its GatewayColumn was still in the cascade.

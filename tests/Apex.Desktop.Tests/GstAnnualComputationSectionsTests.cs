@@ -551,4 +551,48 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
         }
         finally { w.Close(); }
     }
+
+    /// <summary>The posting screens Alt+J opens are drawn ONCE, in their own column: the report's column still shows the
+    /// report and nothing over it. A column opened over one and closed again leaves it working, and an ISD credit recorded
+    /// there is on the report's Table 6 when Esc returns.</summary>
+    [AvaloniaFact]
+    public void Alt_J_screens_are_drawn_in_their_own_column_and_not_over_the_report()
+    {
+        var (vm, w) = OpenReport();
+        try
+        {
+            var summary = vm.Reports!;
+            foreach (var (label, screen) in new[]
+                     { ("Post ITC Reversal", Screen.PostItcReversal), ("Record ISD Credit", Screen.RecordIsdCredit) })
+            {
+                KdKeys.Press(w, PhysicalKey.J, RawInputModifiers.Alt);
+                KdKeys.ArrowToAndEnter(w, vm, label);
+                Assert.Equal(screen, vm.CurrentScreen);
+                string[] HostColumns() => w.GetVisualDescendants().OfType<ContentControl>()
+                    .Where(c => c.Content is PostItcReversalViewModel or RecordIsdCreditViewModel && c.IsEffectivelyVisible)
+                    .Select(c => (c.DataContext as GatewayColumn)?.Title ?? "?").ToArray();
+                Assert.Equal([label], HostColumns());
+                Assert.Contains("Total Vouchers", Drawn(w, summary).Select(x => x.Trim()));
+
+                KdKeys.Press(w, PhysicalKey.G, RawInputModifiers.Control);   // Switch To, over the posting screen
+                Assert.Equal(Screen.SwitchTo, vm.CurrentScreen);
+                KdKeys.Press(w, PhysicalKey.Escape);
+                Assert.Equal(screen, vm.CurrentScreen);
+                Assert.Equal([label], HostColumns());
+                if (screen == Screen.PostItcReversal) KdKeys.Press(w, PhysicalKey.Escape);
+            }
+
+            var form = vm.RecordIsdCredit!;
+            form.DocumentNumberText = "ISD/2";
+            form.CgstText = "7.07";
+            form.SgstText = "7.08";
+            form.SelectedCounterpart = form.CounterpartOptions.Single(l => l.Name == "Head Office Account");
+            KdKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(form.LastActionSucceeded, form.Message);
+            KdKeys.Press(w, PhysicalKey.Escape);
+            Assert.Same(summary, vm.Reports);
+            Assert.Equal("||1,507.08|1,507.09|50.05|3,014.17", Cells(Row(summary, "Inward supplies from ISD")));
+        }
+        finally { w.Close(); }
+    }
 }
