@@ -104,6 +104,10 @@ public sealed record GroupOutstandings(
     /// <summary>The windows both ageing summaries were taken over.</summary>
     public IReadOnlyList<(string Label, int Lower, int? Upper)> Windows { get; init; } = Outstandings.DefaultBuckets;
 
+    /// <summary>Every open bill of the listed ledgers, in <see cref="Rows"/> order — the bill-wise level of Ctrl+F8.
+    /// A row's closing less the signed sum of its bills here is that ledger's On Account money.</summary>
+    public IReadOnlyList<OutstandingBill> Bills { get; init; } = Array.Empty<OutstandingBill>();
+
     /// <summary>The ageing of every open DEBIT-side bill under the group (receivable bills, and a creditor's
     /// advance paid) — the Debit column of the ageing band. Alias of <see cref="ReceivableAgeing"/>, whose name
     /// predates the opposite-side bills (IV-454).</summary>
@@ -231,6 +235,7 @@ public static class PartyOutstandings
         var rows = new List<GroupOutstandingsRow>();
         var debitBills = new List<OutstandingBill>();
         var creditBills = new List<OutstandingBill>();
+        var allBills = new List<OutstandingBill>();
         foreach (var l in members.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase))
         {
             billsByLedger.TryGetValue(l.Id, out var bills);
@@ -242,6 +247,7 @@ public static class PartyOutstandings
             foreach (var b in bills) if (!b.OppositeSide && b.IsOverdue(asOf)) overdue += b.Pending.Amount;
             var kind = Outstandings.KindOf(company, l);
             foreach (var b in bills) (b.Side == DrCr.Debit ? debitBills : creditBills).Add(b);
+            allBills.AddRange(bills);
             rows.Add(new GroupOutstandingsRow(l.Id, l.Name, kind, closing[l.Id], bills.Count, new Money(overdue)));
         }
 
@@ -249,6 +255,7 @@ public static class PartyOutstandings
             Outstandings.AgeingOf(debitBills, asOf, ageingMethod, windows),
             Outstandings.AgeingOf(creditBills, asOf, ageingMethod, windows))
         {
+            Bills = allBills,
             AgeingMethod = ageingMethod,
             Windows = windows,
         };

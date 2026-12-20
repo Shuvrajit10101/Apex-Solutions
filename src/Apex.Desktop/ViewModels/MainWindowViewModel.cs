@@ -2299,6 +2299,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             if (from.AsOf != vm.AsOf) vm.SetAsOf(from.AsOf);
             if (from.AgeingMethod != vm.AgeingMethod || from.AgeingPeriods is not null)
                 vm.SetAgeingCriteria(from.AgeingMethod, from.AgeingPeriods);
+            // Wave 17 (mb): the F12 values carry too (names, post-dated, opening amount ...); a range does not.
+            if (from.BillConfiguration != vm.BillConfiguration)
+                vm.SetBillConfiguration(from.BillConfiguration, vm.TypeOfBills);
         }
         WireReportDrills(vm);
         OpenDrillColumn(new GatewayColumn(vm.Title, vm), Screen.Report, vm.Title, () => Reports = vm);
@@ -4332,6 +4335,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// report-scoped F5 arm tests. 🔴 It must be report-scoped: the GLOBAL F5 opens a Payment voucher, and an
     /// unscoped arm would open one on top of the slip.</summary>
     public bool IsDepositSlipReport => IsReportContext && Reports is { IsDepositSlip: true };
+
+    /// <summary>
+    /// True while Group Outstandings is the report in view — the guard of the window's F5 and Ctrl+F8 arms (census
+    /// 11.9, wave 17 track mb). It holds under the report's own panels too, so neither key falls through to the global
+    /// Payment or Sales Order and discards the report; <see cref="SetGroupOutstandingsLevel"/> acts only on the report
+    /// itself.
+    /// </summary>
+    public bool IsGroupOutstandingsReport => IsReportContext && Reports is { Kind: ReportKind.GroupOutstandings };
+
+    /// <summary>F5 (Ledger-wise) / Ctrl+F8 (Bill-wise) on Group Outstandings.</summary>
+    public void SetGroupOutstandingsLevel(bool billWise)
+    {
+        if (IsLiveReportPage && Reports is { Kind: ReportKind.GroupOutstandings } r) r.SetGroupBillWise(billWise);
+    }
 
     /// <summary>F5 on the Deposit Slip — switches between the Cash and the Cheque slip
     /// (<c>help.tallysolutions.com/deposit-slips/</c>). A no-op on every other report.</summary>
@@ -16122,7 +16139,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
         else
             ButtonBar.Add(new ButtonBarItem("F4", "Contra", () => OpenVoucherFromTypeKey(VoucherBaseType.Contra), hasCompany));
-        ButtonBar.Add(new ButtonBarItem("F5", "Payment", () => OpenVoucherFromTypeKey(VoucherBaseType.Payment), hasCompany));
+        // Census 11.9 (wave 17, track mb): on Group Outstandings F5 is Ledger-wise and Ctrl+F8 is Bill-wise, the
+        // vendor's two keys there (see MainWindow.OnKeyDown). One F5 row, for the reason the F4 branch gives.
+        if (IsGroupOutstandingsReport)
+        {
+            ButtonBar.Add(new ButtonBarItem("F5", "Ledger-wise", () => SetGroupOutstandingsLevel(false), IsLiveReportPage));
+            ButtonBar.Add(new ButtonBarItem("Ctrl+F8", "Bill-wise", () => SetGroupOutstandingsLevel(true), IsLiveReportPage));
+        }
+        else
+            ButtonBar.Add(new ButtonBarItem("F5", "Payment", () => OpenVoucherFromTypeKey(VoucherBaseType.Payment), hasCompany));
         // F6 is CONTEXT-SENSITIVE, and exactly ONE row is emitted — the shell's Fire()/hint lookup takes the
         // FIRST key match, so a second F6 row would shadow this one and the badge would fire the wrong handler.
         // That is the same rule the Alt+I / Alt+A / Alt+C branches below record, learned the hard way.
