@@ -2034,6 +2034,11 @@ public partial class MainWindow : Window
                 // (item + main location + Order-to-be-Placed qty; RQ-53). Checked before the blank-PO shortcut.
                 case Key.F9 when vm.IsReorderStatusReport: vm.RaisePurchaseOrderFromReorder(); e.Handled = true; return;
                 case Key.F9: vm.OpenInventoryVoucher(Apex.Ledger.Domain.VoucherBaseType.PurchaseOrder); e.Handled = true; return;
+                // Census 11.9 (wave 17, track mb): Ctrl+F8 on Group Outstandings is Bill-wise — "Press Ctrl+F8
+                // (Bill-wise) to view the due date, number of days overdue, and so on for each bill."
+                // (help.tallysolutions.com/manage-receivables-outstanding-tally/). Checked before the global Sales Order.
+                case Key.F8 when vm.IsGroupOutstandingsReport:
+                    vm.SetGroupOutstandingsLevel(billWise: true); e.Handled = true; return;
                 case Key.F8: vm.OpenInventoryVoucher(Apex.Ledger.Domain.VoucherBaseType.SalesOrder); e.Handled = true; return;
                 case Key.F6: vm.OpenInventoryVoucher(Apex.Ledger.Domain.VoucherBaseType.RejectionIn); e.Handled = true; return;
                 case Key.F5: vm.OpenInventoryVoucher(Apex.Ledger.Domain.VoucherBaseType.RejectionOut); e.Handled = true; return;
@@ -2137,6 +2142,10 @@ public partial class MainWindow : Window
                     vm.ReportToggleDepositSlipKind();
                     e.Handled = true;
                     return;
+                // F5 on Group Outstandings (census 11.9, wave 17 mb: "Press F5 (Ledger-wise) to view the outstanding
+                // amount for each customer/supplier.") needs NO arm here, for the reason the Memorandum F8 note above
+                // gives: the button bar's single F5 row IS "Ledger-wise" on that report, and the bare-F5
+                // Fire(vm, "F5") below runs it. An arm here was measured redundant (mutation M1 left every test green).
                 // Wave 16 la (census 6.12 O2/O3): F5 on the GST Annual Computation's HSN/SAC summary switches
                 // Summary View ⇄ Registration Period View (help.tallysolutions.com/tally-prime/india-gst/
                 // gst-annual-computation-tally/: "Press F5 to switch between Summary View and Registration Period

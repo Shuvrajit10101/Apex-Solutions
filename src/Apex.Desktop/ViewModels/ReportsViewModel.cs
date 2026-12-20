@@ -1961,11 +1961,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             _ageingPeriods = null;
             OnPropertyChanged(nameof(AgeingPeriods));
         }
-        if (!SupportsTypeOfBills && _typeOfBills != TypeOfBills.AllBills)
-        {
-            _typeOfBills = TypeOfBills.AllBills;
-            OnPropertyChanged(nameof(TypeOfBills));
-        }
+        // Wave 17 (mb): the F12 values, the Alt+F12 range, the Type of Bills and the Group level, on the same rule.
+        ResetBillStateOnKindChange(kind);
         // census 11.4 gap (a): the same argument as the scale reset directly above, for the same reason. A kind
         // that has no F4 (Voucher Type) narrowing and no Show-narration knob must not INHERIT either from the kind
         // before it in this viewer — the rows would be built unfiltered while the subtitle still carried
@@ -3124,7 +3121,12 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // Outstandings, the vendor's next level down ("Press Enter on a ledger to drill down and view the list of
             // outstanding transactions.", same page); the show/hide then happens on that level.
             case ReportKind.GroupOutstandings:
-                if (row.DrillLedgerId != Guid.Empty)
+                // Wave 17 (mb): on the bill-wise level (Ctrl+F8) a bill row shows / hides its details, as above.
+                if (row.IsBillLine)
+                    ToggleBillTransactions(row);
+                else if (row.IsBillTransaction && row.DrillVoucherId != Guid.Empty)
+                    AlterVoucherRequested?.Invoke(row.DrillVoucherId);
+                else if (row.DrillLedgerId != Guid.Empty)
                     DrillToLedgerOutstandingsRequested?.Invoke(row.DrillLedgerId);
                 break;
 
@@ -5852,15 +5854,33 @@ public sealed partial class ReportsViewModel : ViewModelBase
             ageingPeriods: _ageingPeriods);
         var receivable = side == OutstandingKind.Receivable;
         Title = receivable ? "Overdue Receivables" : "Overdue Payables";
-        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}";
+        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}{BillRangeSuffix}";
         IsTwoColumn = false;
+        LoadBillLookups(BillWiseLedgers(side));
 
-        foreach (var party in report.Parties)
+        // Wave 17 (mb): the Alt+F12 range and the F12 sorting act on the bills; a party keeps the report's own order
+        // unless the sorting is by name or amount, where the parties are ordered too (the amount is the party's total).
+        var parties = report.Parties
+            .Select(p => (p.LedgerId, p.LedgerName, Bills: Listed(p.Bills)))
+            .Where(p => p.Bills.Count > 0)
+            .Select(p => (p.LedgerId, p.LedgerName, p.Bills, Total: new Money(p.Bills.Sum(b => b.Pending.Amount))))
+            .ToList();
+        parties = _billConfig.Sorting switch
+        {
+            BillSorting.AlphabeticalIncreasing => parties.OrderBy(p => PartyName(p.LedgerId, p.LedgerName), StringComparer.OrdinalIgnoreCase).ToList(),
+            BillSorting.AlphabeticalDecreasing => parties.OrderByDescending(p => PartyName(p.LedgerId, p.LedgerName), StringComparer.OrdinalIgnoreCase).ToList(),
+            BillSorting.AmountIncreasing => parties.OrderBy(p => p.Total.Amount).ToList(),
+            BillSorting.AmountDecreasing => parties.OrderByDescending(p => p.Total.Amount).ToList(),
+            _ => parties,
+        };
+        var listed = parties.SelectMany(p => p.Bills).ToList();
+
+        foreach (var party in parties)
         {
             var count = party.Bills.Count;
             Rows.Add(new ReportRow
             {
-                Particulars = party.LedgerName,
+                Particulars = PartyName(party.LedgerId, party.LedgerName),
                 Secondary = count == 1 ? "1 overdue bill" : $"{count.ToString(CultureInfo.InvariantCulture)} overdue bills",
                 Amount = IndianFormat.Amount(party.Total),
                 DrillLedgerId = party.LedgerId,
@@ -5873,12 +5893,14 @@ public sealed partial class ReportsViewModel : ViewModelBase
                 {
                     // The overdue days sit in Particulars, not Secondary: the grid trims the label as one run
                     // with leftmost priority, so the fact this report exists for must not be the part trimmed.
-                    Particulars = $"{Or(b.Reference)}  ·  {days.ToString(CultureInfo.InvariantCulture)} "
-                                + (days == 1 ? "day overdue" : "days overdue"),
+                    Particulars = _billConfig.ShowOverdueDays
+                        ? $"{Or(b.Reference)}  ·  {days.ToString(CultureInfo.InvariantCulture)} "
+                          + (days == 1 ? "day overdue" : "days overdue")
+                        : Or(b.Reference),
                     // Census 11.13 F6: the bill's ageing window under the chosen basis rides last, so the basis
                     // switch is visible on every bill row and not only in the summary band below the total.
-                    Secondary = $"Due {FormatDate(b.DueDate)}  ·  Bill date {FormatDate(b.Date)}  ·  "
-                              + Outstandings.BucketLabel(b, asOf, method, report.Windows),
+                    Secondary = BillFacts(b, openingLast: false, $"Bill date {FormatDate(b.Date)}",
+                        Outstandings.BucketLabel(b, asOf, method, report.Windows)),
                     Amount = IndianFormat.Amount(b.Pending),
                     Indent = 18,
                     DrillVoucherId = b.OpeningVoucherId,
@@ -5889,30 +5911,35 @@ public sealed partial class ReportsViewModel : ViewModelBase
             }
         }
 
-        if (report.Parties.Count == 0)
+        if (parties.Count == 0)
         {
             Rows.Add(new ReportRow
             {
-                Particulars = receivable
+                Particulars = !_billRange.IsEmpty
+                    ? NoBillsText
+                    : receivable
                     ? "No overdue receivable bills as at this date."
                     : "No overdue payable bills as at this date.",
                 IsHeader = true,
             });
+            AddPostDatedNotes(listed);
             return;
         }
 
         Rows.Add(new ReportRow
         {
-            Particulars = receivable ? "Total Overdue Receivables" : "Total Overdue Payables",
-            Amount = IndianFormat.AmountAlways(report.Total),
+            Particulars = RangedLabel(receivable ? "Total Overdue Receivables" : "Total Overdue Payables"),
+            Amount = IndianFormat.AmountAlways(parties.Sum(p => p.Total.Amount)),
             IsTotal = true,
         });
+        AddPostDatedNotes(listed);
 
         // Census 11.13 / 11.9 (T2-24) — the ageing summary of the overdue bills under the F6 basis. The heading
         // names the basis in the vendor's words, so a printed or exported page says which one it is on. The
         // buckets are the engine's (OverdueBills.Ageing), over the same bills as the rows above.
         Rows.Add(new ReportRow { Particulars = AgeingMethodLabel(method), IsHeader = true });
-        foreach (var bucket in report.Ageing)
+        var ageing = _billRange.IsEmpty ? report.Ageing : Outstandings.AgeingOf(listed, asOf, method, report.Windows);
+        foreach (var bucket in ageing)
             Rows.Add(new ReportRow
             {
                 Particulars = bucket.Label,
@@ -6256,27 +6283,25 @@ public sealed partial class ReportsViewModel : ViewModelBase
         }
 
         var insert = at + 1;
-        foreach (var t in Outstandings.TransactionsOf(_company, bill.BillLedgerId, bill.BillReference, _asOf))
+        foreach (var t in DetailLinesOf(bill.BillLedgerId, bill.BillReference))
         {
             var amount = IndianFormat.Amount(t.Amount);
             Rows.Insert(insert++, new ReportRow
             {
-                Particulars = BillTransactionLabel(t),
-                Secondary = BillRefTypeLabel(t.RefType),
+                Particulars = t.Date is { } date ? $"{FormatDate(date)}  {t.Label}" : t.Label,
+                Secondary = t.Note,
                 Debit = bill.IsTwoColumn && t.Side == DrCr.Debit ? amount : string.Empty,
                 Credit = bill.IsTwoColumn && t.Side == DrCr.Credit ? amount : string.Empty,
-                Amount = bill.IsTwoColumn ? string.Empty : $"{amount} {(t.Side == DrCr.Debit ? "Dr" : "Cr")}",
+                Amount = bill.IsTwoColumn ? string.Empty : IndianFormat.Signed(t.Amount, t.Side),
                 IsTwoColumn = bill.IsTwoColumn,
-                Indent = bill.Indent + 18,
+                // A quantity or narration line (no date) sits one step in from the transaction it belongs to.
+                Indent = bill.Indent + (t.Date is null ? 36 : 18),
                 IsBillTransaction = true,
                 DrillVoucherId = t.VoucherId,
             });
         }
         SelectedRow = bill;
     }
-
-    /// <summary>"01-Apr-2026  Sales No. 3" — the identity of a transaction-detail row.</summary>
-    private string BillTransactionLabel(BillTransaction t) => $"{FormatDate(t.Date)}  {VoucherIdentity(t)}";
 
     /// <summary>"Sales No. 3" — the voucher behind a transaction-detail row.</summary>
     private string VoucherIdentity(BillTransaction t)
@@ -6308,7 +6333,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// Census 11.9 / 11.13 (wave 16, track lc) — the same show / hide on a <b>Bills Receivable / Payable</b> bill row
     /// (a matrix row). The transaction rows go in under the bill: the voucher identity in the Party column, the ref
     /// type in Ref. No., the voucher date in Date, and the allocation's amount with its side in Original (ours,
-    /// IV-479).
+    /// IV-479) — or in Pending while F12 hides the Original column.
     /// </summary>
     public void ToggleMatrixBillTransactions(PayrollMatrixRowVm bill)
     {
@@ -6325,21 +6350,28 @@ public sealed partial class ReportsViewModel : ViewModelBase
         }
 
         var insert = at + 1;
-        foreach (var t in Outstandings.TransactionsOf(_company, bill.BillLedgerId, bill.BillReference, _asOf))
+        var amountColumn = _billConfig.ShowOpeningAmount ? BillColumn.Original : BillColumn.Pending;
+        foreach (var t in DetailLinesOf(bill.BillLedgerId, bill.BillReference))
         {
-            var cells = WideRow(false,
-                "      " + VoucherIdentity(t),
-                BillRefTypeLabel(t.RefType),
-                FormatDate(t.Date),
-                string.Empty,
-                $"{IndianFormat.Amount(t.Amount)} {(t.Side == DrCr.Debit ? "Dr" : "Cr")}",
-                string.Empty, string.Empty, string.Empty).Cells;
-            PayrollRows.Insert(insert++, new PayrollMatrixRowVm
+            // A transaction is one row; a narration is as many as its text needs in the fixed-width Party column.
+            var labels = t.Date is null ? WrapForPartyColumn(t.Label, 30).ToList() : new List<string> { t.Label };
+            for (var i = 0; i < labels.Count; i++)
             {
-                Cells = cells,
-                IsBillTransaction = true,
-                DrillVoucherId = t.VoucherId,
-            });
+                var first = i == 0;
+                var label = (t.Date is null ? "          " : "      ") + labels[i];
+                PayrollRows.Insert(insert++, new PayrollMatrixRowVm
+                {
+                    Cells = BillMatrixRow(false, column =>
+                        column == BillColumn.Party ? label
+                        : !first ? string.Empty
+                        : column == BillColumn.Reference ? t.Note
+                        : column == BillColumn.Date && t.Date is { } date ? FormatDate(date)
+                        : column == amountColumn ? IndianFormat.Signed(t.Amount, t.Side)
+                        : string.Empty).Cells,
+                    IsBillTransaction = true,
+                    DrillVoucherId = t.VoucherId,
+                });
+            }
         }
         SelectedMatrixRow = bill;
     }
@@ -8573,6 +8605,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
     // its two siblings), and Alt+F12 says out loud that it cannot act rather than answering "Applied". Both of
     // those are the right behaviour and both make the count smaller, not larger. Any comment or census note
     // reading "six gestures arrive" is an overstatement and should be corrected to this sentence.
+    // (Wave 17, mb: no longer so on the OUTSTANDINGS views. F12 has their own values there and Alt+F12 is the Range
+    // Filter — IV-508, IV-512. The sentence above still holds for the other re-homed kinds.)
     //
     // Widths: the label column is deliberately wider than PayrollLabelWidth on the reports whose label is a
     // party/ledger/centre NAME rather than an employee name, because those are the names that actually run long.
@@ -8693,52 +8727,58 @@ public sealed partial class ReportsViewModel : ViewModelBase
         var report = Outstandings.Build(_company, asOf, scenario: null, ageingMethod: method, typeOfBills: typeOfBills,
             ageingPeriods: _ageingPeriods);
         var receivable = side == OutstandingsKind.Receivables;
-        var bills = receivable ? report.Receivables : report.Payables;
-        var ageing = receivable ? report.ReceivableAgeing : report.PayableAgeing;
-        var total = receivable ? report.TotalReceivable : report.TotalPayable;
+        LoadBillLookups(BillWiseLedgers(receivable ? OutstandingKind.Receivable : OutstandingKind.Payable));
+        // Wave 17 (mb): the Alt+F12 range and the F12 sorting. With no range the figures are the engine's own; with one,
+        // the total and the buckets are taken over the bills listed, and the total says it is range filtered.
+        var bills = Listed(receivable ? report.Receivables : report.Payables);
+        var ageing = !_billRange.IsEmpty ? Outstandings.AgeingOf(bills, asOf, method, report.Windows)
+            : receivable ? report.ReceivableAgeing : report.PayableAgeing;
+        var total = new Money(bills.Sum(b => b.Pending.Amount));
 
         Title = receivable ? "Bills Receivable" : "Bills Payable";
         Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}"
                  + (typeOfBills == TypeOfBills.OverdueBills ? "  —  Overdue Bills" : string.Empty)
-                 + $"  —  {AgeingMethodLabel(method)}";
+                 + $"  —  {AgeingMethodLabel(method)}{BillRangeSuffix}";
         IsTwoColumn = false;
 
-        WideCol("Party", WideNameWidth, false);
-        WideCol("Ref. No.", WideRefWidth, false);
-        WideCol("Date", WideDateWidth, false);
-        WideCol("Due Date", WideDateWidth, false);
-        WideCol("Original", WideMoneyWidth, true);
-        WideCol("Pending", WideMoneyWidth, true);
-        WideCol("Overdue Days", WideDaysWidth, true);
-        WideCol("Ageing", WideRefWidth, false);
+        var postDatedTotal = DrCrText(bills.Select(b =>
+            _postDated.GetValueOrDefault(OutstandingsDisplay.KeyOf(b.LedgerId, b.Reference))));
+        DeclareBillColumns(bills.Select(PostDatedText).Append(postDatedTotal), bills.Select(ForeignText));
 
         foreach (var b in bills)
         {
             var overdue = b.OverdueDays(asOf);
             // Wave 16 (lc): the row carries the bill's key, so Enter shows / hides its transaction details in place.
-            PayrollRows.Add(KeyedAsBill(b, WideRow(false,
-                b.LedgerName,
-                Or(b.Reference),
-                FormatDate(b.Date),
-                FormatDate(b.DueDate),
-                IndianFormat.Amount(b.Original),
-                IndianFormat.Amount(b.Pending),
+            PayrollRows.Add(KeyedAsBill(b, BillMatrixRow(false, column => column switch
+            {
+                BillColumn.Party => PartyName(b),
+                BillColumn.Reference => Or(b.Reference),
+                BillColumn.Date => FormatDate(b.Date),
+                BillColumn.DueDate => FormatDate(b.DueDate),
+                BillColumn.Original => IndianFormat.Amount(b.Original),
+                BillColumn.Pending => IndianFormat.Amount(b.Pending),
+                BillColumn.PostDated => PostDatedText(b),
+                BillColumn.Foreign => ForeignText(b),
                 // Blank rather than "0" on a bill that is not yet due: a literal zero in an "Overdue Days"
                 // column reads as "due today and unpaid", which is a different fact from "not due yet".
-                overdue > 0 ? overdue.ToString(CultureInfo.InvariantCulture) : string.Empty,
-                Outstandings.BucketLabel(b, asOf, method, report.Windows))));
+                BillColumn.OverdueDays => overdue > 0 ? overdue.ToString(CultureInfo.InvariantCulture) : string.Empty,
+                _ => Outstandings.BucketLabel(b, asOf, method, report.Windows),
+            })));
         }
 
         // Census 11.13 (wave 9 review): under Type of Bills = Overdue Bills the total is the OVERDUE total, and the
         // row says so. The CSV carries no subtitle, so a bare "Total Receivable" there would read as the whole
         // receivable while it is only the overdue part. The label is the one Overdue Receivables / Payables uses.
-        PayrollRows.Add(WideRow(true,
-            typeOfBills == TypeOfBills.OverdueBills
-                ? (receivable ? "Total Overdue Receivables" : "Total Overdue Payables")
-                : (receivable ? "Total Receivable" : "Total Payable"),
-            string.Empty, string.Empty, string.Empty, string.Empty,
-            IndianFormat.AmountAlways(total),
-            string.Empty, string.Empty));
+        var totalLabel = RangedLabel(typeOfBills == TypeOfBills.OverdueBills
+            ? (receivable ? "Total Overdue Receivables" : "Total Overdue Payables")
+            : (receivable ? "Total Receivable" : "Total Payable"));
+        PayrollRows.Add(BillMatrixRow(true, column => column switch
+        {
+            BillColumn.Party => totalLabel,
+            BillColumn.Pending => IndianFormat.AmountAlways(total),
+            BillColumn.PostDated => postDatedTotal,
+            _ => string.Empty,
+        }));
 
         // Second band — the ageing summary, with its OWN two columns.
         PayrollSection2Title = method == AgeingMethod.ByBillDate
@@ -8757,7 +8797,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
             });
         HasPayrollSection2 = PayrollRows2.Count > 0;
 
-        MarkStatutoryFormEmpty(bills.Count == 0, typeOfBills == TypeOfBills.OverdueBills
+        MarkStatutoryFormEmpty(bills.Count == 0, !_billRange.IsEmpty ? NoBillsText : typeOfBills == TypeOfBills.OverdueBills
             ? (receivable ? "No overdue receivable bills as at this date." : "No overdue payable bills as at this date.")
             : (receivable ? "No pending receivables as at this date." : "No pending payables as at this date."));
 
@@ -8772,6 +8812,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
               + "period, else the bill date. Press F6 for Ageing by Bill Date.")
             // IV-305: say when the windows are the operator's, so a printed page is not read as the default set.
             + (_ageingPeriods is null ? string.Empty : " The ageing windows were set on F6 (ageing criteria)."));
+        if (!_billRange.IsEmpty)
+            Footnote("Only the bills in the Alt+F12 range are listed, totalled and aged. " + DescribeRange(_billRange) + ".");
+        Footnote(OtherPostDatedNote(bills));
     }
 
     // --------------------------------------------------------------- 11.9 Ledger / Group Outstandings (wave 15, kd)
@@ -8834,53 +8877,40 @@ public sealed partial class ReportsViewModel : ViewModelBase
         var lo = PartyOutstandings.BuildLedger(_company, _scopeMasterId, asOf, method, _ageingPeriods);
         var debitSide = lo.Kind == OutstandingKind.Receivable;
         // RULING 18: the heading carries a ledger name the user typed — print it verbatim.
-        Title = $"Ledger Outstandings — {lo.LedgerName}";
+        Title = $"Ledger Outstandings — {PartyName(lo.LedgerId, lo.LedgerName)}";
         TitleCarriesMasterName = true;
-        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}";
+        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}{BillRangeSuffix}";
+        LoadBillLookups(new[] { lo.LedgerId });
 
-        foreach (var b in lo.Bills)
+        var bills = Listed(OfType(lo.Bills));
+        foreach (var b in bills) Rows.Add(TwoColumnBillRow(b, lo.Windows, nameParty: false));
+
+        // Wave 17 (mb): a range (Alt+F12) or Overdue Bills (F12) lists part of the money, so the On Account row and the
+        // ledger's closing do not belong to the view; its total is the listed bills' own and says so.
+        if (ListsPartOfTheBills)
         {
-            var days = b.OverdueDays(asOf);
-            var pending = IndianFormat.Amount(b.Pending);
-            Rows.Add(new ReportRow
+            if (bills.Count == 0)
             {
-                Particulars = $"{FormatDate(b.Date)}  {Or(b.Reference)}",
-                Secondary = $"Opening {IndianFormat.AmountAlways(b.Original)}  ·  Due {FormatDate(b.DueDate)}  ·  "
-                          + (days > 0
-                              ? $"{days.ToString(CultureInfo.InvariantCulture)} {(days == 1 ? "day" : "days")} overdue"
-                              : "not overdue")
-                          + "  ·  " + Outstandings.BucketLabel(b, asOf, method, lo.Windows),
-                // Each bill on the side its OWN money sits on: a debtor's named Advance (or an over-settled bill)
-                // is a credit row beside the debit invoices (census 11.9 review F1, IV-454).
-                Debit = b.Side == DrCr.Debit ? pending : string.Empty,
-                Credit = b.Side == DrCr.Credit ? pending : string.Empty,
-                IsTwoColumn = true,
-                Indent = 18,
-                DrillVoucherId = b.OpeningVoucherId,
-                // Wave 16 (lc): the bill's key — Enter shows / hides its transaction details in place.
-                BillLedgerId = b.LedgerId,
-                BillReference = b.Reference,
-            });
+                Rows.Add(new ReportRow { Particulars = NoBillsText, IsHeader = true });
+                AddPostDatedNotes(bills);
+                return;
+            }
+            var part = LedgerBalance.FromSigned(bills.Sum(b => b.SignedPending));
+            Rows.Add(ReportRow.DrCrTotal(PartTotalLabel,
+                part.Side == DrCr.Debit ? part.Amount : Money.Zero,
+                part.Side == DrCr.Credit ? part.Amount : Money.Zero));
+            AddPostDatedNotes(bills);
+            AddTwoSidedAgeing(method, AgeingOfSide(bills, DrCr.Debit, method, lo.Windows),
+                AgeingOfSide(bills, DrCr.Credit, method, lo.Windows));
+            return;
         }
 
-        if (lo.SignedOnAccount != 0m)
-        {
-            var onAccount = lo.OnAccount;
-            Rows.Add(new ReportRow
-            {
-                Particulars = "On Account",
-                Secondary = "money no open bill carries",
-                Debit = onAccount.Side == DrCr.Debit ? IndianFormat.Amount(onAccount.Amount) : string.Empty,
-                Credit = onAccount.Side == DrCr.Credit ? IndianFormat.Amount(onAccount.Amount) : string.Empty,
-                IsTwoColumn = true,
-                Indent = 18,
-                DrillLedgerId = lo.LedgerId,
-            });
-        }
+        if (lo.SignedOnAccount != 0m) Rows.Add(OnAccountRow(lo.LedgerId, lo.SignedOnAccount, party: null));
 
         if (lo.Bills.Count == 0 && lo.SignedOnAccount == 0m)
         {
             Rows.Add(new ReportRow { Particulars = "Nothing outstanding on this ledger as at this date.", IsHeader = true });
+            AddPostDatedNotes(bills);
             return;
         }
 
@@ -8888,6 +8918,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Rows.Add(ReportRow.DrCrTotal("Total",
             total.Side == DrCr.Debit ? total.Amount : Money.Zero,
             total.Side == DrCr.Credit ? total.Amount : Money.Zero));
+        AddPostDatedNotes(bills);
 
         Rows.Add(AgeingHeading(method));
         // The natural-side bills age in the ledger's own column; when any bill sits on the OPPOSITE side (a named
@@ -8932,19 +8963,44 @@ public sealed partial class ReportsViewModel : ViewModelBase
         var go = PartyOutstandings.BuildGroup(_company, _scopeMasterId, asOf, method, _ageingPeriods);
         Title = $"Group Outstandings — {go.GroupName}";
         TitleCarriesMasterName = true;
-        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}  —  {AgeingMethodLabel(method)}";
+        Subtitle = $"{CompanyName}  —  as at {FormatDate(asOf)}"
+                 + (_groupBillWise ? "  —  Bill-wise" : string.Empty)
+                 + (_groupBillWise && _typeOfBills == TypeOfBills.OverdueBills ? "  —  Overdue Bills" : string.Empty)
+                 + $"  —  {AgeingMethodLabel(method)}{BillRangeSuffix}";
+        LoadBillLookups(_company.Ledgers.Where(l => ClassificationRules.LedgerIsUnderGroup(l, go.GroupId, _company))
+            .Select(l => l.Id));
+        if (_groupBillWise)
+        {
+            BuildGroupBillWise(go);
+            return;
+        }
 
-        foreach (var r in go.Rows)
+        // Wave 17 (mb): on this level the Alt+F12 range and the F12 sorting act on whole ledgers (name, closing).
+        IEnumerable<GroupOutstandingsRow> kept = go.Rows;
+        if (!_billRange.IsEmpty) kept = kept.Where(r => _billRange.KeepsLedgerRow(r, _company.FindLedger(r.LedgerId)));
+        kept = _billConfig.Sorting switch
+        {
+            BillSorting.AlphabeticalIncreasing => kept.OrderBy(r => PartyName(r.LedgerId, r.LedgerName), StringComparer.OrdinalIgnoreCase),
+            BillSorting.AlphabeticalDecreasing => kept.OrderByDescending(r => PartyName(r.LedgerId, r.LedgerName), StringComparer.OrdinalIgnoreCase),
+            BillSorting.AmountIncreasing => kept.OrderBy(r => Math.Abs(r.SignedClosing)),
+            BillSorting.AmountDecreasing => kept.OrderByDescending(r => Math.Abs(r.SignedClosing)),
+            _ => kept,
+        };
+        var rows = kept.ToList();
+
+        foreach (var r in rows)
         {
             var closing = r.Closing;
             var bills = r.OpenBillCount == 0
                 ? "no pending bills"
                 : (r.OpenBillCount == 1 ? "1 pending bill" : $"{r.OpenBillCount.ToString(CultureInfo.InvariantCulture)} pending bills")
                   + (r.OverduePending.Amount > 0m ? $", {IndianFormat.AmountAlways(r.OverduePending)} overdue" : string.Empty);
+            // Every post-dated rupee of the ledger, On Account included: the row is the whole ledger.
+            var postDated = DrCrText(_postDated.Where(e => e.Key.LedgerId == r.LedgerId).Select(e => e.Value));
             Rows.Add(new ReportRow
             {
-                Particulars = r.LedgerName,
-                Secondary = bills,
+                Particulars = PartyName(r.LedgerId, r.LedgerName),
+                Secondary = postDated.Length == 0 ? bills : $"post-dated {postDated}, {bills}",
                 Debit = closing.Side == DrCr.Debit ? IndianFormat.Amount(closing.Amount) : string.Empty,
                 Credit = closing.Side == DrCr.Credit ? IndianFormat.Amount(closing.Amount) : string.Empty,
                 IsTwoColumn = true,
@@ -8952,26 +9008,40 @@ public sealed partial class ReportsViewModel : ViewModelBase
             });
         }
 
-        if (go.Rows.Count == 0)
+        if (rows.Count == 0)
         {
-            Rows.Add(new ReportRow { Particulars = "Nothing outstanding under this group as at this date.", IsHeader = true });
+            Rows.Add(new ReportRow
+            {
+                Particulars = _billRange.IsEmpty
+                    ? "Nothing outstanding under this group as at this date."
+                    : "No ledgers match the range filter (Alt+F12).",
+                IsHeader = true,
+            });
+            AddPostDatedElsewhere();
             return;
         }
 
-        Rows.Add(ReportRow.DrCrTotal("Total", go.DebitTotal, go.CreditTotal));
+        Rows.Add(ReportRow.DrCrTotal(RangedLabel("Total"),
+            new Money(rows.Where(r => r.SignedClosing > 0m).Sum(r => r.SignedClosing)),
+            new Money(-rows.Where(r => r.SignedClosing < 0m).Sum(r => r.SignedClosing))));
 
-        Rows.Add(AgeingHeading(method));
+        var listedIds = rows.Select(r => r.LedgerId).ToHashSet();
+        AddPostDatedElsewhere();
+
         // Debit = the bills whose money sits on the debit side, Credit = the credit side (a debtor's advance lands in
-        // Credit, beside the creditors' bills) — IV-454.
-        for (var i = 0; i < go.DebitAgeing.Count; i++)
-            Rows.Add(new ReportRow
-            {
-                Particulars = go.DebitAgeing[i].Label,
-                Debit = IndianFormat.AmountAlways(go.DebitAgeing[i].Pending),
-                Credit = IndianFormat.AmountAlways(go.CreditAgeing[i].Pending),
-                IsTwoColumn = true,
-                Indent = 18,
-            });
+        // Credit, beside the creditors' bills) — IV-454. Under a range, the bills of the listed ledgers only.
+        var bandBills = go.Bills.Where(b => listedIds.Contains(b.LedgerId)).ToList();
+        AddTwoSidedAgeing(method, AgeingOfSide(bandBills, DrCr.Debit, method, go.Windows),
+            AgeingOfSide(bandBills, DrCr.Credit, method, go.Windows));
+
+        // Also on an empty list: the post-dated money is then ALL of it, and the report would otherwise hide it.
+        void AddPostDatedElsewhere()
+        {
+            var listed = rows.Select(r => r.LedgerId).ToHashSet();
+            var elsewhere = DrCrText(_postDated.Where(e => !listed.Contains(e.Key.LedgerId)).Select(e => e.Value));
+            if (elsewhere.Length > 0)
+                Rows.Add(new ReportRow { Particulars = "Post-dated, on ledgers not listed above: " + elsewhere, IsHeader = true, IsTwoColumn = true });
+        }
     }
 
     // --------------------------------------------------------------- 11.10 Cost Centre reports (three)

@@ -3,6 +3,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using Apex.Ledger;
 using Apex.Ledger.Reports;
+using Apex.Desktop.Services;
 using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Apex.Desktop.ViewModels;
@@ -27,7 +28,7 @@ public sealed partial class ReportSortFilterViewModel : ViewModelBase
     private readonly ReportsViewModel _report;
 
     /// <summary>The column title / heading for the sort-filter panel.</summary>
-    public string Title => "Sort & Filter — Alt+F12";
+    public string Title => IsBillRange ? "Range Filter — Alt+F12" : "Sort & Filter — Alt+F12";
 
     /// <summary>The report this panel views (its title, for the heading line).</summary>
     public string ReportTitle => _report.Title;
@@ -47,7 +48,111 @@ public sealed partial class ReportSortFilterViewModel : ViewModelBase
     /// than the feature being absent, because the operator now believes the list in front of them is filtered.
     /// The banner says so, and <see cref="Apply"/> below refuses instead of lying.</para>
     /// </summary>
-    public bool CannotSortOrFilter => !SupportsSortFilter;
+    public bool CannotSortOrFilter => !SupportsSortFilter && !IsBillRange;
+
+    // ---- Census 11.9 (wave 17, track mb; IV-512): the RANGE FILTER of the outstandings views ----
+
+    /// <summary>
+    /// True on the six outstandings views, where Alt+F12 is the vendor's <b>Range</b>: <i>"Press Alt+F12 (Range): to use
+    /// the Range Filter option to search the specific Vouchers"</i> (TallyPrime, help.tallysolutions.com/
+    /// outstandings-tally/, by content 2026-12-20). The panel then offers the bill fields the vendor's Tally.ERP 9 page
+    /// names — Date, Original Amount, Pending Amount, Ledger, Reference number — instead of sort and name.
+    /// </summary>
+    public bool IsBillRange => _report.SupportsOutstandingsOptions;
+
+    /// <summary>The sort-and-filter section is shown everywhere else.</summary>
+    public bool IsSortFilterMode => !IsBillRange;
+
+    /// <summary>True when Apply can act at all (the gate on the Apply button).</summary>
+    public bool CanApply => SupportsSortFilter || IsBillRange;
+
+    /// <summary>True where the rows are bills, so date, original amount and reference can be tested.</summary>
+    public bool ShowBillFields => IsBillRange && _report.ListsOutstandingBills;
+
+    /// <summary>True where more than one party can be listed.</summary>
+    public bool ShowLedgerField => IsBillRange && _report.RangeCanNameLedger;
+
+    [ObservableProperty] private string _dateFromText = string.Empty;
+    [ObservableProperty] private string _dateToText = string.Empty;
+    [ObservableProperty] private string _originalMinText = string.Empty;
+    [ObservableProperty] private string _originalMaxText = string.Empty;
+    [ObservableProperty] private string _pendingMinText = string.Empty;
+    [ObservableProperty] private string _pendingMaxText = string.Empty;
+    [ObservableProperty] private string _ledgerContains = string.Empty;
+    [ObservableProperty] private string _referenceContains = string.Empty;
+
+    private void SeedBillRange(BillRangeFilter r)
+    {
+        DateFromText = r.DateFrom is { } from ? ApexDate.Format(from) : string.Empty;
+        DateToText = r.DateTo is { } to ? ApexDate.Format(to) : string.Empty;
+        OriginalMinText = Text(r.OriginalMin);
+        OriginalMaxText = Text(r.OriginalMax);
+        PendingMinText = Text(r.PendingMin);
+        PendingMaxText = Text(r.PendingMax);
+        LedgerContains = r.LedgerContains ?? string.Empty;
+        ReferenceContains = r.ReferenceContains ?? string.Empty;
+
+        static string Text(decimal? v) => v is { } x ? x.ToString("0.##", CultureInfo.InvariantCulture) : string.Empty;
+    }
+
+    /// <summary>Validates every bound before anything is set; a refused value leaves the report as it was.</summary>
+    private void ApplyBillRange()
+    {
+        if (!Date(DateFromText, out var dateFrom) || !Date(DateToText, out var dateTo)) return;
+        if (dateFrom is { } f && dateTo is { } t && f > t)
+        {
+            Status = "Invalid range: the From date must be on/before the To date.";
+            return;
+        }
+        if (!Bounds("Original", OriginalMinText, OriginalMaxText, out var originalMin, out var originalMax)) return;
+        if (!Bounds("Pending", PendingMinText, PendingMaxText, out var pendingMin, out var pendingMax)) return;
+
+        var range = new BillRangeFilter
+        {
+            DateFrom = dateFrom,
+            DateTo = dateTo,
+            OriginalMin = originalMin,
+            OriginalMax = originalMax,
+            PendingMin = pendingMin,
+            PendingMax = pendingMax,
+            LedgerContains = string.IsNullOrWhiteSpace(LedgerContains) ? null : LedgerContains.Trim(),
+            ReferenceContains = string.IsNullOrWhiteSpace(ReferenceContains) ? null : ReferenceContains.Trim(),
+        };
+        _report.SetBillRange(range);
+        Status = range.IsEmpty ? "Cleared — showing every row." : "Applied — view updated.";
+
+        bool Date(string text, out DateOnly? value)
+        {
+            value = null;
+            if (string.IsNullOrWhiteSpace(text)) return true;
+            if (!ApexDate.TryParse(text, out var d))
+            {
+                Status = ApexDate.ErrorFor(text);
+                return false;
+            }
+            value = d;
+            return true;
+        }
+
+        bool Bounds(string name, string minText, string maxText, out decimal? min, out decimal? max)
+        {
+            max = null;
+            min = null;
+            if (!TryParseRupees(minText, out var lo) || !TryParseRupees(maxText, out var hi))
+            {
+                Status = $"Unrecognized {name} amount. Enter rupees (e.g. 1000 or 1000.50), or leave it blank.";
+                return false;
+            }
+            if (lo is { } l && hi is { } h && l.Amount > h.Amount)
+            {
+                Status = $"Invalid range: the {name} minimum must be less than or equal to the maximum.";
+                return false;
+            }
+            min = lo?.Amount;
+            max = hi?.Amount;
+            return true;
+        }
+    }
 
     /// <summary>The banner text shown when this report cannot be sorted or filtered.</summary>
     public string CannotSortOrFilterNote =>
@@ -105,6 +210,8 @@ public sealed partial class ReportSortFilterViewModel : ViewModelBase
         MinText = v.Min is { } lo ? FmtRupees(lo) : string.Empty;
         MaxText = v.Max is { } hi ? FmtRupees(hi) : string.Empty;
         NameContains = v.NameContains ?? string.Empty;
+
+        if (IsBillRange) SeedBillRange(_report.BillRange);
     }
 
     /// <summary>
@@ -115,6 +222,12 @@ public sealed partial class ReportSortFilterViewModel : ViewModelBase
     /// </summary>
     public void Apply()
     {
+        if (IsBillRange)
+        {
+            ApplyBillRange();
+            return;
+        }
+
         // 🔴 REFUSE BEFORE PARSING, NOT AFTER APPLYING. On a report kind the view does not act on, every line
         // below runs, ApplySortFilter passes the rows through unchanged, and the operator is told "Applied —
         // view updated". Saying nothing happened is the whole fix; see CannotSortOrFilter.
@@ -155,6 +268,13 @@ public sealed partial class ReportSortFilterViewModel : ViewModelBase
     /// <summary>Clears the panel back to the identity view (no sort, no filter) and re-projects the report.</summary>
     public void Clear()
     {
+        if (IsBillRange)
+        {
+            SeedBillRange(BillRangeFilter.None);
+            ApplyBillRange();
+            return;
+        }
+
         SelectedSortKey = FindKey(ReportSortKey.None);
         Ascending = true;
         MinText = string.Empty;

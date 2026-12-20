@@ -20569,6 +20569,8 @@
                             <Border Grid.Row="2" Background="White"
                                     BorderBrush="{StaticResource GridLine}" BorderThickness="1"
                                     Padding="16" VerticalAlignment="Top">
+                              <!-- The panel scrolls when it is taller than its window (focus brings a control into view). -->
+                              <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                               <StackPanel Spacing="14" MinWidth="300">
 
                                 <!-- RQ-1: period / as-of -->
@@ -20662,6 +20664,73 @@
                                   </ComboBox>
                                 </Grid>
 
+                                <!-- Census 11.13 / 11.9 (wave 17 mb, T2-206): the values of the outstandings views. "Press F12
+                                     (Configure) to set the values you want to view." (help.tallysolutions.com/
+                                     manage-receivables-outstanding-tally/); the captions are from the vendor's older
+                                     ERP 9 page; no TallyPrime page lists them (IV-508). -->
+                                <StackPanel Spacing="6" IsVisible="{Binding SupportsOutstandingsOptions}">
+                                  <TextBlock Text="Outstandings" FontWeight="Bold"
+                                             Foreground="{StaticResource BrandNavy}"/>
+                                  <!-- Two across: one under another, the last controls fell below a 768-high window. -->
+                                  <UniformGrid Columns="2" ColumnSpacing="8" RowSpacing="6">
+                                  <CheckBox Content="Include Post-Dated Transactions" MinHeight="0" Padding="8,2"
+                                            IsChecked="{Binding IncludePostDated, Mode=TwoWay}"
+                                            IsVisible="{Binding SupportsOutstandingsOptions}"
+                                            Foreground="{StaticResource BrandNavy}"/>
+                                  <CheckBox Content="Show Bills in Foreign Exchange" MinHeight="0" Padding="8,2"
+                                            IsChecked="{Binding ShowForeignExchange, Mode=TwoWay}"
+                                            IsVisible="{Binding ShowBillValues}"
+                                            Foreground="{StaticResource BrandNavy}"/>
+                                  <CheckBox Content="Show Opening Amount" MinHeight="0" Padding="8,2"
+                                            IsChecked="{Binding ShowOpeningAmount, Mode=TwoWay}"
+                                            IsVisible="{Binding ShowBillValues}"
+                                            Foreground="{StaticResource BrandNavy}"/>
+                                  <CheckBox Content="Show Due On" MinHeight="0" Padding="8,2"
+                                            IsChecked="{Binding ShowDueOn, Mode=TwoWay}"
+                                            IsVisible="{Binding ShowBillValues}"
+                                            Foreground="{StaticResource BrandNavy}"/>
+                                  <CheckBox Content="Show Overdue days / Age of Bill in Days" MinHeight="0" Padding="8,2"
+                                            IsChecked="{Binding ShowOverdueDays, Mode=TwoWay}"
+                                            IsVisible="{Binding ShowBillValues}"
+                                            Foreground="{StaticResource BrandNavy}"/>
+                                  <CheckBox Content="Show Qty Info in Detailed Format" MinHeight="0" Padding="8,2"
+                                            IsChecked="{Binding ShowQuantityInfo, Mode=TwoWay}"
+                                            IsVisible="{Binding ShowBillValues}"
+                                            Foreground="{StaticResource BrandNavy}"/>
+                                  <CheckBox Content="Show Narrations also" MinHeight="0" Padding="8,2"
+                                            IsChecked="{Binding ShowBillNarrations, Mode=TwoWay}"
+                                            IsVisible="{Binding ShowBillValues}"
+                                            Foreground="{StaticResource BrandNavy}"/>
+                                  </UniformGrid>
+                                  <TextBlock Text="Qty Info and Narrations show under a bill whose details are open (Enter on the bill). Order numbers are not offered: a voucher here does not store one."
+                                             IsVisible="{Binding ShowBillValues}"
+                                             FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap" MaxWidth="360"/>
+                                  <TextBlock Text="The values of each bill are offered bill-wise (Ctrl+F8)."
+                                             IsVisible="{Binding ShowBillValuesHint}"
+                                             FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap" MaxWidth="360"/>
+                                  <Grid ColumnDefinitions="150,*" IsVisible="{Binding ShowRangeOfBills}">
+                                    <TextBlock Grid.Column="0" Text="Range of Bills to show" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <ComboBox Grid.Column="1" x:Name="RangeOfBillsCombo" HorizontalAlignment="Stretch" FontSize="13"
+                                              ItemsSource="{Binding RangeOfBillsOptions}"
+                                              SelectedItem="{Binding SelectedRangeOfBills, Mode=TwoWay}"/>
+                                  </Grid>
+                                  <Grid ColumnDefinitions="150,*" IsVisible="{Binding SupportsOutstandingsOptions}">
+                                    <TextBlock Grid.Column="0" Text="Appearance of Names" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <ComboBox Grid.Column="1" x:Name="NameStyleCombo" HorizontalAlignment="Stretch" FontSize="13"
+                                              ItemsSource="{Binding NameStyleOptions}"
+                                              SelectedItem="{Binding SelectedNameStyle, Mode=TwoWay}"/>
+                                  </Grid>
+                                  <Grid ColumnDefinitions="150,*" IsVisible="{Binding SupportsOutstandingsOptions}">
+                                    <TextBlock Grid.Column="0" Text="Sorting Method" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <ComboBox Grid.Column="1" x:Name="BillSortingCombo" HorizontalAlignment="Stretch" FontSize="13"
+                                              ItemsSource="{Binding SortingOptions}"
+                                              SelectedItem="{Binding SelectedSorting, Mode=TwoWay}"/>
+                                  </Grid>
+                                </StackPanel>
+
                                 <Grid ColumnDefinitions="*,Auto">
                                   <TextBlock Grid.Column="0" Text="{Binding Status}"
                                              IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
@@ -20672,6 +20741,7 @@
                                           Click="OnApplyReportConfigClick"/>
                                 </Grid>
                               </StackPanel>
+                              </ScrollViewer>
                             </Border>
                           </Grid>
                         </DataTemplate>
@@ -22910,6 +22980,62 @@
                                      Apply, and learn only afterwards that the panel does not act here. A
                                      control that cannot do anything must not accept input. Clear stays enabled:
                                      it is not a claim, and resetting to the identity view is always valid. -->
+                                <!-- Census 11.9 (wave 17 mb, IV-512): on the outstandings views Alt+F12 is the vendor's
+                                     Range Filter over the bill fields. Every bound is inclusive; blank = no bound. -->
+                                <StackPanel Spacing="8" IsVisible="{Binding IsBillRange}">
+                                  <TextBlock Text="Range of bills" FontWeight="Bold"
+                                             Foreground="{StaticResource BrandNavy}"/>
+                                  <Grid IsVisible="{Binding ShowBillFields}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Date from" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding DateFromText, Mode=TwoWay}"
+                                             x:Name="BillRangeDateFromText" PlaceholderText="dd-MMM-yyyy"/>
+                                  </Grid>
+                                  <Grid IsVisible="{Binding ShowBillFields}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Date to" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding DateToText, Mode=TwoWay}"
+                                             x:Name="BillRangeDateToText" PlaceholderText="dd-MMM-yyyy"/>
+                                  </Grid>
+                                  <Grid IsVisible="{Binding ShowBillFields}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Original min" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding OriginalMinText, Mode=TwoWay}"
+                                             x:Name="BillRangeOriginalMinText" PlaceholderText="rupees (blank = no bound)"/>
+                                  </Grid>
+                                  <Grid IsVisible="{Binding ShowBillFields}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Original max" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding OriginalMaxText, Mode=TwoWay}"
+                                             x:Name="BillRangeOriginalMaxText" PlaceholderText="rupees (blank = no bound)"/>
+                                  </Grid>
+                                  <Grid IsVisible="{Binding IsBillRange}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Pending min" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding PendingMinText, Mode=TwoWay}"
+                                             x:Name="BillRangePendingMinText" PlaceholderText="rupees (blank = no bound)"/>
+                                  </Grid>
+                                  <Grid IsVisible="{Binding IsBillRange}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Pending max" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding PendingMaxText, Mode=TwoWay}"
+                                             x:Name="BillRangePendingMaxText" PlaceholderText="rupees (blank = no bound)"/>
+                                  </Grid>
+                                  <Grid IsVisible="{Binding ShowLedgerField}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Ledger has" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding LedgerContains, Mode=TwoWay}"
+                                             x:Name="BillRangeLedgerContains" PlaceholderText="part of the name or alias"/>
+                                  </Grid>
+                                  <Grid IsVisible="{Binding ShowBillFields}" ColumnDefinitions="130,*">
+                                    <TextBlock Grid.Column="0" Text="Reference has" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                               VerticalAlignment="Center" Foreground="{StaticResource BrandNavy}"/>
+                                    <TextBox Grid.Column="1" Text="{Binding ReferenceContains, Mode=TwoWay}"
+                                             x:Name="BillRangeReferenceContains" PlaceholderText="part of the reference"/>
+                                  </Grid>
+                                </StackPanel>
+
+                                <StackPanel Spacing="14" IsVisible="{Binding IsSortFilterMode}">
                                 <TextBlock Text="Sort" FontWeight="Bold"
                                            Foreground="{StaticResource BrandNavy}"/>
                                 <Grid>
@@ -22973,6 +23099,7 @@
                                            IsEnabled="{Binding SupportsSortFilter}"
                                            PlaceholderText="substring (blank = all)"/>
                                 </Grid>
+                                </StackPanel>
 
                                 <Grid ColumnDefinitions="*,Auto,Auto">
                                   <TextBlock Grid.Column="0" Text="{Binding Status}"
@@ -22982,7 +23109,7 @@
                                   <Button Grid.Column="1" Content="Clear" Padding="14,6" Margin="0,0,8,0"
                                           Click="OnClearReportSortFilterClick"/>
                                   <Button Grid.Column="2" Content="Apply (Ctrl+A)" Padding="14,6"
-                                          IsEnabled="{Binding SupportsSortFilter}"
+                                          IsEnabled="{Binding CanApply}"
                                           Background="{StaticResource BrandNavy}" Foreground="White"
                                           Click="OnApplyReportSortFilterClick"/>
                                 </Grid>
