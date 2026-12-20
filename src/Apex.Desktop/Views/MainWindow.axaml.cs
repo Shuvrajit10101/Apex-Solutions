@@ -2665,8 +2665,6 @@ public partial class MainWindow : Window
         if (sender is TextBox box) box.Focus();
     }
 
-    /// <summary>Census 4.17 clause (1) — the caret goes to the convert chooser's amount box as it opens, so the
-    /// operator can re-enter the amount at once (Up/Down still move the type highlight; see OnKeyDown).</summary>
     /// <summary>One key on the Columnar options step (see its arm in <see cref="OnKeyDown"/>).</summary>
     private void OnColumnarOptionsKey(MainWindowViewModel vm, KeyEventArgs e)
     {
@@ -2731,6 +2729,9 @@ public partial class MainWindow : Window
                 row.BringIntoView();
     }, DispatcherPriority.Background);
 
+    /// <summary>Census 4.17 clause (1) — the caret goes to the convert chooser's amount box as it opens, so the
+    /// operator can re-enter the amount at once (Up/Down still move the type highlight; see OnKeyDown). The Columnar
+    /// options step's account box opens the same way.</summary>
     private void OnConvertMemoAmountAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
         if (sender is TextBox box)
