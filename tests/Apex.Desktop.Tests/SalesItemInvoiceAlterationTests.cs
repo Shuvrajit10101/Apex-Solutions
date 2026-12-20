@@ -196,7 +196,55 @@ public sealed class SalesItemInvoiceAlterationTests
         Assert.Empty(k.Reload().Company.Vouchers);
     }
 
+    /// <summary>A discounted line allocated across two lots posts one line per lot, and each lot keeps the keyed terms.</summary>
+    [Fact]
+    public void A_discounted_line_split_across_batches_keeps_its_terms_on_every_lot()
+    {
+        using var k = new MaBook("salesplitlots");
+        SeedPriceList(k);
+        var c = k.Book.Company;
+        c.MaintainBatchwiseDetails = true;
+        c.FindStockItem(k.BoltId)!.MaintainInBatches = true;
+        foreach (var lot in new[] { "B-1", "B-2" })
+            new BatchService(c).CreateBatch(k.BoltId, lot);
+        var entry = k.NewInvoice(VoucherBaseType.Sales);
+        MaBook.Key(entry, 0, k.BoltId, "3", null, "DN/7", "LOT/A").SetBatchAllocations(
+            new[] { new BatchAllocation("B-1", 1m, null), new BatchAllocation("B-2", 2m, null) });
+        var id = k.Accept(entry);
+        var expected = new[] { "1 @ 1141.98 (1234.57 less 7.5)", "2 @ 1141.98 (1234.57 less 7.5)" };
+        var before = k.Reload().Company;
+        Assert.Equal(expected, Terms(before, id));
+
+        var (open, _) = k.Alter(id);
+        Assert.False(open.IsRefused, open.Refusal);
+        Assert.True(open.Entry!.AcceptAlteration(), open.Entry.Message);
+        Assert.Equal(CanonicalXml.Export(before), CanonicalXml.Export(k.Reload().Company));
+    }
+
     // ================================================================ what stays refused
+
+    /// <summary>IV-502: an edit that gives the invoice a GST rate it did not carry is refused, and the sentence names the
+    /// edit. It used to blame a rate master nobody had touched. A line at a rate it already carries is accepted.</summary>
+    [Fact]
+    public void Adding_a_line_at_another_gst_rate_is_refused_by_a_sentence_that_names_the_edit()
+    {
+        using var k = new MaBook("salerateadd");
+        var entry = k.NewInvoice(VoucherBaseType.Sales);
+        MaBook.Key(entry, 0, k.BoltId, "3", "411.17");
+        var id = k.Accept(entry);
+        var export = CanonicalXml.Export(k.Reload().Company);
+
+        var (open, _) = k.Alter(id);
+        MaBook.Key(open.Entry!, 1, k.NutId, "2", "19.93");
+        Assert.False(open.Entry!.AcceptAlteration());
+        Assert.Contains("a line at another GST rate added", open.Entry.Message!, StringComparison.Ordinal);
+        Assert.Equal(export, CanonicalXml.Export(k.Reload().Company));
+
+        (open, _) = k.Alter(id);
+        MaBook.Key(open.Entry!, 1, k.BoltId, "2", "19.93");
+        Assert.True(open.Entry!.AcceptAlteration(), open.Entry.Message);
+        Assert.Equal(2, k.Reload().Company.FindVoucher(id)!.InventoryLines.Count);
+    }
 
     [Fact]
     public void A_sale_with_a_live_irn_is_still_refused()

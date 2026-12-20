@@ -221,14 +221,17 @@ public sealed class ItemInvoiceTrackingCarryTests
         Assert.Equal(pending, k.BillsPendingOf(k.Reload().Company));
     }
 
-    /// <summary>The POS grid shows neither column, so a bill that carries a number (an import) is refused by name.</summary>
+    /// <summary>The POS grid shows neither column, nor a discount, so a bill that carries one (an import) is refused by
+    /// name. The last row carries a list rate of 444.51 less 7.5%.</summary>
     [Theory]
     [InlineData("NOTE/7", null, "Tracking No. 'NOTE/7'")]
     [InlineData(null, "LOT/A", "Cost Tracking No. 'LOT/A'")]
+    [InlineData(null, null, "7.5% discount off a list rate")]
     public void A_pos_bill_carrying_a_number_its_grid_cannot_show_is_refused_by_name(
         string? tracking, string? lot, string named)
     {
         using var k = new MaBook("trkpos" + (lot ?? "t").Replace("/", ""));
+        var discounted = tracking is null && lot is null;
         var c = k.Book.Company;
         var pos = new VoucherType(Guid.NewGuid(), "Sales (POS)", VoucherBaseType.Sales, useForPos: true,
             posConfig: new PosConfig());
@@ -244,7 +247,8 @@ public sealed class ItemInvoiceTrackingCarryTests
             inventoryLines: new[]
             {
                 new VoucherInventoryLine(k.BoltId, c.MainLocation!.Id, 3m, Money.FromRupees(411.17m),
-                    StockDirection.Outward, trackingNumber: tracking, costTrackingNumber: lot),
+                    StockDirection.Outward, trackingNumber: tracking, costTrackingNumber: lot,
+                    listRate: discounted ? Money.FromRupees(444.51m) : null, discountPercent: discounted ? 7.5m : null),
             },
             posTenders: new[] { new PosTender(PosTenderType.Cash, till.Id, amount, Tendered: amount, Change: Money.Zero) }));
         k.Save();

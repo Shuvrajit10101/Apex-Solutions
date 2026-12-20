@@ -1418,11 +1418,11 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
         if (!VoucherAlterationDerivedLegs.TaxHeadSignature(existing.Lines)
                 .SequenceEqual(VoucherAlterationDerivedLegs.TaxHeadSignature(built.EntryLines)))
         {
-            Message = "The GST this bill would now be taxed under is not the shape it was posted with — the tax "
-                    + "heads or their rates have moved since (a rate master, an item's HSN, or the place of "
-                    + "supply). Alter re-computes the AMOUNT of a posted tax leg, never which legs there are, "
-                    + "because the GST returns read the stamped figures. Correct the master, or raise a credit "
-                    + "note and a fresh bill.";
+            Message = "The GST this bill would now be taxed under is not the shape it was posted with. Either this "
+                    + "screen changed it (a line at another GST rate added, or the last line at a rate removed), or a "
+                    + "rate or HSN master moved after posting. Alter re-computes the AMOUNT of a posted tax leg, never "
+                    + "which legs there are, because the GST returns read the stamped figures. Undo the change or "
+                    + "correct the master, or raise a credit note and a fresh bill.";
             return false;
         }
 

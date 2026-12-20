@@ -5372,9 +5372,9 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Before, a Batch/Lot or Cost Tracking No. typed on a value-only row vanished on accept. (1) **Cost Tracking No.** is now stored, and the amount is more revenue on that lot in Item Cost Analysis, with no quantity. It is shown again when the note is altered. (2) **Batch/Lot** is refused by name: no goods move, so there is no lot to record. (3) **Tracking No.** needs nothing: that box is offered on Purchase and Sales invoices only, never on a debit note. A value-only line imported with a batch or tracking number is refused by name when opened for alteration. |
 | **Tests** | `InventoryCostingTrackingReportTests.A_price_revision_on_a_lot_adds_its_revenue_and_no_quantity` (mutation F2, the old skip restored, reddens it) and the mixed-note Desktop test named in IV-496 (mutations F3a batch refusal off, F3b number dropped on accept, F3c number dropped on re-open, each redden it). |
 
-## 2AX. ADDED 2026-12-19 — WAVE 17 TRACK `ma`: ALTERING A SALES ITEM INVOICE AND A SALES ACCOUNTING INVOICE (T2-11, T2-199), AND THE TRACKING NUMBERS ALTERATION DROPPED (T2-203) (census 5.1, 11.9, 11.13; IV-498..IV-501)
+## 2AX. ADDED 2026-12-19 — WAVE 17 TRACK `ma`: ALTERING A SALES ITEM INVOICE AND A SALES ACCOUNTING INVOICE (T2-11, T2-199), AND THE TRACKING NUMBERS ALTERATION DROPPED (T2-203) (census 5.1, 11.9, 11.13; IV-498..IV-502)
 
-> **This track's block is IV-498..IV-507**, assigned by the wave-17 build task. IV-498..IV-501 are used. **Schema v74 is
+> **This track's block is IV-498..IV-507**, assigned by the wave-17 build task. IV-498..IV-502 are used. **Schema v74 is
 > taken:** `voucher_inventory_lines.list_rate_paisa` and `discount_percent_millis`, both nullable, nothing back-filled.
 >
 > **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-19: `help.tallysolutions.com/manage-receivables-outstanding-tally/`
@@ -5417,6 +5417,15 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | Opens the voucher in alteration mode, with no voucher type excluded. The sentence is in the Payables section too. |
 | **What we ship** | Sales: the service rows are editable and the party leg, its tax and its default bill are re-derived from them, so the party total cannot be moved off the rows. A moved GST rate is refused by name, as on an item invoice. A cost-centre, bank or currency detail that grid cannot show (an import can carry one) is refused by name. **Purchase accounting invoices are still refused by name:** their TDS and reverse-charge legs need an inverse of their own. |
 | **Tests** | `SalesAccountingInvoiceAlterationTests`; the purchase refusal is `VoucherAlterRefusalTests.A_Purchase_accounting_invoice_is_refused_with_its_own_message`. |
+
+### IV-502 · **An alteration that changes which GST legs an invoice has is refused** (wave 17, track ma review, T2-11, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: open gap, ours. Area: VCH / GST. Older than this track on purchase invoices and POS bills; the sales invoices inherit it.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode; the page above states no limit on what may then be changed. |
+| **What we ship** | Amounts, quantities, rates, discounts and lines at a GST rate the invoice already carries can be altered. Adding a line at another GST rate, removing the last line at a rate, or moving to a party in another state is refused, because the same check that stops a moved rate master from restating a filed figure compares the tax heads and rates of the whole invoice. The refusal used to say only that a master had moved, which is false for these edits and told the operator to change the master; it now names both causes. |
+| **Tests** | `SalesItemInvoiceAlterationTests.Adding_a_line_at_another_gst_rate_is_refused_by_a_sentence_that_names_the_edit`. |
 
 ## 3. Grouped by area
 
