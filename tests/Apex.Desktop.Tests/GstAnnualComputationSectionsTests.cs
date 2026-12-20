@@ -56,11 +56,11 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
         catch (UnauthorizedAccessException) { }
     }
 
-    private Company Reload()
+    private Company Reload(string name = Name)
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         var fresh = new CompanyStorage(_dir);
-        return fresh.Load(fresh.ListCompanies().Single(e => e.Name == Name));
+        return fresh.Load(fresh.ListCompanies().Single(e => e.Name == name));
     }
 
     private static string F(GstAnnualFigures f) => string.Join("|", new[] { f.Taxable, f.Igst, f.Cgst, f.Sgst, f.Cess }
@@ -222,6 +222,84 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
             ["04-Sep Sales: Cancelled", "05-Sep Sales: Optional", "06-Sep Payment: No GST in this voucher", "07-Sep Delivery Note: Stock or order voucher"],
             Reasons(GstAnnualVoucherLine.NotRelevant));
         Assert.Equal(8, Reasons(GstAnnualVoucherLine.HsnNotApplicable).Length);   // the ISD receipt, six reversals, the reclaim
+    }
+
+    /// <summary>The shapes the main book does not hold, on their own reloaded book: an import of services and an inter-State
+    /// reverse charge (the two ITC rows and the Inter-State supply type), an outward reverse-charge supply and a taxed
+    /// advance (uncertain, each with its reason), and an invoice whose freight tax is on no HSN/SAC row (incomplete).</summary>
+    [Fact]
+    public void Import_of_services_inter_state_reverse_charge_advance_and_part_taxed_hsn_stand_where_they_should()
+    {
+        const string other = "Annual Shapes Co";
+        var c = CompanyFactory.CreateSeeded(other, FyFrom);
+        Fill(c);
+        var ledgers = new LedgerService(c);
+        Ledger.Domain.Ledger L(string name) => c.Ledgers.Single(l => l.Name == name);
+        Ledger.Domain.Ledger Add(string name, string group, bool dr, StockItemGstDetails? block = null)
+        {
+            var l = new Ledger.Domain.Ledger(Guid.NewGuid(), name, c.FindGroupByName(group)!.Id, Money.Zero, dr) { SalesPurchaseGst = block };
+            c.AddLedger(l);
+            return l;
+        }
+        static StockItemGstDetails Sac(string code, int rate, bool reverseCharge = false) => new()
+        {
+            HsnSac = code, Taxability = GstTaxability.Taxable, RateBasisPoints = rate, SupplyType = GstSupplyType.Services,
+            ReverseChargeApplicable = reverseCharge,
+        };
+        void Post(VoucherBaseType type, DateOnly date, Ledger.Domain.Ledger party, IEnumerable<EntryLine> lines,
+            VoucherInventoryLine[]? stock = null, Guid? id = null) =>
+            ledgers.Post(new Voucher(id ?? Guid.NewGuid(), c.VoucherTypes.First(t => t.BaseType == type).Id, date, lines.ToList(),
+                number: 900 + date.Day, partyId: party.Id, inventoryLines: stock ?? []));
+        void Inward(DateOnly date, Ledger.Domain.Ledger expense, Ledger.Domain.Ledger supplier, decimal value, RcmService.SupplyKind kind)
+        {
+            var rcm = new RcmService(c).BuildReverseCharge(new Money(value), null, expense, supplier.PartyGst, date, kind);
+            Post(VoucherBaseType.Purchase, date, supplier, new EntryLine[]
+            { new(expense.Id, new Money(value), DrCr.Debit), new(supplier.Id, new Money(value), DrCr.Credit) }.Concat(rcm.Lines));
+        }
+
+        Inward(new DateOnly(2025, 11, 1), Add("Software Import", "Indirect Expenses", true, Sac("998314", 1800)), L("Dubai Buyer"),
+            1_000.01m, RcmService.SupplyKind.ImportOfServices);
+        Inward(new DateOnly(2025, 11, 2), L("Legal Fees"), L("Surat Vendor"), 2_000.02m, RcmService.SupplyKind.Domestic);
+        var pune = L("Pune Buyer");
+        Post(VoucherBaseType.Sales, new DateOnly(2025, 11, 3), pune, new EntryLine[]
+        {
+            new(pune.Id, new Money(700.07m), DrCr.Debit),
+            new(Add("Haulage", "Sales Accounts", false, Sac("996791", 500, reverseCharge: true)).Id, new Money(700.07m), DrCr.Credit),
+        });
+        var receipt = Guid.NewGuid();
+        var advance = new AdvanceReceiptService(c).BuildAdvanceReceipt(receipt, true, new Money(100.05m), 1800, false, Maharashtra);
+        Post(VoucherBaseType.Receipt, new DateOnly(2025, 11, 4), pune, new EntryLine[]
+        { new(L("Bank").Id, new Money(118.06m), DrCr.Debit), new(pune.Id, new Money(118.06m), DrCr.Credit) }.Concat(advance.TaxLines), id: receipt);
+        var tax = new GstService(c).ComputeInvoiceTax([new(new Money(400.04m), 1800), new(new Money(50.05m), 500)], false, GstTaxDirection.Output);
+        Post(VoucherBaseType.Sales, new DateOnly(2025, 11, 5), pune, new EntryLine[]
+        {
+            new(pune.Id, new Money(450.09m + tax.TotalTax.Amount), DrCr.Debit), new(L("Goods Sales").Id, new Money(400.04m), DrCr.Credit),
+            new(Add("Freight Out", "Indirect Incomes", false, Sac("996511", 500)).Id, new Money(50.05m), DrCr.Credit),
+        }.Concat(tax.TaxLines), [new(c.StockItems.Single(i => i.Name == "Widget Std").Id, c.MainLocation!.Id, 1m, new Money(400.04m))]);
+        new CompanyStorage(_dir).Save(c);
+
+        c = Reload(other);
+        IReadOnlyList<GstAnnualContribution> Of(GstAnnualSection s) =>
+            GstAnnualComputation.Contributions(c, FyFrom, FyTo, GstRegistration.PrimaryId, s);
+        var credit = GstAnnualComputation.CategoryRows(GstAnnualSection.ItcAvailed, Of(GstAnnualSection.ItcAvailed));
+        Assert.Equal("0.00|180.00|0.00|0.00|0.00", F(credit.Single(r => r.Category == GstAnnualCategory.ImportOfServices).Figures));
+        Assert.Equal("0.00|360.00|900.00|900.00|0.00", F(credit.Single(r => r.Category == GstAnnualCategory.ReverseChargeItc).Figures));
+        Assert.Equal(["Inter-State=0.00|540.00|0.00|0.00|0.00", "Intra-State=0.00|0.00|900.00|900.00|0.00"],
+            GstAnnualComputation.Breakup(GstAnnualSection.InwardReverseCharge, Of(GstAnnualSection.InwardReverseCharge))
+                .Select(r => $"{r.Caption}={F(r.Figures)}").ToArray());
+        var ret = Gstr9.Build(c, FyFrom, FyTo, GstRegistration.PrimaryId);
+        foreach (var s in Enum.GetValues<GstAnnualSection>())
+            Assert.Equal(F(GstAnnualComputation.AnnualFigures(ret, s)), F(GstAnnualComputation.Sum(Of(s))));
+        Assert.Equal(
+            [
+                "01-Nov Included Included ", "02-Nov Included Included ",
+                "03-Nov Uncertain NotApplicable Reverse-charge supply: not carried to this return",
+                "04-Nov Uncertain NotApplicable Tax on this voucher type is not carried to this return",
+                "05-Nov Included Incomplete Part of the tax has no HSN/SAC",
+            ],
+            GstAnnualComputation.Vouchers(c, new DateOnly(2025, 11, 1), new DateOnly(2025, 11, 30), GstRegistration.PrimaryId)
+                .Where(e => e.VoucherType != "GST Stat Adjustment")
+                .Select(e => $"{e.Date.ToString("dd-MMM", CultureInfo.InvariantCulture)} {e.Status} {e.HsnStatus} {e.Reason}").ToArray());
     }
 
     /// <summary>The filed GSTR-9 JSON for both registrations is the one the base commit ea200f4d writes for this same book.
