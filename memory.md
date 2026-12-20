@@ -3345,3 +3345,34 @@ Supply on HSN rows; holds 6.12), `T2-202` LOW (e-Way residuals L1-L4 on a mixed 
 (list-rate column, a migration) unblocks `T2-199` and helps 5.1; with `T2-206` it regrades 11.13. **v74 is the next free
 migration.** Evidence: `Apex-Review-Artifacts/w16land/census.md`. ⚠️ Four parallel Desktop gates exhausted this machine:
 run one gate at a time under `.apex-cache/gate.lock`, and run review agents one after another.
+
+## 2026-12-20 — PLAN WAVE 17 (A12): FOUR TRACKS LANDED (PRs #236-#239), CENSUS GRADED — `C=88` UNCHANGED, SCHEMA **v74**
+
+**▶ WHAT LANDED** (all merged before this census; `origin/main` `6300ffb`). `md` (the Memorandum Register's columnar
+options step, the report highlight on every report, e-Way mixed-note valuation, the engine's post-dated memo guard;
+`IV-528`..`IV-532`) **PR #239**, merge `d43acbc`. `mc` (GST Annual Computation: Total Vouchers, category rows, place of
+supply, Table 7, HSN/SAC columns; `IV-518`..`IV-525`) **PR #238**, merge `6b51591`. `mb` (outstandings F12 values, Alt+F12
+Range, F5 and Ctrl+F8 on Group Outstandings; `IV-508`..`IV-513`) **PR #237**, merge `34d4055`. `ma` (sales item and
+accounting invoices alterable on their list rate and discount, tracking numbers kept; **schema v74**; `IV-498`..`IV-502`)
+**PR #236**, merge `6300ffb`. Verdicts READY (`Apex-Review-Artifacts/w17-verify-*.json`, `w17land/check.json`).
+**`main` gate, local and on all three CI legs: 907/3303/507/5873**, 0 failed, 0 skipped.
+
+**▶ GRADES (A12's, on `main` `6300ffb`).** Awk before and after: **`TOTAL rows=219 C=88 P=126 A=5 U=0 sum=219`**.
+**NO ROW MOVED. The builder's `COMPLETE` proposal on 4.17 is REFUSED:** the vendor says *"Select the required voucher type
+and make the necessary changes."* when converting a memo, and ours takes only a new amount (`T2-215`). **Held `PARTIAL`:**
+5.1 (purchase accounting invoice, TCS-bearing sale, a change of GST legs), 6.12 (GSTR-9 omits advances and outward reverse
+charge; missing rows), 11.9, 11.13 (only `T2-199`/`T2-214` is left).
+
+**▶ T2 REGISTER.** **Closed:** `T2-11`, `T2-195`, `T2-198`, `T2-200`, `T2-201`, `T2-202`, `T2-203`, `T2-204`, `T2-205`,
+`T2-206`. **Narrowed, still open:** `T2-199` MEDIUM. **Filed:** `T2-208` **HIGH, pre-existing, a filed figure** (a
+Taxable-at-0% item takes a share of another item's tax in GSTR-1 Table 12; EWB-01 states rate 18 on it; INV-01 unmeasured),
+`T2-209` **HIGH, pre-existing, a filed field** (a branch's local B2B invoice is filed with the first registration's State as
+place of supply), `T2-210` MEDIUM (Table 12 / Table 17 omit a service ledger's value on an item invoice), `T2-211` MEDIUM
+(GSTR-9 lacks advances and outward reverse charge; holds 6.12), `T2-212` MEDIUM (SEZ, deemed export, import of goods, Rule
+39, Ctrl+J lists, liability adjustment; holds 6.12), `T2-213` MEDIUM (`IV-502`), `T2-214` MEDIUM (purchase accounting invoice
+and TCS-bearing sale alteration; holds 11.13 with `T2-199`), `T2-215` MEDIUM (memo conversion edits, Effective Date; holds
+4.17), and LOW `T2-216`..`T2-221` (outstandings, print cuts, sales alteration and import, annual computation, columnar, e-Way).
+
+**▶ NEXT.** Cut wave 18. `T2-208` and `T2-209` first (filed returns), then `T2-210`. Cheapest row moves: `T2-215` (one clause
+holds 4.17) and `T2-214` with `T2-199` (one clause holds 11.13). **v75 is the next free migration.** Evidence:
+`Apex-Review-Artifacts/w17land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
