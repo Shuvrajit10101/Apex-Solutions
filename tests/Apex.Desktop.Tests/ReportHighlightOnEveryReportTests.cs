@@ -14,6 +14,8 @@ using Apex.Desktop.Services;
 using Apex.Desktop.Tests.Fixtures;
 using Apex.Desktop.ViewModels;
 using Apex.Desktop.Views;
+using Apex.Ledger;
+using Apex.Ledger.Domain;
 using Apex.Ledger.Services;
 using Xunit;
 
@@ -51,6 +53,57 @@ public sealed class ReportHighlightOnEveryReportTests : IDisposable
         _w.Close();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>T2-195 (1) as filed: a long Bills Receivable, where Enter acted on a bill scrolled off the pane. The
+    /// fixture company has no open bills, so this one is its own book: 60 bills of one debtor.</summary>
+    [AvaloniaFact]
+    public void Enter_on_a_long_bills_receivable_acts_on_a_bill_the_operator_sees()
+    {
+        const string name = "Md Long Bills Co";
+        var storage = new CompanyStorage(_dir);
+        var made = new MainWindowViewModel(storage) { NewCompanyName = name };
+        made.CreateCompany();
+        var c = made.Company!;
+        var orbit = new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), "Orbit Traders",
+            c.FindGroupByName("Sundry Debtors")!.Id, Money.Zero, true, maintainBillByBill: true);
+        var sales = new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), "Sales Md",
+            c.FindGroupByName("Sales Accounts")!.Id, Money.Zero, false);
+        c.AddLedger(orbit);
+        c.AddLedger(sales);
+        for (var i = 1; i <= 60; i++)
+        {
+            var amount = Money.FromRupees(100.01m + i);
+            new LedgerService(c).Post(new Voucher(Guid.NewGuid(), c.FindVoucherTypeByName("Journal")!.Id,
+                c.BooksBeginFrom.AddDays(i), new[]
+                {
+                    new EntryLine(orbit.Id, amount, DrCr.Debit, billAllocations: new[]
+                        { new BillAllocation(BillRefType.NewRef, $"B-{i:00}", amount) }),
+                    new EntryLine(sales.Id, amount, DrCr.Credit),
+                }));
+        }
+        storage.Save(c);
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+        _vm.ShowCompanySelect();
+        _vm.Menu.First(m => m.Label == name).Activate();
+        Pump();
+        _vm.OpenReport(ReportKind.ReceivablesOutstanding);
+        Pump();
+        var r = _vm.Reports!;
+        for (var i = 0; i < 50; i++) Key(PhysicalKey.ArrowDown);
+        var bill = r.SelectedMatrixRow!;
+        Assert.NotEqual(Guid.Empty, bill.BillLedgerId);
+        Assert.Null(Fault(bill));
+
+        Key(PhysicalKey.Enter);
+        Assert.True(r.PayrollRows[r.PayrollRows.IndexOf(bill) + 1].IsBillTransaction);
+        Assert.Null(Fault(bill));
+        Key(PhysicalKey.ArrowDown);                // onto the detail just shown: it scrolls in too
+        Assert.Null(Fault(r.SelectedMatrixRow!));
+        Assert.True(r.SelectedMatrixRow!.IsBillTransaction);
+        for (var i = 0; i < 60; i++) Key(PhysicalKey.ArrowUp);
+        Assert.Null(Fault(r.PayrollRows.First(x => !x.IsTotal)));
     }
 
     private void Pump() { _w.UpdateLayout(); Dispatcher.UIThread.RunJobs(); _w.UpdateLayout(); }
@@ -94,7 +147,7 @@ public sealed class ReportHighlightOnEveryReportTests : IDisposable
         {
             _vm.OpenReport(kind);
             Pump();
-            if (_vm.Reports is not { } r || !_vm.IsLiveReportPage) continue;
+            if (_vm.Reports is not { } r || !_vm.IsLiveReportPage || r.Kind != kind) continue;
             if (!HasALine(r)) { Assert.Null(r.HighlightedLine); continue; }
 
             Key(PhysicalKey.ArrowDown);
@@ -118,8 +171,8 @@ public sealed class ReportHighlightOnEveryReportTests : IDisposable
 
         Assert.True(faults.Count == 0, string.Join(Environment.NewLine, faults));
         // Anti-vacuity: the kinds T2-195 names, drawn without a ListBox, were reached, and some had to scroll.
-        Assert.Superset(new HashSet<ReportKind> { ReportKind.GodownSummary, ReportKind.VatComputation,
-            ReportKind.CstFormsReceivable, ReportKind.ReceivablesOutstanding, ReportKind.Payslip }, plain.ToHashSet());
+        Assert.Empty(new[] { ReportKind.GodownSummary, ReportKind.VatComputation, ReportKind.CstFormsReceivable,
+            ReportKind.CostCentreBreakup, ReportKind.Payslip }.Except(plain));
         Assert.True(scrolled >= 5, $"only {scrolled} plain reports overflowed the window");
     }
 
@@ -147,8 +200,10 @@ public sealed class ReportHighlightOnEveryReportTests : IDisposable
         Key(PhysicalKey.ArrowDown);                // a single-column row is highlighted first
         Key(PhysicalKey.C, RawInputModifiers.Alt);
         Key(PhysicalKey.A, RawInputModifiers.Control);
+        Key(PhysicalKey.Escape);                   // the panel stays up after adding; back to the report
         var r = _vm.Reports!;
         Assert.True(r.IsComparative);
+        Assert.Equal(Screen.Report, _vm.CurrentScreen);
 
         Key(PhysicalKey.Enter);                    // nothing is highlighted on the comparative grid
         Assert.Equal(Screen.Report, _vm.CurrentScreen);
@@ -175,11 +230,11 @@ public sealed class ReportHighlightOnEveryReportTests : IDisposable
     [AvaloniaFact]
     public void Rebuilding_a_matrix_report_leaves_no_highlight()
     {
-        _vm.OpenReport(ReportKind.ReceivablesOutstanding);
+        _vm.OpenReport(ReportKind.PaySheet);
         Pump();
         Key(PhysicalKey.ArrowDown);
         Assert.Single(Painted());
-        _vm.Reports!.Show(ReportKind.ReceivablesOutstanding);
+        _vm.Reports!.Show(ReportKind.PaySheet);
         Pump();
         Assert.Null(_vm.Reports!.HighlightedLine);
         Assert.Empty(Painted());

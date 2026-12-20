@@ -6217,11 +6217,17 @@ public sealed partial class ReportsViewModel : ViewModelBase
         : Math.Clamp(at + Math.Sign(direction), 0, count - 1);
 
     /// <summary>A row the report arrows stop on: anything that drills, and every content line that is not a total,
-    /// a heading or a blank spacer. An inventory or tax report's line has its text in the Col cells alone.</summary>
-    public static bool IsKeyboardRow(ReportRow row) =>
-        row.CanDrill || (!row.IsTotal && !row.IsHeader
-            && !(string.IsNullOrWhiteSpace(row.Particulars) && string.IsNullOrWhiteSpace(row.Col1)
-                 && string.IsNullOrWhiteSpace(row.Col2) && string.IsNullOrWhiteSpace(row.Col3)));
+    /// a heading or a blank spacer. An inventory or tax report's line has its text in the Col cells alone, and a line
+    /// styled as a heading that carries figures there (the Price List's first slab of an item) is a content line.</summary>
+    public static bool IsKeyboardRow(ReportRow row)
+    {
+        if (row.CanDrill) return true;
+        if (row.IsTotal) return false;
+        string[] cells = { row.Col1, row.Col2, row.Col3, row.Col4, row.Col5, row.Col6, row.Col7, row.Col8, row.Col9 };
+        return row.IsHeader
+            ? cells.Skip(3).Any(c => c.Any(char.IsDigit))
+            : !string.IsNullOrWhiteSpace(row.Particulars) || cells.Any(c => !string.IsNullOrWhiteSpace(c));
+    }
 
     /// <summary>
     /// Census 11.9 / 11.13 (wave 16, track lc) — Enter on an outstanding BILL row of Overdue Receivables / Payables or
