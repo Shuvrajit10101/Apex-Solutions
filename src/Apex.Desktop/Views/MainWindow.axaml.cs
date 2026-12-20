@@ -2671,14 +2671,9 @@ public partial class MainWindow : Window
     private void OnColumnarOptionsKey(MainWindowViewModel vm, KeyEventArgs e)
     {
         var step = vm.ColumnarOptions!;
-        var shift = e.KeyModifiers == KeyModifiers.Shift;
         if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.A) vm.AcceptMemorandumColumnarOptions();
-        else if (shift && e.Key == Key.Tab) step.MoveBack();
-        else if (e.KeyModifiers is not (KeyModifiers.None or KeyModifiers.Shift))
-        {
-            e.Handled = !(e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.F4);
-            return;
-        }
+        else if (e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.Tab) step.MoveBack();
+        else if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.F4) return;
         else
             switch (e.Key)
             {

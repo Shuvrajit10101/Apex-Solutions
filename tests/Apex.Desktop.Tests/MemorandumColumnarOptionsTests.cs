@@ -160,6 +160,9 @@ public sealed class MemorandumColumnarOptionsTests : IDisposable
         Key(PhysicalKey.C);
         Key(PhysicalKey.F2, RawInputModifiers.Alt);
         Key(PhysicalKey.F5);
+        Assert.True(_handled);
+        Key(PhysicalKey.F4, RawInputModifiers.Alt);   // the system's own close chord is left to it
+        Assert.False(_handled);
         Assert.True(vm.IsColumnarOptionsOpen);
         Assert.False(vm.IsAcceptPromptOpen);
         Assert.False(vm.IsConvertMemorandumOpen);
