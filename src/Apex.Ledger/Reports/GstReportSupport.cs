@@ -162,7 +162,8 @@ public static class GstReportSupport
     /// State is a <i>determined</i> intra-state supply, not an unknown — that is what the paragraph above is about,
     /// and the e-Way copy was the one departing from it. The consequence is measured and pinned by
     /// <c>EWayBlankPartyStateRoutingTests</c>: on a company that exempts intra-state e-Way, a ₹59,000 movement to a
-    /// blank-State party is <c>NotRequired</c> where the deleted copy answered <c>Required</c>.</para> T2-209: <paramref name="registrationId"/> (null = the first registration) has no default, because leaving it out was the defect.</summary>
+    /// blank-State party is <c>NotRequired</c> where the deleted copy answered <c>Required</c>.</para>
+    /// T2-209: <paramref name="registrationId"/> (null = the first one) has no default; leaving it out was the defect.</summary>
     public static bool? RoutingOf(Company company, string? partyStateCode, Guid? registrationId)
     {
         ArgumentNullException.ThrowIfNull(company);
