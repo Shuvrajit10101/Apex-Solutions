@@ -5424,8 +5424,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM. Class: open gap, ours. Area: VCH / GST. Older than this track on purchase invoices and POS bills; the sales invoices inherit it.** |
 | **What TallyPrime does** | Opens the voucher in alteration mode; the page above states no limit on what may then be changed. |
-| **What we ship** | Amounts, quantities, rates, discounts and lines at a GST rate the invoice already carries can be altered. Adding a line at another GST rate, removing the last line at a rate, or moving to a party in another state is refused, because the same check that stops a moved rate master from restating a filed figure compares the tax heads and rates of the whole invoice. The refusal used to say only that a master had moved, which is false for these edits and told the operator to change the master; it now names both causes. |
-| **Tests** | `SalesItemInvoiceAlterationTests.Adding_a_line_at_another_gst_rate_is_refused_by_a_sentence_that_names_the_edit`. |
+| **What we ship** | Amounts, quantities, rates, discounts and lines at a GST rate the invoice already carries can be altered. Adding a line at another GST rate, removing the last line at a rate, moving to a party in another state, or moving to a date when another rate applied is refused, because the same check that stops a moved rate master from restating a filed figure compares the tax heads and rates of the whole invoice. The refusal used to say only that a master had moved, which is false for these edits and told the operator to change the master; it now names both causes, and the party's state among the masters. |
+| **Tests** | `SalesItemInvoiceAlterationTests.Adding_a_line_at_another_gst_rate_is_refused_by_a_sentence_that_names_the_edit`, `SalesItemInvoiceAlterationTests.Each_cause_of_a_changed_gst_shape_is_refused_by_a_sentence_that_names_it`, `PurchaseAndPosAlterationTests.A_pos_bill_moved_to_a_party_in_another_state_is_refused_by_a_sentence_that_names_the_edit`. |
 
 ## 3. Grouped by area
 

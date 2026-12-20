@@ -246,6 +246,47 @@ public sealed class SalesItemInvoiceAlterationTests
         Assert.Equal(2, k.Reload().Company.FindVoucher(id)!.InventoryLines.Count);
     }
 
+    /// <summary>IV-502: the other ways the tax legs can change. Each is refused, the sentence names that cause, and the
+    /// book keeps its figures. "party state master" and "rate master" are edits made elsewhere after posting.</summary>
+    [Theory]
+    [InlineData("last line", "the last line at a rate removed")]
+    [InlineData("party", "a party in another state")]
+    [InlineData("date", "a date when another rate applied")]
+    [InlineData("party state master", "or the party's state)")]
+    [InlineData("rate master", "a master moved after posting (a GST rate")]
+    public void Each_cause_of_a_changed_gst_shape_is_refused_by_a_sentence_that_names_it(string cause, string named)
+    {
+        using var k = new MaBook("saleshape" + cause.Replace(" ", ""));
+        var c = k.Book.Company;
+        k.Book.Ledger("Delhi Traders", "Sundry Debtors", billWise: true).PartyGst =
+            new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "07" };
+        if (cause == "date")
+            c.Gst!.AddRateHistory(new GstRateHistoryEntry(Guid.NewGuid(), "731815", 500, GstRateClass.Merit,
+                k.Book.On(20), null, GstValuationBasis.TransactionValue, "5% from day 20"));
+        k.Save();
+        var entry = k.NewInvoice(VoucherBaseType.Sales);
+        MaBook.Key(entry, 0, k.BoltId, "3", "411.17");
+        if (cause == "last line") MaBook.Key(entry, 1, k.NutId, "2", "19.93");
+        var id = k.Accept(entry);
+        if (cause == "party state master")
+            c.FindLedger(k.CustomerId)!.PartyGst =
+                new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "07" };
+        if (cause == "rate master") c.FindStockItem(k.BoltId)!.Gst!.RateBasisPoints = 1200;
+        k.Save();
+        var export = CanonicalXml.Export(k.Reload().Company);
+
+        var (open, _) = k.Alter(id);
+        Assert.False(open.IsRefused, open.Refusal);
+        var screen = open.Entry!;
+        if (cause == "last line") screen.RemoveInventoryLine(screen.InventoryLines[1]);
+        if (cause == "party") screen.SelectedParty = screen.Parties.Single(p => p.Ledger?.Name == "Delhi Traders");
+        if (cause == "date") screen.Date = k.Book.On(25);
+        Assert.False(screen.AcceptAlteration());
+        Assert.Contains("not the shape it was posted with", screen.Message!, StringComparison.Ordinal);
+        Assert.Contains(named, screen.Message!, StringComparison.Ordinal);
+        Assert.Equal(export, CanonicalXml.Export(k.Reload().Company));
+    }
+
     [Fact]
     public void A_sale_with_a_live_irn_is_still_refused()
     {

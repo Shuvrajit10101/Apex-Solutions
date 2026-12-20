@@ -5271,11 +5271,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var postedShape = VoucherAlterationDerivedLegs.TaxHeadSignature(existing.Lines);
         var rebuiltShape = VoucherAlterationDerivedLegs.TaxHeadSignature(rebuiltLines);
         if (!postedShape.SequenceEqual(rebuiltShape))
-            return "The GST this invoice would now be taxed under is not the shape it was posted with. Either this "
-                    + "screen changed it (a line at another GST rate added, the last line at a rate removed, a party in "
-                    + "another state), or a rate or HSN master moved after posting. Alter re-computes the AMOUNT of a "
-                    + "posted tax leg, never which legs there are, because GSTR-1 and GSTR-3B read the stamped figures. "
-                    + "Undo the change or correct the master, or raise a credit note and a fresh invoice.";
+            return "The GST this invoice would now be taxed under is not the shape it was posted with. Either this screen changed it (a "
+                    + "line at another GST rate added, the last line at a rate removed, a party in another state, or a date when another "
+                    + "rate applied), or a master moved after posting (a GST rate, an HSN or the party's state). Alter re-computes the "
+                    + "AMOUNT of a posted tax leg, never which legs there are, because GSTR-1 and GSTR-3B read the stamped figures. Undo the "
+                    + "change or correct the master, or raise a credit note and a fresh invoice.";
 
         // 🔴 …AND THE MAGNITUDE OF THOSE LEGS IS PINNED TOO, on the two axes the shape above structurally cannot
         // see: an intra-state rate moved between an even bp and the odd one above it (the CGST/SGST legs carry

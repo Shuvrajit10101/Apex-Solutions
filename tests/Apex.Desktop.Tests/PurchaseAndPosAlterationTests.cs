@@ -2054,6 +2054,28 @@ public sealed class PurchaseAndPosAlterationTests
         Assert.Equal(before, book.Export());
     }
 
+    /// <summary>IV-502 on the POS door: the bill moved to a customer in another state is refused, the sentence names
+    /// that edit, and the book on disk keeps its figures.</summary>
+    [Fact]
+    public void A_pos_bill_moved_to_a_party_in_another_state_is_refused_by_a_sentence_that_names_the_edit()
+    {
+        using var book = AlterationBook.New("posotherstate");
+        var kit = SeedPosKit(book);
+        var items = SeedShapeBlindPosItems(kit);
+        var delhi = book.Ledger("Delhi Customer", "Sundry Debtors");
+        delhi.PartyGst = new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "07" };
+        var posted = PostCounterBill(
+            kit, new[] { (items.Alloy, CounterAlloyQty, CounterAlloyRate) }, "Counter nonce ONE");
+        var before = book.ExportReloaded();
+
+        var vm = AlterCounterBill(book, posted);
+        vm.SelectedParty = vm.Parties.Single(p => p.Ledger?.Id == delhi.Id);
+        Assert.False(vm.AcceptAlteration());
+        Assert.Contains("not the shape it was posted with", vm.Message!, StringComparison.Ordinal);
+        Assert.Contains("a party in another state", vm.Message!, StringComparison.Ordinal);
+        Assert.Equal(before, book.ExportReloaded());
+    }
+
     /// <summary>
     /// 🔴 <b>T0-15 ON THE POS DOOR.</b>
     ///
