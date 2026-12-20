@@ -112,6 +112,10 @@ public enum Screen
     // arm can claim a key while it is up.
     MemorandumExceptionReportsMenu,
 
+    // Census 6.12, wave 17 mc (T2-200 (5)) — Ctrl+J (Exception Reports) and Alt+J (Stat Adjustment) over the GST Annual
+    // Computation: one MENU column id for both, since only one can be up at a time.
+    GstAnnualComputationMenu,
+
     // 14.2 — Switch To (Ctrl+G): the jump-anywhere destination list. Its own screen id (not a mode on the
     // Gateway) because it owns the keyboard while it is up: bare letters TYPE INTO ITS PREFIX FILTER rather
     // than activating a menu hotkey, which is the one thing the cascade's own columns do not do.
@@ -3924,6 +3928,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             var page = Columns[i].Page;
             if (page is null) continue;
             if (ReferenceEquals(page, Reports)) return false;
+            // Wave 17 mc: the two posting screens Alt+J opens over the GST Annual Computation.
+            if (page is PostItcReversalViewModel or RecordIsdCreditViewModel) return true;
             if (page is VoucherDetailViewModel or InventoryVoucherDetailViewModel or LedgerVouchersViewModel
                 or VoucherEntryViewModel or InventoryVoucherEntryViewModel or PosBillingViewModel)
                 return true;
@@ -3977,7 +3983,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     public bool IsActionMenuColumn =>
         CurrentScreen is Screen.ChangeViewMenu or Screen.PrintMenu or Screen.ExportMenu or Screen.ShareMenu
-            or Screen.MemorandumExceptionReportsMenu;   // wave 16 lb — the register's Ctrl+J menu
+            or Screen.MemorandumExceptionReportsMenu    // wave 16 lb — the register's Ctrl+J menu
+            or Screen.GstAnnualComputationMenu;         // wave 17 mc — the annual computation's Ctrl+J / Alt+J menus
 
     /// <summary>
     /// True only while the report page is the <b>ACTIVE COLUMN</b> — the operator is standing ON the report, not
@@ -8642,6 +8649,74 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// the window's report-scoped F5 arm tests (census 6.12 O2/O3).</summary>
     public bool IsGstAnnualComputationHsnViewReport =>
         IsReportContext && Reports is { IsGstAnnualComputationHsnView: true };
+
+    /// <summary>True while any level of the GST Annual Computation is the active page — the guard of its Ctrl+J and
+    /// Alt+J arms (census 6.12, T2-200 (5)).</summary>
+    public bool IsGstAnnualComputationReport => IsLiveReportPage && Reports is { IsGstAnnualComputation: true };
+
+    /// <summary>
+    /// <b>Ctrl+J (Exception Reports) on the GST Annual Computation</b> (wave 17 mc, T2-200 (5), IV-523). Vendor
+    /// (help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/): <i>"Press Ctrl+J (Exception
+    /// Reports) to view such vouchers and take action."</i> Lists the two sets of vouchers that need correcting, for the
+    /// registration and year on screen. The vendor's own two lists (transactions accepted as valid, vouchers ignored with
+    /// conflicts) need a per-voucher override this product does not store, so they are not offered.
+    /// </summary>
+    public void OpenGstAnnualComputationExceptionReports()
+    {
+        if (!IsGstAnnualComputationReport || Company is null) return;
+        var context = Reports!.GstAnnualComputationContext;
+        var column = new GatewayColumn("Exception Reports");
+        foreach (var line in new[] { GstAnnualVoucherLine.Uncertain, GstAnnualVoucherLine.IncompleteHsn })
+        {
+            var chosen = line;
+            column.Add(new MenuItemViewModel(GstAnnualComputation.CaptionOf(chosen), () =>
+            {
+                PopMenuColumn(Screen.GstAnnualComputationMenu);
+                OpenGstAnnualComputationLevel(context with
+                { Level = GstAnnualComputationLevel.VoucherList, Line = chosen, VoucherTypeId = null });
+            }, string.Empty, kind: MenuItemKind.Action));
+        }
+        PushMenuColumn(column, Screen.GstAnnualComputationMenu);
+    }
+
+    /// <summary>
+    /// <b>Alt+J (Stat Adjustment) on the GST Annual Computation</b> (wave 17 mc, T2-200 (5), IV-523). Vendor, same page:
+    /// <i>"You can press Alt+J (Stat Adjustment) from the report to record adjustment entries for GST liability or input
+    /// tax credit."</i> Offers the two adjustment screens this product has, each opened beside the report; what they post
+    /// is on the report when Esc returns to it. There is no screen for a LIABILITY adjustment.
+    /// </summary>
+    public void OpenGstAnnualComputationStatAdjustment()
+    {
+        if (!IsGstAnnualComputationReport || Company is null) return;
+        // The registration on screen is the one the adjustment is most likely for; the screen's own picker changes it.
+        var registrationId = Reports!.GstAnnualComputationContext.RegistrationId;
+        var column = new GatewayColumn("Stat Adjustment");
+        column.Add(new MenuItemViewModel("Post ITC Reversal", () =>
+        {
+            PopMenuColumn(Screen.GstAnnualComputationMenu);
+            var page = new PostItcReversalViewModel(Company, _storage, onChanged: RefreshGstAnnualComputationColumns);
+            if (page.Registrations.FirstOrDefault(r => r.Id == registrationId) is { } own) page.SelectedRegistration = own;
+            OpenDrillColumn(new GatewayColumn("Post ITC Reversal", page), Screen.PostItcReversal,
+                "Post ITC Reversal", () => PostItcReversal = page);
+        }, string.Empty, kind: MenuItemKind.Action));
+        column.Add(new MenuItemViewModel("Record ISD Credit", () =>
+        {
+            PopMenuColumn(Screen.GstAnnualComputationMenu);
+            var page = new RecordIsdCreditViewModel(Company, _storage, onChanged: RefreshGstAnnualComputationColumns);
+            if (page.Registrations.FirstOrDefault(r => r.Id == registrationId) is { } own) page.SelectedRegistration = own;
+            OpenDrillColumn(new GatewayColumn("Record ISD Credit", page), Screen.RecordIsdCredit,
+                "Record ISD Credit", () => RecordIsdCredit = page);
+        }, string.Empty, kind: MenuItemKind.Action));
+        PushMenuColumn(column, Screen.GstAnnualComputationMenu);
+    }
+
+    /// <summary>Every open level of the annual computation is rebuilt, so no column keeps a figure from before a posting.</summary>
+    private void RefreshGstAnnualComputationColumns()
+    {
+        foreach (var column in Columns)
+            if (column.Page is ReportsViewModel report) report.RefreshGstAnnualComputation();
+        BuildButtonBar();
+    }
 
     /// <summary>F5 on the GST Annual Computation's HSN/SAC summary: Summary View ⇄ Registration Period View.</summary>
     public void ReportToggleGstAnnualComputationHsnView()
@@ -15607,6 +15682,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case VoucherDetailViewModel vd:
                 VoucherDetail = vd;
                 return Screen.VoucherDetail;
+            // Wave 17 mc — the two posting screens Alt+J opens beside the GST Annual Computation. Unbound here, a column
+            // opened over one and closed again would leave the form drawn and its Ctrl+A doing nothing.
+            case PostItcReversalViewModel pir:
+                PostItcReversal = pir;
+                return Screen.PostItcReversal;
+            case RecordIsdCreditViewModel ric:
+                RecordIsdCredit = ric;
+                return Screen.RecordIsdCredit;
             // Census 4.9–4.16 — the pure-stock drill column, on the same rule as the accounting one beside it.
             // Without this arm ClearSubScreens would null the property on a pop and the surviving column would
             // render EMPTY while its GatewayColumn was still in the cascade.
@@ -16351,6 +16434,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else if (Reports is { Kind: ReportKind.MemorandumRegister })
             ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenMemorandumExceptionReports,
                 IsMemorandumRegisterReport));
+        // Wave 17 mc (census 6.12, T2-200 (5)) — the GST Annual Computation's two chords, lit where its arms fire.
+        else if (Reports is { IsGstAnnualComputation: true })
+        {
+            ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenGstAnnualComputationExceptionReports,
+                IsGstAnnualComputationReport));
+            ButtonBar.Add(new ButtonBarItem("Alt+J", "Stat Adjustment", OpenGstAnnualComputationStatAdjustment,
+                IsGstAnnualComputationReport));
+        }
         else
             ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenExceptionReports,
                 IsChartOfAccountsScreen));

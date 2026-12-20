@@ -412,6 +412,14 @@ public sealed partial class GatewayColumn : ViewModelBase
     /// already taken by the ENTRY screen for the same aggregate — two different pages over one voucher kind.</para></summary>
     public InventoryVoucherDetailViewModel? InventoryVoucherDetail => Page as InventoryVoucherDetailViewModel;
 
+    /// <summary>Wave 17 mc — the hosted Post ITC Reversal column. Projected per column, not read off the shell, because
+    /// Alt+J on the GST Annual Computation opens it BESIDE a report: bound to the shell property it was drawn in every
+    /// page column, so the report's own column showed the form on top of the report.</summary>
+    public PostItcReversalViewModel? PostItcReversal => Page as PostItcReversalViewModel;
+
+    /// <summary>Wave 17 mc — the hosted Record ISD Credit column; see <see cref="PostItcReversal"/>.</summary>
+    public RecordIsdCreditViewModel? RecordIsdCredit => Page as RecordIsdCreditViewModel;
+
     /// <summary>The index of the highlighted row within a menu column (−1 when none selectable).</summary>
     public int SelectedIndex { get; private set; } = -1;
 
