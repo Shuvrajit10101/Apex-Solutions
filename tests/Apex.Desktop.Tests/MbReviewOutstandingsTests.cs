@@ -172,6 +172,16 @@ public sealed class MbReviewOutstandingsTests : IDisposable
         Assert.Contains("2,22,222.22 Dr, 12,34,567.89 Cr", page);
     }
 
+    [Fact]
+    public void A_printed_note_longer_than_the_page_is_wide_is_wrapped_and_not_cut()
+    {
+        var r = Receivables();
+        var note = ReportPrintProjector.Ascii(r.PayrollFootnotes[0]);
+        Assert.StartsWith("Ageing is measured from each bill's DUE date", note);
+        Assert.EndsWith("Press F6 for Ageing by Bill Date.", note);
+        Assert.Contains(note, string.Join(' ', Page(r)), StringComparison.Ordinal);
+    }
+
     [AvaloniaFact]
     public void A_ledger_wise_group_with_nothing_outstanding_still_gives_its_post_dated_money()
     {
