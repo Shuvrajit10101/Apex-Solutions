@@ -959,7 +959,9 @@ public sealed class RehomedReportSurfaceTests : IDisposable
         var vm = FullFixture("Sort Filter Honesty");
         var c = vm.Company!;
 
-        var rehomed = new ReportSortFilterViewModel(new ReportsViewModel(c, ReportKind.ReceivablesOutstanding));
+        // Wave 17 (mb): Bills Receivable itself now HAS a range filter (MbOutstandingsConfigureTests), so the refusal is
+        // pinned on a re-homed kind that still has neither.
+        var rehomed = new ReportSortFilterViewModel(new ReportsViewModel(c, ReportKind.CostCategorySummary));
         Assert.True(rehomed.CannotSortOrFilter);
         rehomed.NameContains = "Acme";
         rehomed.Apply();
@@ -1718,7 +1720,8 @@ public sealed class RehomedReportSurfaceTests : IDisposable
         Pump(window);
 
         // ---- a re-homed report: the banner is drawn and Apply is dead.
-        vm.OpenReport(ReportKind.ReceivablesOutstanding);
+        // (Wave 17 mb: not Bills Receivable any more, where Alt+F12 is now the Range Filter.)
+        vm.OpenReport(ReportKind.CostCategorySummary);
         vm.OpenReportSortFilter();
         Pump(window);
 

@@ -98,6 +98,103 @@ public sealed partial class ReportConfigViewModel : ViewModelBase
     /// </summary>
     public bool SupportsShowWithGrossProfit => _report.SupportsVerticalProfitAndLoss && !ShowVerticalProfitAndLoss;
 
+    // ---- Census 11.13 / 11.9 (wave 17, track mb, T2-206; IV-508): the values of the outstandings views ----
+
+    /// <summary>
+    /// True on the six outstandings views. Vendor (TallyPrime, help.tallysolutions.com/manage-receivables-outstanding-tally/,
+    /// last updated 2026-12-16, by content 2026-12-20): <i>"Press F12 (Configure) to set the values you want to
+    /// view."</i> The values and their captions are from the vendor's Tally.ERP 9 page (docs/te9rel61/Reports/
+    /// MIS_Reports/display_receivables.htm); the TallyPrime page does not list them.
+    /// </summary>
+    public bool SupportsOutstandingsOptions => _report.SupportsOutstandingsOptions;
+
+    /// <summary>True when the view lists bills. Group Outstandings ledger-wise lists whole ledgers, so there the
+    /// per-bill values are hidden rather than offered and ignored.</summary>
+    public bool ShowBillValues => _report.ListsOutstandingBills;
+
+    /// <summary>The line shown in place of the per-bill values on the ledger-wise level.</summary>
+    public bool ShowBillValuesHint => SupportsOutstandingsOptions && !ShowBillValues;
+
+    /// <summary>True where <i>Range of Bills to show</i> acts (the Overdue reports are overdue-only already).</summary>
+    public bool ShowRangeOfBills => _report.SupportsRangeOfBills;
+
+    [ObservableProperty] private bool _includePostDated;
+    [ObservableProperty] private bool _showForeignExchange;
+    [ObservableProperty] private bool _showOpeningAmount;
+    [ObservableProperty] private bool _showDueOn;
+    [ObservableProperty] private bool _showOverdueDays;
+    [ObservableProperty] private bool _showQuantityInfo;
+    [ObservableProperty] private bool _showBillNarrations;
+
+    /// <summary>"Range of Bills to show": Pending Bills or Overdue Bills — the state Ctrl+B Type of Bills also sets.</summary>
+    public ObservableCollection<ConfigChoice<TypeOfBills>> RangeOfBillsOptions { get; } = new();
+    [ObservableProperty] private ConfigChoice<TypeOfBills>? _selectedRangeOfBills;
+
+    /// <summary>"Appearance of Names", in the four styles Tally.ERP 9 lists (IV-509).</summary>
+    public ObservableCollection<ConfigChoice<LedgerNameStyle>> NameStyleOptions { get; } = new();
+    [ObservableProperty] private ConfigChoice<LedgerNameStyle>? _selectedNameStyle;
+
+    /// <summary>"Sorting Method", part of the Tally.ERP 9 list (IV-509); the two by date need bills to sort.</summary>
+    public ObservableCollection<ConfigChoice<BillSorting>> SortingOptions { get; } = new();
+    [ObservableProperty] private ConfigChoice<BillSorting>? _selectedSorting;
+
+    private void SeedOutstandingsOptions()
+    {
+        if (!SupportsOutstandingsOptions) return;
+        var c = _report.BillConfiguration;
+        IncludePostDated = c.IncludePostDated;
+        ShowForeignExchange = c.ShowForeignExchange;
+        ShowOpeningAmount = c.ShowOpeningAmount;
+        ShowDueOn = c.ShowDueOn;
+        ShowOverdueDays = c.ShowOverdueDays;
+        ShowQuantityInfo = c.ShowQuantityInfo;
+        ShowBillNarrations = c.ShowNarrations;
+
+        RangeOfBillsOptions.Add(new(TypeOfBills.AllBills, "Pending Bills"));
+        RangeOfBillsOptions.Add(new(TypeOfBills.OverdueBills, "Overdue Bills"));
+        SelectedRangeOfBills = Choose(RangeOfBillsOptions, _report.TypeOfBills);
+
+        NameStyleOptions.Add(new(LedgerNameStyle.NameOnly, "Name Only"));
+        NameStyleOptions.Add(new(LedgerNameStyle.AliasOnly, "Alias Only"));
+        NameStyleOptions.Add(new(LedgerNameStyle.NameAndAlias, "Name (Alias)"));
+        NameStyleOptions.Add(new(LedgerNameStyle.AliasAndName, "Alias (Name)"));
+        SelectedNameStyle = Choose(NameStyleOptions, c.NameStyle);
+
+        SortingOptions.Add(new(BillSorting.Default, "Default"));
+        SortingOptions.Add(new(BillSorting.AlphabeticalIncreasing, "Alphabetical (Increasing)"));
+        SortingOptions.Add(new(BillSorting.AlphabeticalDecreasing, "Alphabetical (Decreasing)"));
+        SortingOptions.Add(new(BillSorting.AmountIncreasing, "Amount (Increasing)"));
+        SortingOptions.Add(new(BillSorting.AmountDecreasing, "Amount (Decreasing)"));
+        if (ShowBillValues)
+        {
+            SortingOptions.Add(new(BillSorting.BillDate, "Bill Date"));
+            SortingOptions.Add(new(BillSorting.DueDate, "Due Date"));
+        }
+        SelectedSorting = Choose(SortingOptions, c.Sorting);
+
+        static ConfigChoice<T>? Choose<T>(ObservableCollection<ConfigChoice<T>> options, T value)
+        {
+            foreach (var o in options)
+                if (System.Collections.Generic.EqualityComparer<T>.Default.Equals(o.Value, value)) return o;
+            return options[0];
+        }
+    }
+
+    private void ApplyOutstandingsOptions() => _report.SetBillConfiguration(
+        new OutstandingsConfiguration
+        {
+            IncludePostDated = IncludePostDated,
+            ShowForeignExchange = ShowForeignExchange,
+            ShowOpeningAmount = ShowOpeningAmount,
+            ShowDueOn = ShowDueOn,
+            ShowOverdueDays = ShowOverdueDays,
+            ShowQuantityInfo = ShowQuantityInfo,
+            ShowNarrations = ShowBillNarrations,
+            NameStyle = SelectedNameStyle?.Value ?? LedgerNameStyle.NameOnly,
+            Sorting = SelectedSorting?.Value ?? BillSorting.Default,
+        },
+        SelectedRangeOfBills?.Value ?? TypeOfBills.AllBills);
+
     // ---- RQ-6: F12 display config ----
 
     /// <summary>Hide rows whose balance is exactly zero.</summary>
@@ -167,6 +264,8 @@ public sealed partial class ReportConfigViewModel : ViewModelBase
                 SelectedClosingStock = opt;
                 break;
             }
+
+        SeedOutstandingsOptions();
     }
 
     /// <summary>
@@ -177,6 +276,10 @@ public sealed partial class ReportConfigViewModel : ViewModelBase
     /// </summary>
     public void Apply()
     {
+        // Wave 17 (mb): the re-projections below collapse every open bill, so the open ones are noted first and
+        // reopened last — otherwise a detail value (quantity, narration) would apply to rows nobody can see.
+        var openBills = _report.CaptureOpenBills();
+
         // RQ-1 (Defect D): validate the period/as-of FIRST and refuse to claim success on a rejected window.
         // An unparseable date or an inverted window (From > To, which SetPeriod silently ignores) must NOT
         // report "Applied" — that falsely tells the user the report recomputed against their dates. Validate
@@ -233,6 +336,13 @@ public sealed partial class ReportConfigViewModel : ViewModelBase
         var closingStock = SelectedClosingStock?.Mode ?? _report.ClosingStock;
         _report.ApplyConfiguration(HideZeroBalances, ShowPercentages, closingStock);
 
+        // Wave 17 (mb, T2-206): the outstandings values, on the six views that have them.
+        if (SupportsOutstandingsOptions)
+        {
+            ApplyOutstandingsOptions();
+            _report.RestoreOpenBills(openBills);
+        }
+
         Status = "Applied — report recomputed.";
     }
 
@@ -240,6 +350,13 @@ public sealed partial class ReportConfigViewModel : ViewModelBase
     private static string Fmt(DateOnly d) => ApexDate.Format(d);
 
     private static bool TryParse(string? text, out DateOnly date) => ApexDate.TryParse(text, out date);
+}
+
+/// <summary>One row of an F12 drop-down: the value and its caption.</summary>
+public sealed record ConfigChoice<T>(T Value, string Display)
+{
+    /// <inheritdoc/>
+    public override string ToString() => Display;
 }
 
 /// <summary>One closing-stock valuation-basis option for the F12 config combo (label + engine mode).</summary>

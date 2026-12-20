@@ -502,6 +502,13 @@ public sealed class OneRuleDriftLockTests
     ///     passes the VOUCHER DATE. The master-drift exposure (a group's taxability changed later moves an old sale
     ///     between buckets) is the same one <c>IsNonTaxableStockLine</c> already carries, and is recorded as ours in
     ///     IV-316.</item>
+    ///   <item>🔴 <b>Wave 17, track mc (IV-519) added the FOURTEENTH: <c>GstAnnualComputation.ExemptValuesByCategory</c>.</b>
+    ///     Report side, so the decision is recorded here. <b>It resolves TAXABILITY, not a rate, and it never produces a
+    ///     rupee:</b> it names which row of the annual computation (exempted, nil rated, non-GST) a Table 5 line is shown
+    ///     under. The line's value is the posted one, the parts always sum to <c>Gstr3b.ExemptValueOf</c>, and no filed
+    ///     figure reads the label. As with the thirteenth, no posted record says WHY a line bore no tax. It passes the
+    ///     VOUCHER DATE; a master whose taxability is changed later with no dated row moves an old line to another row of
+    ///     the same section, and never changes the section.</item>
     /// </list>
     ///
     /// <para>🔴 <b>Historical note, kept because the count is what surfaced it:</b> the T0-4 design's survey named
@@ -512,7 +519,7 @@ public sealed class OneRuleDriftLockTests
     /// two-argument overload is deleted outright.</para>
     /// </summary>
     [Fact]
-    public void ResolveRateHasExactlyTheThirteenKnownCallSites() =>
+    public void ResolveRateHasExactlyTheFourteenKnownCallSites() =>
         AssertExactInventory(
             "D10 ResolveRate call sites", D10ResolveRateCallSite,
             new Dictionary<string, int>(StringComparer.Ordinal)
@@ -521,6 +528,8 @@ public sealed class OneRuleDriftLockTests
                 ["src/Apex.Desktop/Services/JobWorkChallanPrintProjector.cs"] = 1,
                 ["src/Apex.Desktop/ViewModels/PosBillingViewModel.cs"] = 2,
                 ["src/Apex.Desktop/ViewModels/VoucherEntryViewModel.cs"] = 4,
+                // Wave 17 mc, IV-519: the label of a Table 5 line's category row (see the list above).
+                ["src/Apex.Ledger/Reports/GstAnnualComputation.Sections.cs"] = 1,
                 // Wave 12 ha, IV-316: the rate-less Taxable service ledger's taxability (see the list above).
                 ["src/Apex.Ledger/Reports/Gstr1.cs"] = 1,
                 // 3, not 2: BucketingRateOf + IsNonTaxableStockLine (T1-59, see the list above) + the

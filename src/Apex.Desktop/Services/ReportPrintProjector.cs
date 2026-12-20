@@ -261,8 +261,13 @@ public static class ReportPrintProjector
         // ---- The statutory footnotes. A PF/ESI form prints columns that are deliberately blank because this book
         // does not maintain their source; the footnote is what distinguishes that from a bug. A printed form whose
         // footnotes were left on screen is a printed form that misrepresents itself.
+        // FullWidth: a note is prose. Drawn in column 0 it was cut to a few words ("Post-dated, not on a b..."), losing
+        // the figure some notes carry (wave 17 mb review, F1). Wrapped, because a full-width row is still cut at the
+        // page edge and most of these notes are longer than one line.
         foreach (var note in vm.PayrollFootnotes)
-            rows.Add(new PrintRow(Ascii(note)));
+            foreach (var part in PdfWriter.WrapToWidth(Ascii(note), DeliveryChallanPrintProjector.DescriptionWidth,
+                         DeliveryChallanPrintProjector.DescriptionFontSize))
+                rows.Add(PrintRow.FullWidthText(part));
 
         return new PrintReport
         {
