@@ -116,6 +116,21 @@ public sealed class MixedDebitNoteAfterRerateEwb01Tests
         Assert.Equal((51_311.13m, 9_236.00m, 60_547.13m), Heads(Ewb01(note)));
     }
 
+    /// <summary>One rate group with exempt goods beside it, then the revision's item is re-rated to 0%. The posted group is
+    /// still the 18% lines, so the re-rated line is counted in it and the goods are known; it is not set aside as a line
+    /// that posted no tax.</summary>
+    [Fact]
+    public void A_revision_re_rated_to_zero_beside_exempt_goods_is_still_left_out()
+    {
+        var pump = Item("Pump", Rate(1800));
+        var milk = Item("Milk", Rate(0, taxability: GstTaxability.Exempt));
+        var kit = Item("Kit", Rate(1800));
+        var note = Post((pump, 1m, 51_311.13m), (milk, 1m, 10_203.07m), (kit, 0m, 41_003.47m));
+        kit.Gst = Rate(0);
+
+        Assert.Equal((51_311.13m, 9_236.00m, 60_547.13m), Heads(Ewb01(note)));
+    }
+
     /// <summary>L1. Two rate groups, then the 18% revision's item is re-rated to 28%, a rate the note also carries. Its
     /// share was taken out of the wrong group and the bill under-stated; it is refused by name.</summary>
     [Fact]
