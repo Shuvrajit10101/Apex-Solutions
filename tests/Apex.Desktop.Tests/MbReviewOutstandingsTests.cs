@@ -149,6 +149,21 @@ public sealed class MbReviewOutstandingsTests : IDisposable
         Assert.Equal("29,99,999.50", Cell(r, "B/1", "Pending").Text);
     }
 
+    [Theory]
+    [InlineData(BillSorting.BillDate, "Z-1,A-1,D-1,Z-2")]
+    [InlineData(BillSorting.DueDate, "A-1,Z-1,D-1,Z-2")]
+    [InlineData(BillSorting.AlphabeticalIncreasing, "A-1,D-1,Z-1,Z-2")]
+    [InlineData(BillSorting.AlphabeticalDecreasing, "Z-2,Z-1,D-1,A-1")]
+    [InlineData(BillSorting.AmountIncreasing, "A-1,Z-2,Z-1,D-1")]
+    public void Each_sorting_method_orders_the_receivables_by_its_own_key(BillSorting sorting, string expected)
+    {
+        using var book = new MbOutstandingsBook();
+        var r = new ReportsViewModel(book.Reload(), ReportKind.ReceivablesOutstanding);
+        r.SetAsOf(book.AsOf);
+        r.SetBillConfiguration(new OutstandingsConfiguration { Sorting = sorting }, TypeOfBills.AllBills);
+        Assert.Equal(expected, string.Join(',', r.PayrollRows.Where(x => !x.IsTotal).Select(x => x.Cells[1].Text)));
+    }
+
     [Fact]
     public void The_printed_page_carries_the_whole_post_dated_note_with_its_figure()
     {
