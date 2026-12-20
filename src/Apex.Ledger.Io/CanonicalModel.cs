@@ -1956,6 +1956,18 @@ public sealed record VoucherInventoryLineDto
     [System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? CostTrackingNumber { get; init; }
+
+    /// <summary>The keyed list rate behind a discounted <see cref="RatePaisa"/> (T2-11; schema v74). Without it an
+    /// exported and re-imported invoice could no longer be re-opened on the terms it was keyed with. Same ER-13 rule
+    /// as <see cref="TrackingNumber"/>: omitted when null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public long? ListRatePaisa { get; init; }
+
+    /// <summary>The discount % beside <see cref="ListRatePaisa"/>; both are present or neither is.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? DiscountPercent { get; init; }
 }
 
 // ----------------------------------------------------------------- inventory / order vouchers (catalog §10)

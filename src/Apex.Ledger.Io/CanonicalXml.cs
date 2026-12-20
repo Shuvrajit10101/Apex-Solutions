@@ -882,7 +882,8 @@ public static class CanonicalXml
         OptId("unitId", l.UnitId),
         // Census 9.8 / 9.7. Opt emits nothing when null, so an untracked line is byte-identical to a
         // pre-fix export (ER-13).
-        Opt("trackingNumber", l.TrackingNumber), Opt("costTrackingNumber", l.CostTrackingNumber));
+        Opt("trackingNumber", l.TrackingNumber), Opt("costTrackingNumber", l.CostTrackingNumber),
+        OptLong("listRatePaisa", l.ListRatePaisa), OptDec("discountPercent", l.DiscountPercent));   // T2-11 (v74)
 
     private static XElement BuildInventoryVoucher(InventoryVoucherDto v)
     {
@@ -1977,6 +1978,7 @@ public static class CanonicalXml
         UnitId = OptGuid(e, "unitId"),   // WI-10 Gap 2; absent ⇒ null ⇒ the item's base unit
         // Census 9.8 / 9.7; absent ⇒ null ⇒ an untracked line, which is what every pre-fix export holds.
         TrackingNumber = Str(e, "trackingNumber"), CostTrackingNumber = Str(e, "costTrackingNumber"),
+        ListRatePaisa = OptLong(e, "listRatePaisa"), DiscountPercent = OptDec(e, "discountPercent"),
     };
 
     private static InventoryVoucherDto ReadInventoryVoucher(XElement e) => new()

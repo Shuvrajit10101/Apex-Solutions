@@ -164,9 +164,8 @@ public sealed class VoucherClassPostedLegsTests : IDisposable
     }
 
     /// <summary>Defines a class through the SAME service the master screen uses. <paramref name="typeId"/> defaults
-    /// to the Sales type; the alteration tests pass the PURCHASE type, because a Sales item invoice is refused for
-    /// alteration outright for an unrelated, pre-existing reason (the price-level list rate is not persisted), so
-    /// the class guards are only reachable on a purchase.</summary>
+    /// to the Sales type; the alteration tests pass the PURCHASE type. (The sales side is in
+    /// <c>SalesItemInvoiceAlterationTests</c>, since T2-11 made a sales item invoice alterable.)</summary>
     private static VoucherClass DefineClass(Kit k, string name, Guid? typeId = null)
     {
         var svc = new VoucherTypeService(k.Vm.Company!);
@@ -737,11 +736,7 @@ public sealed class VoucherClassPostedLegsTests : IDisposable
     /// class": the sentence used to read "this shape can only have arrived from an import", which was true when it
     /// was written and is now false, and which sends the operator nowhere.
     ///
-    /// <para><b>Why this is a PURCHASE.</b> A Sales item invoice is refused for alteration outright, for an
-    /// unrelated pre-existing reason (the price-level list rate behind the posted effective rate is not
-    /// persisted), so the class refusal is unreachable there and a Sales version of this test would pass on a
-    /// message that has nothing to do with classes. A purchase item invoice opens today, which is what makes this
-    /// guard real.</para>
+    /// <para>The same split on a SALE is refused in <c>SalesItemInvoiceAlterationTests</c>.</para>
     /// </summary>
     [Fact]
     public void Altering_a_class_posted_invoice_is_refused_by_name_rather_than_collapsing_the_split()

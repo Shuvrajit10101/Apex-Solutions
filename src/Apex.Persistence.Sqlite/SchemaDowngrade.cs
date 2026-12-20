@@ -778,10 +778,63 @@ public static class SchemaDowngrade
     }
 
     /// <summary>
+    /// Reverses <see cref="Schema.MigrateV73ToV74Steps"/> (T2-11): removes
+    /// <see cref="Schema.V74VoucherInventoryLineColumns"/> and stamps <c>schema_version</c> back to <b>73</b>.
+    /// ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
+    /// <see cref="V73ToV72"/>.
+    ///
+    /// <para>The v73 DDL is restated rather than rebuilt by <see cref="RebuildPreservingShape"/>, which would lose the
+    /// table's <c>AUTOINCREMENT</c> (the trap <see cref="V46ToV45"/> documents); rows are copied with their ids.</para>
+    ///
+    /// <para><b>WHAT IS LOST:</b> the keyed list rate and discount of every discounted line. No posted figure moves:
+    /// <c>rate_paisa</c> is the discounted rate. Such a line then reads as any pre-v74 line does.</para>
+    /// </summary>
+    public static void V74ToV73(SqliteConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        if (ColumnNames(connection, "voucher_inventory_lines").Contains("list_rate_paisa", StringComparer.OrdinalIgnoreCase))
+        {
+            const string columns =
+                "id, voucher_id, line_order, stock_item_id, godown_id, quantity_micro, direction, rate_paisa, "
+                + "batch_label, batch_id, actual_qty_micro, billed_qty_micro, unit_id, tracking_number, cost_tracking_number";
+            Exec(connection, "PRAGMA foreign_keys=OFF;");
+            Exec(connection, $"""
+                CREATE TABLE voucher_inventory_lines_v73 (
+                    id                INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+                    voucher_id        TEXT    NOT NULL REFERENCES vouchers(id),
+                    line_order        INTEGER NOT NULL,
+                    stock_item_id     TEXT    NOT NULL REFERENCES stock_items(id),
+                    godown_id         TEXT    NOT NULL REFERENCES godowns(id),
+                    quantity_micro    INTEGER NOT NULL,
+                    direction         INTEGER NOT NULL,
+                    rate_paisa        INTEGER NOT NULL,
+                    batch_label       TEXT        NULL,
+                    batch_id          TEXT        NULL REFERENCES batch_masters(id),
+                    actual_qty_micro  INTEGER     NULL,
+                    billed_qty_micro  INTEGER     NULL,
+                    unit_id           TEXT        NULL REFERENCES units(id),
+                    tracking_number      TEXT     NULL,
+                    cost_tracking_number TEXT     NULL
+                );
+                INSERT INTO voucher_inventory_lines_v73 ({columns})
+                    SELECT {columns} FROM voucher_inventory_lines ORDER BY id;
+                DROP TABLE voucher_inventory_lines;
+                ALTER TABLE voucher_inventory_lines_v73 RENAME TO voucher_inventory_lines;
+                CREATE INDEX ix_voucher_inventory_lines_tracking ON voucher_inventory_lines(tracking_number);
+                CREATE INDEX ix_voucher_inventory_lines_cost_track ON voucher_inventory_lines(cost_tracking_number);
+                CREATE INDEX ix_voucher_inv_lines_voucher ON voucher_inventory_lines(voucher_id);
+                """);
+            Exec(connection, "PRAGMA foreign_keys=ON;");
+        }
+
+        Exec(connection, "UPDATE schema_version SET version = 73;");
+    }
+
+    /// <summary>
     /// Reverses <see cref="Schema.MigrateV72ToV73Steps"/> (T2-188): removes <see cref="Schema.V73NatureOfPaymentColumns"/>,
     /// <see cref="Schema.V73LedgerColumns"/> and <see cref="Schema.V73TdsLineColumns"/> and stamps <c>schema_version</c>
-    /// back to <b>72</b>. ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
-    /// <see cref="V72ToV71"/>.
+    /// back to <b>72</b>. ⚠️ Since v74 this is no longer the top rung — run <see cref="V74ToV73"/> first.
     ///
     /// <para><c>nature_of_payment</c> and <c>ledgers</c> go through <see cref="RebuildPreservingShape"/> (primary key,
     /// NOT NULLs, DEFAULTs, foreign keys and indexes kept). 🔴 <c>tds_lines</c> does NOT: its

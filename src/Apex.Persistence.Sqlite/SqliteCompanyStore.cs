@@ -1918,6 +1918,34 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             version = 73;
         }
 
+        // v73 → v74 (T2-11, wave 17 track ma): the keyed list rate + discount % on voucher_inventory_lines. Additive,
+        // nullable, and it back-fills NOTHING: NULL reads "not recorded" (ER-13). See Schema.MigrateV73ToV74Steps.
+        if (version == 73)
+        {
+            using var tx = _connection.BeginTransaction();
+            foreach (var (table, sql) in Schema.MigrateV73ToV74Steps)
+            {
+                using var probe = _connection.CreateCommand();
+                probe.Transaction = tx;
+                probe.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $t;";
+                probe.Parameters.AddWithValue("$t", table);
+                if (Convert.ToInt64(probe.ExecuteScalar()) == 0) continue;
+                using var mig = _connection.CreateCommand();
+                mig.Transaction = tx;
+                mig.CommandText = sql;
+                mig.ExecuteNonQuery();
+            }
+            using (var bump = _connection.CreateCommand())
+            {
+                bump.Transaction = tx;
+                bump.CommandText = "UPDATE schema_version SET version = $v;";
+                bump.Parameters.AddWithValue("$v", 74);
+                bump.ExecuteNonQuery();
+            }
+            tx.Commit();
+            version = 74;
+        }
+
         if (version != Schema.CurrentVersion)
             throw new InvalidOperationException(
                 $"Database schema version {version} is not supported by this adapter (expected {Schema.CurrentVersion}). " +
@@ -5473,7 +5501,8 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = """
             SELECT stock_item_id, godown_id, quantity_micro, direction, rate_paisa, batch_label,
-                   billed_qty_micro, unit_id, tracking_number, cost_tracking_number
+                   billed_qty_micro, unit_id, tracking_number, cost_tracking_number,
+                   list_rate_paisa, discount_percent_millis
             FROM voucher_inventory_lines WHERE voucher_id = $vid ORDER BY line_order, id;
             """;
         cmd.Parameters.AddWithValue("$vid", voucherId.ToString("D"));
@@ -5500,7 +5529,10 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 // with the Receipt/Delivery Note's movement — and the Cost Tracking Number. NULL on every
                 // pre-v58 line and every untracked line (ER-13).
                 trackingNumber: r.IsDBNull(8) ? null : r.GetString(8),
-                costTrackingNumber: r.IsDBNull(9) ? null : r.GetString(9)));
+                costTrackingNumber: r.IsDBNull(9) ? null : r.GetString(9),
+                // v74 (T2-11): the keyed terms behind a discounted rate; NULL ⇒ not recorded.
+                listRate: r.IsDBNull(10) ? null : Paisa.ToMoney(r.GetInt64(10)),
+                discountPercent: r.IsDBNull(11) ? null : r.GetInt64(11) / 1000m));
         }
         return list;
     }
@@ -9207,9 +9239,10 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             cmd.CommandText = """
                 INSERT INTO voucher_inventory_lines
                     (voucher_id, line_order, stock_item_id, godown_id, quantity_micro, direction, rate_paisa, batch_label,
-                     actual_qty_micro, billed_qty_micro, unit_id, tracking_number, cost_tracking_number)
+                     actual_qty_micro, billed_qty_micro, unit_id, tracking_number, cost_tracking_number,
+                     list_rate_paisa, discount_percent_millis)
                 VALUES ($vid, $ord, $item, $godown, $qty, $dir, $rate, $batch, $aqty, $bqty, $unit,
-                        $track, $costtrack);
+                        $track, $costtrack, $listrate, $discount);
                 """;
             cmd.Parameters.AddWithValue("$vid", v.Id.ToString("D"));
             cmd.Parameters.AddWithValue("$ord", order++);
@@ -9231,6 +9264,10 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             // untracked line, so a feature-off company round-trips byte-identically (ER-13).
             cmd.Parameters.AddWithValue("$track", (object?)line.TrackingNumber ?? DBNull.Value);
             cmd.Parameters.AddWithValue("$costtrack", (object?)line.CostTrackingNumber ?? DBNull.Value);
+            // v74 (T2-11): the keyed terms. The line refuses a discount finer than 3 decimals, so × 1,000 is exact.
+            cmd.Parameters.AddWithValue("$listrate", line.ListRate is { } list ? Paisa.FromMoney(list) : (object)DBNull.Value);
+            cmd.Parameters.AddWithValue("$discount",
+                line.DiscountPercent is { } pct ? decimal.ToInt64(pct * 1000m) : (object)DBNull.Value);
             cmd.ExecuteNonQuery();
         }
     }

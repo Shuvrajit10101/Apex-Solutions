@@ -5378,6 +5378,61 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Before, a Batch/Lot or Cost Tracking No. typed on a value-only row vanished on accept. (1) **Cost Tracking No.** is now stored, and the amount is more revenue on that lot in Item Cost Analysis, with no quantity. It is shown again when the note is altered. (2) **Batch/Lot** is refused by name: no goods move, so there is no lot to record. (3) **Tracking No.** needs nothing: that box is offered on Purchase and Sales invoices only, never on a debit note. A value-only line imported with a batch or tracking number is refused by name when opened for alteration. |
 | **Tests** | `InventoryCostingTrackingReportTests.A_price_revision_on_a_lot_adds_its_revenue_and_no_quantity` (mutation F2, the old skip restored, reddens it) and the mixed-note Desktop test named in IV-496 (mutations F3a batch refusal off, F3b number dropped on accept, F3c number dropped on re-open, each redden it). |
 
+## 2AX. ADDED 2026-12-19 — WAVE 17 TRACK `ma`: ALTERING A SALES ITEM INVOICE AND A SALES ACCOUNTING INVOICE (T2-11, T2-199), AND THE TRACKING NUMBERS ALTERATION DROPPED (T2-203) (census 5.1, 11.9, 11.13; IV-498..IV-502)
+
+> **This track's block is IV-498..IV-507**, assigned by the wave-17 build task. IV-498..IV-502 are used. **Schema v74 is
+> taken:** `voucher_inventory_lines.list_rate_paisa` and `discount_percent_millis`, both nullable, nothing back-filled.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-19: `help.tallysolutions.com/manage-receivables-outstanding-tally/`
+> (last updated December 16, 2026), Receivables, Payables and Ledger-wise sections: "Press **Enter** on the transaction
+> details to view the voucher in alteration mode." The page names no voucher type that is excluded, and says nothing about
+> how a discounted rate, a tracking number or a tax collection is treated in alteration. Those parts are ours.
+
+### IV-498 · **A sale re-opens on the list rate and discount recorded on its line; an older sale re-opens at its posted rate** (wave 17, track ma, T2-11)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: VCH.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode (quoted above). What it shows for a sale whose discount was never stored does not arise for it, and is not stated. |
+| **What we ship** | The list rate and discount % are stored beside the posted (discounted) rate, only when a discount was applied. Re-opening shows those two; accepting unchanged re-posts the same voucher. The price list and the market-valuation auto-fill never write over a re-opened row, even if the list has moved. The Discount cell and its heading stay on screen for such a row when the price-level feature is off. A line posted before v74 has no recorded list rate: it opens at the **posted** rate with a blank discount, and no list rate is guessed. The screen does not say that a discount may have been given on it. A discount finer than 3 decimals is now refused at entry by name, because the column (like a price-list slab) holds 3. |
+| **Tests** | `SalesItemInvoiceAlterationTests` and `KeyedListRateV74SchemaTests` (a real v73 file climbed), `CanonicalKeyedListRateRoundTripTests`. |
+
+### IV-499 · **An alteration keeps the Tracking No. and the lot, or refuses by name; a duplicate keeps the lot only** (wave 17, track ma, T2-203)
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: silent data loss, fixed; the treatment is ours where the vendor is silent. Area: VCH / INV.** |
+| **What TallyPrime does** | Not stated on the page above. |
+| **What we ship** | Before, an unchanged alteration of an item invoice blanked both numbers on every ordinary goods row. Now both are shown and kept. If the number's column is not on the screen (the F11 feature was switched off, a return note, or the POS grid, which shows neither), the alteration is refused and the sentence names the number. **Alt+2 (Duplicate)** copies the Cost Tracking No. but leaves Tracking No. blank, because the original already bills that note and a second bill would overstate it in Bills Pending; with a feature off, the duplicate opens without the number. |
+| **Tests** | `ItemInvoiceTrackingCarryTests`. |
+
+### IV-500 · **Alteration does not add, drop or restate a TCS collection** (wave 17, track ma, T2-11)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: ours where the vendor is silent. Area: VCH / TCS.** |
+| **What TallyPrime does** | Not stated on the page above. |
+| **What we ship** | A sale posted with a TCS detail, including a below-threshold one, is refused when opened. A sale posted without TCS opens, and accepting it is refused by name if today's masters would collect TCS on it. So a company collecting TCS cannot yet alter those sales; it cancels and re-raises. |
+| **Tests** | `SalesItemInvoiceAlterationTests.Alteration_neither_restates_nor_adds_a_tcs_collection`. |
+
+### IV-501 · **A sales accounting invoice re-opens on its Particulars grid; a purchase one is still refused** (wave 17, track ma, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: the sales half follows the vendor; the purchase half is an open gap. Area: VCH.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode, with no voucher type excluded. The sentence is in the Payables section too. |
+| **What we ship** | Sales: the service rows are editable and the party leg, its tax and its default bill are re-derived from them, so the party total cannot be moved off the rows. A moved GST rate is refused by name, as on an item invoice. A cost-centre, bank or currency detail that grid cannot show (an import can carry one) is refused by name. **Purchase accounting invoices are still refused by name:** their TDS and reverse-charge legs need an inverse of their own. |
+| **Tests** | `SalesAccountingInvoiceAlterationTests`; the purchase refusal is `VoucherAlterRefusalTests.A_Purchase_accounting_invoice_is_refused_with_its_own_message`. |
+
+### IV-502 · **An alteration that changes which GST legs an invoice has is refused** (wave 17, track ma review, T2-11, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: open gap, ours. Area: VCH / GST. Older than this track on purchase invoices and POS bills; the sales invoices inherit it.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode; the page above states no limit on what may then be changed. |
+| **What we ship** | Amounts, quantities, rates, discounts and lines at a GST rate the invoice already carries can be altered. Adding a line at another GST rate, removing the last line at a rate, moving to a party in another state, or moving to a date when another rate applied is refused, because the same check that stops a moved rate master from restating a filed figure compares the tax heads and rates of the whole invoice. The refusal used to say only that a master had moved, which is false for these edits and told the operator to change the master; it now names both causes, and the party's state among the masters. |
+| **Tests** | `SalesItemInvoiceAlterationTests.Adding_a_line_at_another_gst_rate_is_refused_by_a_sentence_that_names_the_edit`, `SalesItemInvoiceAlterationTests.Each_cause_of_a_changed_gst_shape_is_refused_by_a_sentence_that_names_it`, `PurchaseAndPosAlterationTests.A_pos_bill_moved_to_a_party_in_another_state_is_refused_by_a_sentence_that_names_the_edit`. |
+
 ## 2AY. ADDED 2026-12-20 — WAVE 17 TRACK `mb`: THE F12 VALUES OF THE OUTSTANDINGS VIEWS (T2-206; census 11.13, 11.9), THE ALT+F12 RANGE, AND F5 / CTRL+F8 ON GROUP OUTSTANDINGS (census 11.9) (IV-508..IV-513)
 
 > **This track's block is IV-508..IV-517** (assigned by the build task). IV-508..IV-513 are used; IV-514..IV-517 are

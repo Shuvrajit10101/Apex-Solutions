@@ -616,27 +616,14 @@ public sealed class VoucherAlterRefusalTests
     // ================================================================ (E) the two invoice entry modes
 
     /// <summary>
-    /// 🔴 Rows 17 / 22 — <b>the item invoice: NARROWED TO SALES, and both halves of the old sentence were
-    /// re-measured rather than inherited</b> (S5e).
-    ///
-    /// <para>This test used to assert the BLANKET refusal and to require the word "batch" in it. Both of those
-    /// were wrong once the reasons were checked:</para>
-    /// <list type="bullet">
-    ///   <item><b>The batch split was never an irrecoverability.</b> <c>TryAppendSplitBatchLines</c> does post one
-    ///     item line per batch — but the guard immediately above it refuses any split whose per-batch values do
-    ///     not foot to the line value, and forces Billed == Actual on it. Every split that actually posts is
-    ///     therefore VALUE-IDENTICAL to keying the lots on separate rows, which is exactly how the rehydration
-    ///     re-opens it. Citing it as a reason to refuse would be citing something untrue, so the word must NOT be
-    ///     in the sentence.</item>
-    ///   <item><b>The discount only bites SALES.</b> <c>ShowPriceLevelSelector</c> carries
-    ///     <c>!IsPurchaseInvoice</c> and is the sole writer of the per-line <c>ShowDiscount</c> gate, so on a
-    ///     Purchase item invoice (and on a POS bill, whose screen never touches that gate) the posted rate IS the
-    ///     keyed rate. That half survives, and it is now the WHOLE reason.</item>
-    /// </list>
-    /// <para>The round trip the narrowing rests on is measured in <c>PurchaseAndPosAlterationTests</c>.</para>
+    /// 🔴 Rows 17 / 22 — <b>the item invoice: no arm refuses the family any more.</b> S5e opened it for purchases
+    /// (the batch split was an ambiguity, not an irrecoverability: every split that posts is value-identical to the
+    /// lots on separate rows). T2-11 opened it for sales, once schema v74 put the keyed list rate and discount on the
+    /// line. The round trips are measured in <c>PurchaseAndPosAlterationTests</c> and
+    /// <c>SalesItemInvoiceAlterationTests</c>; the refusals that remain on a sale (IRN, TCS) are pinned there too.
     /// </summary>
     [Fact]
-    public void A_sales_item_invoice_is_refused_by_name_for_its_unrecoverable_list_rate()
+    public void A_sales_item_invoice_is_not_refused_for_its_entry_mode()
     {
         using var book = AlterationBook.New("iteminv");
         var voucher = new Voucher(
@@ -647,18 +634,8 @@ public sealed class VoucherAlterRefusalTests
                 new VoucherInventoryLine(Guid.NewGuid(), Guid.NewGuid(), 2m, new Money(50m)),
             });
 
-        // The predicate is asserted directly: posting an item invoice needs stock masters and the pairing
-        // invariant, and neither is what this refusal is about.
-        var refusal = VoucherAlterationEligibility.RefusalFor(
-            book.Company, voucher, book.Type(VoucherBaseType.Sales));
-
-        Assert.False(string.IsNullOrWhiteSpace(refusal));
-        Assert.Contains("SALES ITEM INVOICE", refusal!, StringComparison.Ordinal);
-        Assert.Contains("list rate", refusal!, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("discount", refusal!, StringComparison.OrdinalIgnoreCase);
-
-        // 🔴 The dissolved blocker must not survive as a reason. See this test's summary.
-        Assert.DoesNotContain("batch", refusal!, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(VoucherAlterationEligibility.RefusalFor(
+            book.Company, voucher, book.Type(VoucherBaseType.Sales)));
     }
 
     /// <summary>
@@ -684,32 +661,22 @@ public sealed class VoucherAlterRefusalTests
     }
 
     /// <summary>
-    /// 🔴 Row 18 — <b>refused BY NAME, and the name changed</b> (finding L1-04, a PREMISE CORRECTION). The row
-    /// shipped as UNDETERMINED with a refusal that said the round trip "has not been measured". It has been
-    /// measured since — lift this arm, point <c>SeedAlterationMode</c> at the plain grid, and a wholly exempt Sales
-    /// accounting invoice round-trips BYTE-IDENTICALLY in memory and on disk, with the flag, the party id and
-    /// GSTR-1's exempt value all intact. The refusal survives on a different ground, which is the one this test now
-    /// asserts: the party leg's DERIVED STATUS is what cannot be recovered. On the plain grid it becomes an
-    /// ordinary editable row, nothing re-derives it, and the party total can therefore be moved off the sum of the
-    /// service rows and still balance — an EDIT hazard, not a round-trip one.
+    /// Row 18 — a SALES accounting invoice is no longer refused (T2-199): it re-opens on the Particulars grid, where its
+    /// party leg is re-derived from the rows. Round trips: <c>SalesAccountingInvoiceAlterationTests</c>. One that carries
+    /// no party (no screen posts that) is still refused by name when it opens, because there is nothing to derive from.
     /// </summary>
     [Fact]
-    public void A_Sales_accounting_invoice_with_no_tax_line_is_refused_for_its_derived_party_leg()
+    public void A_Sales_accounting_invoice_is_not_refused_for_its_entry_mode()
     {
         using var book = AlterationBook.New("acctinv-sales");
         var debtor = book.Ledger("Service Customer", "Sundry Debtors");
         var income = book.Ledger("Consulting Income", "Sales Accounts");
-
-        // The zero-rated / exempt shape exactly: an accounting invoice carrying NOT ONE tax line.
         var posted = PostRaw(book, book.Type(VoucherBaseType.Sales),
-            PlainLegs(income, debtor, 25000.25m), isAccountingInvoice: true);
-        Assert.True(posted.IsAccountingInvoice);
-        Assert.All(posted.Lines, l => Assert.False(l.HasGst));
+            PlainLegs(debtor, income, 25000.25m), isAccountingInvoice: true);
 
-        var refusal = AssertRefused(book, posted.Id, "ACCOUNTING (service) INVOICE", "DERIVED total");
-        Assert.Contains("nothing re-derives", refusal, StringComparison.OrdinalIgnoreCase);
-        // The old sentence claimed a measurement had not been taken. It has, so the claim must not come back.
-        Assert.DoesNotContain("has not been measured", refusal, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(VoucherAlterationEligibility.RefusalFor(book.Company, posted.Id));
+        Assert.Contains("the party it was raised on is not recorded", book.ForAlter(posted.Id).Refusal!,
+            StringComparison.Ordinal);
     }
 
     /// <summary>Row 23 — the purchase arm of the accounting invoice, refused with its own (DEFER) sentence.</summary>

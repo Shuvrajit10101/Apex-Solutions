@@ -1210,6 +1210,10 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
             Items.Clear();
             foreach (var posted in voucher.InventoryLines)
             {
+                // T2-11: this grid has no Discount % column, so recorded terms (an import) could not be re-keyed here.
+                if (posted.DiscountPercent is { } percent)
+                    return $"This bill cannot be re-opened: one of its item lines carries a {percent}% discount off a "
+                         + "list rate, and the POS grid has no discount column, so re-accepting would drop it.";
                 var row = AddItemLine();
                 if (row.RehydrateFrom(posted) is { } lineRefusal)
                     return "This bill cannot be re-opened: " + lineRefusal;
@@ -1414,11 +1418,11 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
         if (!VoucherAlterationDerivedLegs.TaxHeadSignature(existing.Lines)
                 .SequenceEqual(VoucherAlterationDerivedLegs.TaxHeadSignature(built.EntryLines)))
         {
-            Message = "The GST this bill would now be taxed under is not the shape it was posted with — the tax "
-                    + "heads or their rates have moved since (a rate master, an item's HSN, or the place of "
-                    + "supply). Alter re-computes the AMOUNT of a posted tax leg, never which legs there are, "
-                    + "because the GST returns read the stamped figures. Correct the master, or raise a credit "
-                    + "note and a fresh bill.";
+            Message = "The GST this bill would now be taxed under is not the shape it was posted with. Either this screen changed it (a line "
+                    + "at another GST rate added, the last line at a rate removed, a party in another state, or a date when another rate "
+                    + "applied), or a master moved after posting (a GST rate, an HSN or the party's state). Alter re-computes the AMOUNT of "
+                    + "a posted tax leg, never which legs there are, because the GST returns read the stamped figures. Undo the change or "
+                    + "correct the master, or raise a credit note and a fresh bill.";
             return false;
         }
 

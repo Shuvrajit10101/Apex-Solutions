@@ -128,6 +128,17 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
     /// </summary>
     [ObservableProperty] private bool _showDiscount;
 
+    /// <summary>T2-11 (v74): this row was re-opened from a line POSTED with a discount, so its Discount % column stays
+    /// on screen whatever the company's price-level flag says today. The posted line decides, never the live flag.</summary>
+    public bool HoldsPostedDiscount { get; private set; }
+
+    /// <summary>The list rate the writer records beside a discounted rate (v74); <c>null</c> when no discount is in
+    /// force, so an undiscounted line posts exactly as it did before v74 (ER-13).</summary>
+    public Money? KeyedListRate => ParsedDiscountPercent > 0m && ParsedRate is { } r ? new Money(r) : null;
+
+    /// <summary>The discount % recorded with <see cref="KeyedListRate"/>; both are set or neither is.</summary>
+    public decimal? KeyedDiscountPercent => KeyedListRate is null ? null : ParsedDiscountPercent;
+
     /// <summary>
     /// True when this line shows the separate <b>Billed</b> quantity column alongside the <b>Actual</b>
     /// quantity (Book pp.145–147; Phase 6 slice 4 RQ-22). Kept in sync by the parent
@@ -643,7 +654,7 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
     /// </summary>
     public Money? EffectiveRate =>
         ParsedRate is { } r
-            ? new Money(r * (1m - ParsedDiscountPercent / 100m)).RoundToPaisa()
+            ? VoucherInventoryLine.NetRate(new Money(r), ParsedDiscountPercent)
             : (Money?)null;
 
     /// <summary>True when a rate was typed (so the parent must validate it is paisa-exact + ≥ 0).</summary>
@@ -838,14 +849,14 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
     /// therefore a true inverse of the POSTED shape; the only thing lost is the operator's knowledge that the
     /// sub-screen was used, and no figure depends on it.</para>
     ///
-    /// <para>&#x1F534; <b>The Price-Level discount is what this method cannot invert, and it is CAUGHT rather than
-    /// assumed away.</b> <see cref="EffectiveRate"/> is <c>rate x (1 - discount/100)</c> and only the PRODUCT is
-    /// posted, so on a line whose <see cref="ShowDiscount"/> column is live the list rate is unrecoverable. That
-    /// family is refused at the door (<c>VoucherAlterationEligibility</c>) - but the closing round-trip check below
-    /// is the backstop that would catch it here too, because it compares what the writer will REBUILD against what
-    /// was POSTED. No assumption about which screens carry a discount is load-bearing in this method.</para>
+    /// <para>&#x1F534; <b>A discounted line re-opens on the terms RECORDED on it (T2-11, v74)</b>:
+    /// <see cref="VoucherInventoryLine.ListRate"/> in Rate and its discount in Discount %. A line with no recorded
+    /// terms opens at its POSTED rate with a blank discount. That covers a line posted before v74, whose list rate
+    /// was never stored: it is not guessed at, and no live flag is read. Either way Rate and Discount are marked as
+    /// the operator's own, so the price-list auto-fill cannot write a discount over a rate that already has one.</para>
     /// </summary>
-    public string? RehydrateFrom(VoucherInventoryLine posted)
+    /// <param name="forDuplicate">True when the row pre-fills a NEW voucher copied from the posted one (Alt+2).</param>
+    public string? RehydrateFrom(VoucherInventoryLine posted, bool forDuplicate = false)
     {
         ArgumentNullException.ThrowIfNull(posted);
 
@@ -895,8 +906,28 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
             BilledQuantityText = ExactDecimalText(posted.BilledQuantity);
         }
 
-        RateText = ExactDecimalText(posted.Rate.Amount);
+        if (posted.ListRate is { } list && posted.DiscountPercent is { } percent)
+        {
+            HoldsPostedDiscount = true;
+            ShowDiscount = true;
+            RateText = ExactDecimalText(list.Amount);
+            DiscountText = ExactDecimalText(percent);
+        }
+        else
+        {
+            RateText = ExactDecimalText(posted.Rate.Amount);
+            DiscountText = string.Empty;
+        }
+        // Set explicitly: writing "" over "" raises no change, so a blank discount would otherwise read as un-keyed and
+        // the auto-fill would discount an already-discounted rate a second time.
+        IsRateUserDirty = true;
+        IsDiscountUserDirty = true;
         BatchLabel = posted.BatchLabel ?? string.Empty;
+
+        // T2-203 (wave 17, track ma): the writer posts both tracking data, so the inverse re-keys both. A duplicate
+        // takes the lot but never the Tracking No. - the goods that number names are already billed by the original.
+        if (!forDuplicate) TrackingNumber = posted.TrackingNumber ?? string.Empty;
+        CostTrackingNumber = posted.CostTrackingNumber ?? string.Empty;
 
         // &#x1F534; THE WHOLE POINT OF AN INVERSE: what the writer will rebuild must be what was posted. Each figure
         // is compared against the value this row now REBUILDS (not against the text it holds), so a lossy render, a
@@ -905,9 +936,8 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
         // &#x1F534; MUTATION RESULT, RECORDED RATHER THAN CLAIMED. Deleting the RATE comparison alone reddens
         // NOTHING on today's inputs, and that is not a gap in the tests - it is what the guard being a BACKSTOP
         // means. Every reachable input satisfies it by construction: VoucherInventoryLine's own constructor
-        // refuses a rate that is not paisa-exact, ExactDecimalText is lossless, and the one lossy shape
-        // (EffectiveRate = rate x (1 - discount/100)) is refused at the door by VoucherAlterationEligibility. It is
-        // kept because the door is the thing most likely to be widened later, and because it DOES fire on a
+        // refuses a rate that is not paisa-exact and terms that do not produce the rate, and ExactDecimalText is
+        // lossless. It is kept because the door may be widened again, and because it DOES fire on a
         // perturbed rate: injecting a nonce into RateText above reddens 13 tests in the alteration suite, and with
         // this comparison removed the same nonce reddens the byte-identical export comparisons instead - i.e. the
         // defect escapes the screen and is caught only at the end of the round trip.
@@ -919,14 +949,25 @@ public sealed partial class InventoryVoucherLineViewModel : ViewModelBase
                  + $"posted, the screen rebuilds {ParsedBilledQuantity}).";
         if (EffectiveRate is not { } rebuiltRate || rebuiltRate.Amount != posted.Rate.Amount)
             return $"the rate on '{item.Name}' cannot be re-keyed exactly ({posted.Rate.Amount} was posted, the "
-                 + $"screen rebuilds {RebuiltRateText()}) - the list rate and the price-level discount are not "
-                 + "recoverable from a posted effective rate.";
+                 + $"screen rebuilds {RebuiltRateText()}).";
         if (Batch != posted.BatchLabel)
             return $"the batch on '{item.Name}' cannot be re-keyed exactly ('{posted.BatchLabel}' was posted, the "
                  + $"screen rebuilds '{Batch}').";
         if (UnitId != posted.UnitId)
             return $"the unit on '{item.Name}' cannot be re-keyed exactly, so its quantity and rate would be "
                  + "restated in a different unit from the one they were posted in.";
+
+        // T2-203: a hidden column reads null (see Tracking / CostTracking), so a posted number behind one would be
+        // blanked on accept. Refused by name. A duplicate is a new document and simply goes without it.
+        if (forDuplicate) return null;
+        if (Tracking != posted.TrackingNumber)
+            return $"'{item.Name}' was posted with Tracking No. '{posted.TrackingNumber}', which this screen does not "
+                 + "show, so re-accepting would break its link to the note it bills. If tracking numbers are "
+                 + "switched off on this company, switch them on (F11) and alter it again.";
+        if (CostTracking != posted.CostTrackingNumber)
+            return $"'{item.Name}' was posted with Cost Tracking No. '{posted.CostTrackingNumber}', which this screen "
+                 + "does not show, so re-accepting would take the line out of that lot in Item Cost Analysis. If "
+                 + "cost tracking is switched off on this company, switch it on (F11) and alter it again.";
 
         return null;
     }
