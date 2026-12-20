@@ -8832,7 +8832,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
                  + $"  —  {AgeingMethodLabel(method)}{BillRangeSuffix}";
         IsTwoColumn = false;
 
-        DeclareBillColumns();
+        var postDatedTotal = DrCrText(bills.Select(b =>
+            _postDated.GetValueOrDefault(OutstandingsDisplay.KeyOf(b.LedgerId, b.Reference))));
+        DeclareBillColumns(bills.Select(PostDatedText).Append(postDatedTotal), bills.Select(ForeignText));
 
         foreach (var b in bills)
         {
@@ -8865,8 +8867,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         {
             BillColumn.Party => totalLabel,
             BillColumn.Pending => IndianFormat.AmountAlways(total),
-            BillColumn.PostDated => DrCrText(bills.Select(b =>
-                _postDated.GetValueOrDefault(OutstandingsDisplay.KeyOf(b.LedgerId, b.Reference)))),
+            BillColumn.PostDated => postDatedTotal,
             _ => string.Empty,
         }));
 
@@ -9107,6 +9108,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
                     : "No ledgers match the range filter (Alt+F12).",
                 IsHeader = true,
             });
+            AddPostDatedElsewhere();
             return;
         }
 
@@ -9115,15 +9117,22 @@ public sealed partial class ReportsViewModel : ViewModelBase
             new Money(-rows.Where(r => r.SignedClosing < 0m).Sum(r => r.SignedClosing))));
 
         var listedIds = rows.Select(r => r.LedgerId).ToHashSet();
-        var elsewhere = DrCrText(_postDated.Where(e => !listedIds.Contains(e.Key.LedgerId)).Select(e => e.Value));
-        if (elsewhere.Length > 0)
-            Rows.Add(new ReportRow { Particulars = "Post-dated, on ledgers not listed above: " + elsewhere, IsHeader = true, IsTwoColumn = true });
+        AddPostDatedElsewhere();
 
         // Debit = the bills whose money sits on the debit side, Credit = the credit side (a debtor's advance lands in
         // Credit, beside the creditors' bills) — IV-454. Under a range, the bills of the listed ledgers only.
         var bandBills = go.Bills.Where(b => listedIds.Contains(b.LedgerId)).ToList();
         AddTwoSidedAgeing(method, AgeingOfSide(bandBills, DrCr.Debit, method, go.Windows),
             AgeingOfSide(bandBills, DrCr.Credit, method, go.Windows));
+
+        // Also on an empty list: the post-dated money is then ALL of it, and the report would otherwise hide it.
+        void AddPostDatedElsewhere()
+        {
+            var listed = rows.Select(r => r.LedgerId).ToHashSet();
+            var elsewhere = DrCrText(_postDated.Where(e => !listed.Contains(e.Key.LedgerId)).Select(e => e.Value));
+            if (elsewhere.Length > 0)
+                Rows.Add(new ReportRow { Particulars = "Post-dated, on ledgers not listed above: " + elsewhere, IsHeader = true, IsTwoColumn = true });
+        }
     }
 
     // --------------------------------------------------------------- 11.10 Cost Centre reports (three)

@@ -382,8 +382,13 @@ public sealed partial class ReportsViewModel
 
     private readonly List<BillColumn> _billColumns = new();
 
-    private void DeclareBillColumns()
+    /// <summary>The Post-Dated and Foreign columns are as wide as their longest text: the grid trims a cell from its
+    /// right-hand end, which is where "2,22,222.22 Dr, 12,34,567.89 Cr" and a long currency name keep the figure.
+    /// The body scrolls sideways, so a wider column costs nothing.</summary>
+    private void DeclareBillColumns(IEnumerable<string> postDated, IEnumerable<string> foreign)
     {
+        static double WidthFor(IEnumerable<string> texts, double floor) =>
+            Math.Max(floor, texts.Max(t => t.Length) * 8.0 + 16);
         _billColumns.Clear();
         void Add(BillColumn column, string caption, double width, bool numeric)
         {
@@ -396,8 +401,8 @@ public sealed partial class ReportsViewModel
         if (_billConfig.ShowDueOn) Add(BillColumn.DueDate, "Due Date", WideDateWidth, false);
         if (_billConfig.ShowOpeningAmount) Add(BillColumn.Original, "Original", WideMoneyWidth, true);
         Add(BillColumn.Pending, "Pending", WideMoneyWidth, true);
-        if (_billConfig.IncludePostDated) Add(BillColumn.PostDated, "Post-Dated Amount", WideMoneyWidth, true);
-        if (_billConfig.ShowForeignExchange) Add(BillColumn.Foreign, "Foreign Currency", WideRefWidth, true);
+        if (_billConfig.IncludePostDated) Add(BillColumn.PostDated, "Post-Dated Amount", WidthFor(postDated, WideMoneyWidth), true);
+        if (_billConfig.ShowForeignExchange) Add(BillColumn.Foreign, "Foreign Currency", WidthFor(foreign.Append(string.Empty), WideRefWidth), true);
         if (_billConfig.ShowOverdueDays) Add(BillColumn.OverdueDays, "Overdue Days", WideDaysWidth, true);
         Add(BillColumn.Ageing, "Ageing", WideRefWidth, false);
     }
