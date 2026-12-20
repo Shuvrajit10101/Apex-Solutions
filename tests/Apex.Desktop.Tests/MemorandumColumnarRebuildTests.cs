@@ -21,7 +21,7 @@ namespace Apex.Desktop.Tests;
 /// <summary>
 /// Wave 16 lb review — the Memorandum Register's Columnar view (census 4.17, T2-198, IV-471) re-projected by a
 /// REBUILD that is not a view switch (Alt+F2 period window). The ledger captions are the view model's own
-/// (MemoColumnarHeader5..9); this pins that the captions the operator SEES over the realised grid are the ones the
+/// (MemoColumnarColumns); this pins that the captions the operator SEES over the realised grid are the ones the
 /// rows were built under, on a book opened through a fresh <see cref="CompanyStorage"/>.
 ///
 /// <para>Book (d = books-begin): <b>M1</b> d+4 Office Rent Dr / Till Cash Cr 1,234.57; <b>M2</b> d+8 Travel Dr
@@ -95,6 +95,7 @@ public sealed class MemorandumColumnarRebuildTests : IDisposable
         Assert.Equal(ReportKind.MemorandumRegister, vm.Reports!.Kind);
 
         Key(PhysicalKey.F8);
+        Key(PhysicalKey.A, RawInputModifiers.Control);   // accept the options step as it opens
         Assert.True(vm.Reports!.IsMemorandumColumnar);
         Assert.Equal(new[] { "Date", "Vch No.", "Particulars", "Amount", "Office Rent", "Till Cash", "Travel",
             "Petty Cash", "Courier" }, Captions());
@@ -122,12 +123,10 @@ public sealed class MemorandumColumnarRebuildTests : IDisposable
         var r = vm.Reports!;
         Assert.True(r.IsMemorandumColumnar);
         var m3 = r.Rows.Single(x => x.DrillVoucherId == _m3);
-        Assert.Equal(("100.01 Dr", "100.01 Cr"), (m3.Col5, m3.Col6));
+        Assert.Equal(new[] { "100.01 Dr", "100.01 Cr" }, m3.MemoCells.Select(c => c.Text));
         // What the operator reads over those two cells must be the ledgers they belong to.
         var shown = Captions();
-        Assert.Equal("Courier", shown[4]);
-        Assert.Equal("Petty Cash", shown[5]);
-        Assert.Equal(new[] { "", "", "" }, shown.Skip(6).ToArray());
+        Assert.Equal(new[] { "Courier", "Petty Cash" }, shown.Skip(4).ToArray());
     }
 
     /// <summary>The conversion route: Enter on the Columnar row of M1 (Office Rent / Till Cash), F7, Ctrl+A, Y. The
@@ -153,9 +152,7 @@ public sealed class MemorandumColumnarRebuildTests : IDisposable
         Assert.True(r.IsMemorandumColumnar);
         Assert.DoesNotContain(r.Rows, x => x.DrillVoucherId == _m1);
         // M2 Travel Dr / Petty Cash Cr / Till Cash Cr, then M3 Courier Dr / Petty Cash Cr: first appearance order.
-        Assert.Equal(new[] { r.MemoColumnarHeader5, r.MemoColumnarHeader6, r.MemoColumnarHeader7,
-            r.MemoColumnarHeader8, r.MemoColumnarHeader9 }, new[] { "Travel", "Petty Cash", "Till Cash", "Courier", "" });
-        Assert.Equal(new[] { "Travel", "Petty Cash", "Till Cash", "Courier", "" }, Captions().Skip(4).ToArray());
+        Assert.Equal(new[] { "Travel", "Petty Cash", "Till Cash", "Courier" }, Captions().Skip(4).ToArray());
 
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         var st = new CompanyStorage(_dir);
@@ -186,7 +183,7 @@ public sealed class MemorandumColumnarRebuildTests : IDisposable
 
         var vm = OpenColumnar();
         var row = vm.Reports!.Rows.Single(x => x.Col4 == "12,34,56,789.01");
-        Assert.Equal(("12,34,56,789.01 Dr", "12,34,56,789.01 Cr"), (row.Col5, row.Col6));
+        Assert.Equal(new[] { "12,34,56,789.01 Dr", "12,34,56,789.01 Cr" }, row.MemoCells.Take(2).Select(c => c.Text));
         var page = System.Text.Encoding.Latin1.GetString(
             Apex.Ledger.Io.ReportPdf.Render(ReportPrintProjector.Project(vm.Reports!), new Apex.Ledger.Io.PageConfig()));
         Assert.Contains("(12,34,56,789.01 Dr) Tj", page, StringComparison.Ordinal);
@@ -198,36 +195,22 @@ public sealed class MemorandumColumnarRebuildTests : IDisposable
     private const double CellAdvance = 6.3228;
 
     /// <summary>
-    /// Static lock (no rendering: the headless fallback shaper's metrics are inflated, and CI has no Skia), per
-    /// track, never a sum. Every ColumnDefinitions inside the Grid named MemorandumColumnarGrid must give each of the
-    /// five LEDGER tracks room for "99,99,99,999.99 Dr" (18 characters) after the template's 8px right margin, and
-    /// the Amount track room for "99,99,99,999.99". At 110px the ledger tracks held 102px = 16 characters, so every
-    /// figure of one crore or more was drawn with an ellipsis (wave 16 lb review R2).
+    /// Every account column must give "99,99,99,999.99 Dr" (18 characters) room between its 4px and 8px paddings, and
+    /// the Amount track "99,99,99,999.99" beside its 8px margin. At 110px the account columns held 16 characters, so
+    /// every figure of one crore or more was drawn with an ellipsis (wave 16 lb review R2). The widths are the ones the
+    /// realised cells carry; the text metrics are the shipped font's, because the headless shaper's are inflated.
     /// </summary>
-    [Fact]
+    [AvaloniaFact]
     public void Every_columnar_ledger_track_holds_a_99_crore_figure_with_its_side()
     {
-        var path = System.IO.Path.GetFullPath(System.IO.Path.Combine(
-            System.IO.Path.GetDirectoryName(ThisFile())!, "..", "..", "src", "Apex.Desktop", "Views", "MainWindow.axaml"));
-        var doc = System.Xml.Linq.XDocument.Load(path);
-        System.Xml.Linq.XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
-        var root = doc.Descendants().Single(e => (string?)e.Attribute(x + "Name") == "MemorandumColumnarGrid");
-        var specs = root.Descendants().Select(e => (string?)e.Attribute("ColumnDefinitions")).OfType<string>().ToList();
-        Assert.Equal(2, specs.Count);   // the header row and the data row template
-        foreach (var spec in specs)
-        {
-            var tracks = spec.Split(',').Select(t => t.Trim()).ToArray();
-            Assert.Equal(9, tracks.Length);
-            var amount = double.Parse(tracks[3], System.Globalization.CultureInfo.InvariantCulture);
-            Assert.True(amount - 8 >= "99,99,99,999.99".Length * CellAdvance, $"Amount track {amount}px in '{spec}'");
-            for (var i = 4; i < 9; i++)
-            {
-                var w = double.Parse(tracks[i], System.Globalization.CultureInfo.InvariantCulture);
-                Assert.True(w - 8 >= "99,99,99,999.99 Dr".Length * CellAdvance,
-                    $"ledger track {i + 1} is {w}px in '{spec}': a figure of one crore or more is clipped");
-            }
-        }
+        OpenColumnar();
+        var grid = _w!.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "MemorandumColumnarGrid");
+        var cells = grid.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.DataContext is PayrollMatrixCellVm { IsNumeric: true }).ToList();
+        Assert.NotEmpty(cells);
+        Assert.All(cells, c => Assert.True(c.Bounds.Width - 12 >= "99,99,99,999.99 Dr".Length * CellAdvance,
+            $"account cell is {c.Bounds.Width}px: a figure of one crore or more is clipped"));
+        var amount = grid.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == "2,499.99");
+        Assert.True(((Grid)amount.Parent!).ColumnDefinitions[3].ActualWidth - 8 >= "99,99,99,999.99".Length * CellAdvance);
     }
-
-    private static string ThisFile([System.Runtime.CompilerServices.CallerFilePath] string f = "") => f;
 }

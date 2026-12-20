@@ -263,6 +263,15 @@ public partial class MainWindow : Window
             }
         }
 
+        // Census 4.17 (T2-198) — the COLUMNAR OPTIONS step owns the keyboard while it is up. Typing reaches its account
+        // box; every other key stops here, so nothing acts on the register hidden behind it. Alt+F4 stays the
+        // system's. The keys are OURS (IV-528): the vendor names the step and its options, not how it is driven.
+        if (vm.IsColumnarOptionsOpen && !vm.IsGoToOpen)
+        {
+            OnColumnarOptionsKey(vm, e);
+            return;
+        }
+
         // WI-3: Ctrl+Enter on a master LIST row opens that master for ALTERATION. This must sit ahead of every
         // other Enter arm below — the plain-Enter drill immediately after ignores modifiers, and the
         // IsMasterAcceptScreen arm in the switch would otherwise raise "Accept Stock Item? (Y/N)" instead. The VM
@@ -2155,10 +2164,12 @@ public partial class MainWindow : Window
                 break;
             case Key.Up when !IsTyping(e) && !IsPickerOpen(e):
                 vm.MoveUp();
+                ScrollReportHighlightIntoView(vm);
                 e.Handled = true;
                 break;
             case Key.Down when !IsTyping(e) && !IsPickerOpen(e):
                 vm.MoveDown();
+                ScrollReportHighlightIntoView(vm);
                 e.Handled = true;
                 break;
             // Right / Enter drills into the highlighted item (adds the column to the right and moves
@@ -2654,8 +2665,73 @@ public partial class MainWindow : Window
         if (sender is TextBox box) box.Focus();
     }
 
+    /// <summary>One key on the Columnar options step (see its arm in <see cref="OnKeyDown"/>).</summary>
+    private void OnColumnarOptionsKey(MainWindowViewModel vm, KeyEventArgs e)
+    {
+        var step = vm.ColumnarOptions!;
+        if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.A) vm.AcceptMemorandumColumnarOptions();
+        else if (e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.Tab) step.MoveBack();
+        else if (e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.F4) return;
+        else
+            switch (e.Key)
+            {
+                case Key.Down: step.MoveDown(); break;
+                case Key.Up: step.MoveUp(); break;
+                case Key.Enter or Key.Tab: vm.AdvanceMemorandumColumnarOptions(); break;
+                case Key.Escape: vm.CloseMemorandumColumnarOptions(); break;
+                case >= Key.F1 and <= Key.F24: break;
+                case Key.Space or Key.Right when step.Step(+1): break;
+                case Key.Left when step.Step(-1): break;
+                case Key.Y when step.SetSwitch(true): break;
+                case Key.N when step.SetSwitch(false): break;
+                default:
+                    if (step.IsOnAccountLine) return;   // the account box's own key
+                    break;
+            }
+
+        e.Handled = true;
+        ScrollColumnarStepIntoView();
+    }
+
+    /// <summary>
+    /// T2-195 — keeps a report's highlighted line on screen when its rows are drawn by a plain ItemsControl, which has
+    /// no selection to follow (a ListBox scrolls to its own). Only the vertical offset moves:
+    /// <c>BringIntoView</c> would also jump a wide report sideways to the far end of the row.
+    /// </summary>
+    private void ScrollReportHighlightIntoView(MainWindowViewModel vm)
+    {
+        if (!vm.IsLiveReportPage || vm.Reports!.HighlightedLine is not { } line) return;
+
+        var row = this.GetVisualDescendants().OfType<ItemsControl>()
+            .Where(c => c is not ListBox && c.IsEffectivelyVisible)
+            .Select(c => c.ContainerFromItem(line)).FirstOrDefault(c => c is not null);
+        if (row is null) return;
+
+        var scroller = row.GetVisualAncestors().OfType<ScrollViewer>()
+            .FirstOrDefault(s => s.Extent.Height > s.Viewport.Height);
+        if (scroller is null || row.TranslatePoint(default, scroller) is not { } at) return;
+
+        var below = at.Y + row.Bounds.Height - scroller.Viewport.Height;
+        var shift = at.Y < 0 ? at.Y : Math.Max(0, below);
+        if (shift != 0) scroller.Offset = scroller.Offset.WithY(scroller.Offset.Y + shift);
+    }
+
+    /// <summary>The step's lines and its account list sit in ScrollViewers and their rows never take focus (the caret
+    /// stays in the account box), so the highlight is brought into view here, as Go To's and the convert chooser's is.
+    /// Posted: typing and moving rebuild the rows, which have no containers until the next layout pass.</summary>
+    private void ScrollColumnarStepIntoView() => Dispatcher.UIThread.Post(() =>
+    {
+        if (Vm?.ColumnarOptions is not { } step) return;
+        foreach (var (name, index) in new[]
+                 { ("ColumnarOptionLines", step.Lines.IndexOf(step.Selected)), ("ColumnarAccounts", step.AccountIndex) })
+            if (index >= 0 && this.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(c => c.Name == name)
+                    ?.ContainerFromIndex(index) is Control row)
+                row.BringIntoView();
+    }, DispatcherPriority.Background);
+
     /// <summary>Census 4.17 clause (1) — the caret goes to the convert chooser's amount box as it opens, so the
-    /// operator can re-enter the amount at once (Up/Down still move the type highlight; see OnKeyDown).</summary>
+    /// operator can re-enter the amount at once (Up/Down still move the type highlight; see OnKeyDown). The Columnar
+    /// options step's account box opens the same way.</summary>
     private void OnConvertMemoAmountAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
         if (sender is TextBox box)

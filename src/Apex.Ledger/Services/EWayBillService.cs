@@ -192,7 +192,7 @@ public sealed class EWayBillService
         if (_company.FindEWayBillRecordForVoucher(voucher.Id) is not null)
             throw new InvalidOperationException("An active e-Way Bill record already exists for this voucher.");
 
-        EnsureConsignmentIsKnown(voucher);
+        EWayConsignment.EnsureKnown(_company, voucher);
 
         if (generationDate > voucher.Date.AddDays(180)) // base-document age block (§2.6)
             throw new InvalidOperationException(
@@ -515,17 +515,6 @@ public sealed class EWayBillService
     /// paisa-exact amounts, so the rounding is a safety net and not an expected path — but the semantics in force
     /// here are the rounding ones, which is what a reader auditing this call site needs to know.</summary>
     private static long ToPaisa(Money money) => PaisaConversion.ToPaisaRounded(money);
-
-    /// <summary>IV-496: refuses, by item name, a note whose value-only line no longer matches any posted tax rate - its
-    /// share of the tax is then unknown, and the EWB-01 must not state a consignment value that includes it.</summary>
-    private void EnsureConsignmentIsKnown(Voucher voucher)
-    {
-        if (EWayConsignment.UnmatchedValueOnlyItem(_company, voucher) is { } item)
-            throw new InvalidOperationException(
-                $"'{item.Name}' is a value-only price revision on this note and its GST rate no longer matches a rate "
-                + "the note was posted at, so the value of the goods moving cannot be separated from it. Alter and "
-                + "accept the note again, or raise the price revision on its own debit note.");
-    }
 }
 
 /// <summary>A consolidated EWB-02 header (Phase 9 slice 5; §2.4) — a light join over the child EWB numbers travelling in

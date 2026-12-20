@@ -137,6 +137,8 @@ public sealed class MemorandumRegisterViewsTests : IDisposable
     {
         var vm = OpenRegister();
         Key(PhysicalKey.F8);
+        Assert.True(vm.IsColumnarOptionsOpen);
+        Key(PhysicalKey.A, RawInputModifiers.Control);   // the options step, as it opens: a column per ledger
 
         var r = vm.Reports!;
         Assert.Equal(MemorandumRegisterView.Columnar, r.MemorandumView);
@@ -144,39 +146,44 @@ public sealed class MemorandumRegisterViewsTests : IDisposable
         Assert.Equal(Screen.Report, vm.CurrentScreen);
         Assert.Equal("Memorandum Register (Columnar)", r.Title);
 
-        // The realised grid: visible, the accounting grid hidden, captions are the ledgers in first-appearance order
-        // with the sixth-plus folded into "Other Ledgers".
+        // The realised grid: visible, the accounting grid hidden, one caption per ledger in first-appearance order.
         var grid = _w!.GetVisualDescendants().OfType<Grid>().Single(g => g.Name == "MemorandumColumnarGrid");
         Assert.True(grid.IsEffectivelyVisible);
         var headers = grid.GetVisualDescendants().OfType<TextBlock>()
             .Where(t => t.Classes.Contains("colHdr")).Select(t => t.Text).ToList();
         Assert.Equal(new[] { "Date", "Vch No.", "Particulars", "Amount", "Office Rent", "Till Cash", "Travel",
-            "Petty Cash", ReportsViewModel.MemorandumOtherLedgersCaption }, headers);
+            "Petty Cash", "Courier", "Stationery" }, headers);
 
         // Rows: M1, M2, M5, M3 (the post-dated memo is live) and the total; the cancelled memo is absent.
         var data = r.Rows.Where(x => !x.IsTotal).ToList();
         Assert.Equal(new[] { _m1, _m2, _m5, _m3 }, data.Select(x => x.DrillVoucherId));
         var m2 = data[1];
-        Assert.Equal(("2,499.99", "", "499.99 Cr", "2,499.99 Dr", "2,000.00 Cr", ""),
-            (m2.Col4, m2.Col5, m2.Col6, m2.Col7, m2.Col8, m2.Col9));
+        Assert.Equal("2,499.99", m2.Col4);
+        Assert.Equal(new[] { "", "499.99 Cr", "2,499.99 Dr", "2,000.00 Cr", "", "" }, m2.MemoCells.Select(c => c.Text));
         var m5 = data[2];
-        Assert.Equal(("30.30 Cr", "30.30 Dr"), (m5.Col6, m5.Col9));   // Courier + Stationery fold into Other Ledgers
+        Assert.Equal(new[] { "", "30.30 Cr", "", "", "10.10 Dr", "20.20 Dr" }, m5.MemoCells.Select(c => c.Text));
         var total = r.Rows.Single(x => x.IsTotal);
-        Assert.Equal(("3,864.87", "1,334.58 Dr", "1,764.86 Cr", "2,499.99 Dr", "2,100.01 Cr", "30.30 Dr"),
-            (total.Col4, total.Col5, total.Col6, total.Col7, total.Col8, total.Col9));
+        Assert.Equal("3,864.87", total.Col4);
+        Assert.Equal(new[] { "1,334.58 Dr", "1,764.86 Cr", "2,499.99 Dr", "2,100.01 Cr", "10.10 Dr", "20.20 Dr" },
+            total.MemoCells.Select(c => c.Text));
 
         // The printed page carries the same captions and figures (Tj operands of the emitted PDF).
         var page = Pdf(r);
-        Assert.Contains("(Other Ledgers) Tj", page, StringComparison.Ordinal);
+        Assert.Contains("(Stationery) Tj", page, StringComparison.Ordinal);
         Assert.Contains("(Petty Cash) Tj", page, StringComparison.Ordinal);
         Assert.Contains("(2,000.00 Cr) Tj", page, StringComparison.Ordinal);
         Assert.Contains("(1,764.86 Cr) Tj", page, StringComparison.Ordinal);
         Assert.Contains("(3,864.87) Tj", page, StringComparison.Ordinal);
         Assert.DoesNotContain("(777.77", page, StringComparison.Ordinal);
 
-        // The button bar names the key, and F8 again returns to the month-wise register.
-        Assert.Contains(vm.ButtonBar, b => b.Key == "F8" && b.Caption == "Register");
+        // F8 again opens the options to alter them; Ctrl+H > Show Original View returns to the month-wise register.
+        Assert.Contains(vm.ButtonBar, b => b.Key == "F8" && b.Caption == "Columnar");
         Key(PhysicalKey.F8);
+        Assert.True(vm.IsColumnarOptionsOpen);
+        Key(PhysicalKey.Escape);
+        Assert.True(vm.Reports!.IsMemorandumColumnar);
+        Key(PhysicalKey.H, RawInputModifiers.Control);
+        Choose(vm, ChangeViewMenu.ShowOriginalViewVerb);
         Assert.Equal(MemorandumRegisterView.Register, vm.Reports!.MemorandumView);
         Assert.Contains(vm.Reports!.Rows, x => x.DrillPeriod is not null);
         Assert.False(grid.IsEffectivelyVisible);
@@ -188,6 +195,7 @@ public sealed class MemorandumRegisterViewsTests : IDisposable
         var vm = OpenRegister();
         DrillFirstMonth(vm);
         Key(PhysicalKey.F8);
+        Key(PhysicalKey.A, RawInputModifiers.Control);
 
         var r = vm.Reports!;
         Assert.True(r.IsMemorandumColumnar);
@@ -216,6 +224,8 @@ public sealed class MemorandumRegisterViewsTests : IDisposable
 
         Choose(vm, ChangeViewMenu.ColumnarVerb);
         Assert.Equal(Screen.Report, vm.CurrentScreen);
+        Assert.True(vm.IsColumnarOptionsOpen);   // the same options step F8 opens
+        Key(PhysicalKey.A, RawInputModifiers.Control);
         Assert.True(vm.Reports!.IsMemorandumColumnar);
         Assert.Equal(4, vm.Reports.Rows.Count(x => x.DrillVoucherId != Guid.Empty));
     }
