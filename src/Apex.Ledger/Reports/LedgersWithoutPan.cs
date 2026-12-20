@@ -54,15 +54,15 @@ public sealed record LedgersWithoutPanReport(DateOnly AsOf, IReadOnlyList<Ledger
         foreach (var v in company.Vouchers)
         {
             if (v.Cancelled || v.Optional || v.Date < fyStart || v.Date > asOf) continue;   // T2-174 (IV-392)
+            foreach (var t in v.TdsAssessments.Where(t => !t.PanApplied))
+            {
+                var b = For(t.DeducteeLedgerId);
+                b.IsDeductee = true;
+                b.Tax += t.TdsAmount.Amount;
+                b.Codes.Add(t.SectionCode);
+            }
             foreach (var line in v.Lines)
             {
-                if (line.Tds is { PanApplied: false } t)
-                {
-                    var b = For(t.DeducteeLedgerId);
-                    b.IsDeductee = true;
-                    b.Tax += t.TdsAmount.Amount;
-                    b.Codes.Add(t.SectionCode);
-                }
                 if (line.Tcs is { PanApplied: false } tc)
                 {
                     var b = For(tc.CollecteeLedgerId);

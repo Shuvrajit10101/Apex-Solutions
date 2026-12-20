@@ -307,9 +307,8 @@ public sealed record Form26Q(
             // T2-174 sweep II (IV-408): an Optional voucher deducted/collected nothing until Ctrl+L makes it Regular, so it is
             // not a return row. `order` still advances so the remaining units keep their indices (as in the coverage walks).
             if (v.Cancelled || v.Optional) { order++; continue; }
-            foreach (var line in v.Lines)
+            foreach (var t in v.TdsAssessments)
             {
-                if (line.Tds is not { } t) continue;
                 // T2-188: a transporter exemption deducts 0 too, but unlike a below-threshold assessment it IS
                 // reported — under Exempt in lieu of PAN — so it is collected into its own list (no challan).
                 if (t.TdsAmount.Amount <= 0m && !t.ExemptInLieuOfPan) continue; // below-threshold: no deposit obligation

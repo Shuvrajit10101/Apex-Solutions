@@ -47,9 +47,8 @@ public sealed record ChallanReconciliation(
         {
             if (v.Cancelled || v.Optional) continue;   // T2-174 sweep II (IV-410): an Optional voucher withheld nothing until Ctrl+L
             if (v.Date < from || v.Date > to) continue;
-            foreach (var line in v.Lines)
+            foreach (var t in v.TdsAssessments)
             {
-                if (line.Tds is not { } t) continue;
                 if (t.TdsAmount.Amount <= 0m) continue; // a below-threshold assessment carries no deposit obligation
                 deducted[t.SectionCode] = deducted.GetValueOrDefault(t.SectionCode) + t.TdsAmount.Amount;
             }

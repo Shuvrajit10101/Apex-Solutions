@@ -7588,7 +7588,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // (Σ income + Σ tax == party). G-1: the Bill-wise allocation rides on it exactly as on the item invoice
         // (SG p.80 step 6 / p.82 step 5); null when the panel is off ⇒ byte-identical leg (ER-13).
         //
-        // When TDS fires the party leg is carved to the NET obligation and carries the withholding detail, so the
+        // When TDS fires the party leg is carved to the NET obligation, so the
         // bill-wise split must foot to that NET figure — it is the amount actually payable to the party, and it is
         // what VoucherValidator reconciles the allocations against.
         var effectivePartyAmount = carve?.NetPartyAmount ?? partyAmount;
@@ -7599,7 +7599,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var partyNarration = NormaliseLegNarration(PartyLineNarration);
         var partyLine = IsPurchaseInvoice
             ? new EntryLine(party.Id, effectivePartyAmount, DrCr.Credit,
-                            billAllocations: invoiceBills, tds: carve?.Detail, narration: partyNarration)
+                            billAllocations: invoiceBills,
+                            // T2-214: the detail rides the party leg only below threshold, where there is no TDS Payable
+                            // leg to carry it (TdsService.BuildCarveOut's own rule). It used to ride both, and Form 26Q
+                            // reported the deduction twice.
+                            tds: carve is { Applies: false } ? carve.Detail : null, narration: partyNarration)
             : new EntryLine(party.Id, partyAmount, DrCr.Debit, billAllocations: invoiceBills,
                             narration: partyNarration);
 
