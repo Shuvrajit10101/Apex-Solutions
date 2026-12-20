@@ -176,7 +176,13 @@ public sealed class BranchRegistrationRoutingTests : IDisposable
         line.QuantityText = qty;
         line.RateText = rate;
         Pump(w);
-        if (branch && pickLast) PickBranchByKeys(w, vm);
+        if (branch && pickLast)
+        {
+            // Keyed under the head office the local Gujarat sale shows IGST; the F3 pick alone turns it into CGST + SGST.
+            Assert.Equal(("0.00", "222.14"), (e.GstCgstText, e.GstIgstText));
+            PickBranchByKeys(w, vm);
+            Assert.Equal(("111.07", "0.00"), (e.GstCgstText, e.GstIgstText));
+        }
         if (e.ShowReferenceCapture && nature == VoucherBaseType.Purchase) e.ReferenceNo = "SV-1";
         var before = c.Vouchers.Count;
         Press(w, PhysicalKey.A, RawInputModifiers.Control);
