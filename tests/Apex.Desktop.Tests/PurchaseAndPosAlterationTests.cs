@@ -1063,7 +1063,7 @@ public sealed class PurchaseAndPosAlterationTests
     }
 
     [Fact]
-    public void An_item_invoice_carrying_a_TCS_collection_is_refused_by_name()
+    public void A_purchase_item_invoice_carrying_a_TCS_collection_is_refused_by_name()
     {
         using var book = AlterationBook.New("itemtcs");
         var kit = SeedPurchaseKit(book);
@@ -1078,7 +1078,7 @@ public sealed class PurchaseAndPosAlterationTests
         Assert.False(string.IsNullOrWhiteSpace(refusal));
         Assert.Contains("206C(1H)", refusal!, StringComparison.Ordinal);
         Assert.Contains("Form 27EQ", refusal!, StringComparison.Ordinal);
-        Assert.Contains("receipts for the year as they stood when it was posted", refusal!, StringComparison.Ordinal);
+        Assert.Contains("only a Sales item invoice computes them", refusal!, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -299,12 +299,13 @@ public sealed class SalesItemInvoiceAlterationTests
         Assert.Contains("live IRN", k.Book.ForAlter(id).Refusal!, StringComparison.Ordinal);
     }
 
-    /// <summary>🔴 TCS in both directions. A sale posted WITH a collection is refused at the door. A sale posted without one
-    /// opens, and is refused on accept if today's masters would add a collection; the book keeps its figures.</summary>
+    /// <summary>🔴 TCS in both directions. A sale posted WITH a collection opens since T2-214 and keeps it. A sale posted
+    /// without one opens, and is refused on accept if today's masters would add a collection; the book keeps its figures.
+    /// More in <see cref="TcsSaleAlterationTests"/>.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Alteration_neither_restates_nor_adds_a_tcs_collection(bool collectedAtPosting)
+    public void Alteration_keeps_a_tcs_collection_and_does_not_acquire_one(bool collectedAtPosting)
     {
         using var k = new MaBook("saletcs" + collectedAtPosting);
         SeedPriceList(k);
@@ -328,7 +329,8 @@ public sealed class SalesItemInvoiceAlterationTests
         var (open, _) = k.Alter(id);
         if (collectedAtPosting)
         {
-            Assert.Contains("TCS collection", open.Refusal!, StringComparison.Ordinal);
+            Assert.False(open.IsRefused, open.Refusal);
+            Assert.True(open.Entry!.AcceptAlteration(), open.Entry.Message);
         }
         else
         {

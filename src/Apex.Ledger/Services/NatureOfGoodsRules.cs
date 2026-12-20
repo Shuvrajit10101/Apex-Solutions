@@ -86,8 +86,8 @@ public static class NatureOfGoodsRules
                 if (company.FindLedger(t.CollecteeLedgerId) is not { } collectee) { moved.Add(v); break; }
                 // The posted AssessableValue is already the base the nature's flag chose (GST-inclusive for §206C),
                 // and an alteration does not change that flag, so it is passed as the value with no further GST.
-                var before = engine.Compute(t.AssessableValue, Money.Zero, existing, collectee, v.Date);
-                var after = engine.Compute(t.AssessableValue, Money.Zero, replacement, collectee, v.Date);
+                var before = engine.Compute(t.AssessableValue, Money.Zero, existing, collectee, v.Date, asPostedBefore: v.Id);
+                var after = engine.Compute(t.AssessableValue, Money.Zero, replacement, collectee, v.Date, asPostedBefore: v.Id);
                 // 🔴 T2-186 (3) (wave 15, track kb, IV-446): the voucher is counted only when the new terms also differ
                 // from what it was POSTED at. A RESTORING alteration (back to the rate a voucher was collected at)
                 // moves the old-vs-new outcome but leaves that voucher exactly as posted, and the save's sentence

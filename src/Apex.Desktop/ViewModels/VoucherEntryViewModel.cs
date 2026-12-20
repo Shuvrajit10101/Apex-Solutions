@@ -4789,7 +4789,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var line in voucher.Lines)
         {
             if (ReferenceEquals(line, partyLeg) || ReferenceEquals(line, valueLeg)) continue;
-            if (line.HasGst) continue;                       // re-derived at accept — see this method's summary
+            if (line.HasGst || line.HasTcs) continue;        // re-derived at accept — see this method's summary
             if (line.Side != valueSide)
                 // A downward round-off posted by a voucher class lands here: it is a leg on the side OPPOSITE the
                 // value leg, which no hand-keyed item invoice produces. Refusing is right — this screen has no
@@ -5292,20 +5292,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         if (BuildItemInvoice() is not { } built) return false;
 
-        // T2-11: an invoice that already carries a TCS collection is refused at the door (its amount depends on the
-        // year's receipts as they stood at posting). The mirror is refused here: a party or item that became
-        // TCS-applicable since posting must not add a collection to a bill nobody re-priced.
-        if (built.EntryLines.Any(l => l.HasTcs))
-        {
-            Message = "This invoice was posted with no TCS, and accepting it now would collect TCS on it: the customer, "
-                    + "an item, the party or the company's TCS setting has changed. Alteration does not add a "
-                    + "collection. Undo that change, or cancel this invoice and raise a fresh one.";
-            return false;
-        }
-
         if (EngineTaxDriftRefusal(existing, built.EntryLines, ReDerivedTaxOnPostedRows(existing)) is { } driftRefusal)
         {
             Message = driftRefusal;
+            return false;
+        }
+
+        if (TcsDriftRefusal(existing, built.EntryLines) is { } tcsRefusal)
+        {
+            Message = tcsRefusal;
             return false;
         }
 
@@ -5339,6 +5334,58 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         return CommitAlteration(
             existing, replacement,
             "The altered item invoice is out of balance. Not altered.");
+    }
+
+    /// <summary>
+    /// T2-214 (wave 18): whether a MASTER, rather than this screen, would restate the invoice's TCS. The posted sale is
+    /// re-opened untouched and assessed under today's masters. If that does not give back what was posted, the customer, an
+    /// item, a nature's rate or the company's TCS setting moved, and the accept is refused by name. If it does, whatever the
+    /// rows on screen now collect is the operator's own edit and posts.
+    ///
+    /// <para>One figure can move with no master moving: the amount, where a threshold or the year's other sales to this
+    /// customer changed. That is refused only while the assessable value is as posted, which is the rule the TDS re-carve
+    /// follows (<see cref="TdsCarveDriftRefusal"/>).</para>
+    /// </summary>
+    private string? TcsDriftRefusal(Voucher existing, List<EntryLine> rebuiltLines)
+    {
+        static List<TcsLineTax> Stamps(IEnumerable<TcsLineTax?> details) =>
+            details.OfType<TcsLineTax>().OrderBy(t => t.NatureId).ToList();
+        static IEnumerable<(Guid, Guid, int, bool, Money)> Terms(List<TcsLineTax> stamps) =>
+            stamps.Select(t => (t.NatureId, t.CollecteeLedgerId, t.RateBasisPoints, t.PanApplied, t.AssessableValue));
+        static IEnumerable<decimal> Amounts(List<TcsLineTax> stamps) => stamps.Select(t => t.TcsAmount.Amount);
+
+        var posted = Stamps(existing.Lines.Select(l => l.Tcs));
+        if (posted.Count == 0 && !IsTcsSalesInvoice) return null;
+
+        if (ReopenAsPosted(existing, out var asPosted) is { } reopenRefusal) return reopenRefusal;
+        var (payable, belowThreshold) = TcsLegs(asPosted!.ComputeItemInvoiceTcs());
+        var today = Stamps(payable.Select(l => l.Tcs).Append(belowThreshold));
+
+        if (!Terms(posted).SequenceEqual(Terms(today)))
+            return posted.Count == 0
+                ? "This invoice was posted with no TCS, and today's masters would collect TCS on it: the customer, an item, the "
+                + "sales ledger or the company's TCS setting has changed since. Alteration does not add a collection nobody "
+                + "keyed. Undo that change, or cancel this invoice and raise a fresh one."
+                : "The TCS on this invoice is not what today's masters collect on the same rows: the customer's collectee type "
+                + "or PAN, an item's Nature of Goods, that nature's rate or the company's TCS setting has changed since it was "
+                + "posted. Form 27EQ reads the posted figures, so they are not restated. Undo that change, or cancel this "
+                + "invoice and raise a fresh one.";
+
+        if (!Amounts(posted).SequenceEqual(Amounts(today)) && Terms(posted).SequenceEqual(Terms(Stamps(rebuiltLines.Select(l => l.Tcs)))))
+            return $"This invoice collected {new Money(Amounts(posted).Sum())} of TCS, and the same rows now compute "
+                 + $"{new Money(Amounts(today).Sum())}: the nature's threshold has changed, or another sale to this customer "
+                 + "has been altered, cancelled, re-dated or made Optional or Regular since it was posted. Form 27EQ reads the "
+                 + "posted figure, so it is not restated. Amend the sale if it has changed itself.";
+
+        return null;
+    }
+
+    /// <summary>The posted voucher on a screen of its own, opened under today's masters and touched by nobody: what an
+    /// accept with no edit would build from. Returns the refusal to open it, or <c>null</c>.</summary>
+    private string? ReopenAsPosted(Voucher existing, out VoucherEntryViewModel? asPosted)
+    {
+        asPosted = new VoucherEntryViewModel(_company, _type, _storage, onSaved: () => { }, onCancelled: () => { });
+        return asPosted.RehydrateFrom(existing);
     }
 
     /// <summary>
@@ -7905,7 +7952,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             var groupGst = IsGstInvoice && taxable[nature.Id].Count > 0
                 ? _gst.ComputeInvoiceTax(taxable[nature.Id], interState, GstTaxDirection.Output).TotalTax
                 : Money.Zero;
-            var post = _tcs.BuildCollection(new Money(value[nature.Id]), groupGst, nature, collectee, Date);
+            var post = _tcs.BuildCollection(
+                new Money(value[nature.Id]), groupGst, nature, collectee, Date, AlterationProjectionMarker);
             posts.Add(post);
             total += post.TcsAmount.Amount;
         }
@@ -7926,6 +7974,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         }
 
         return new ItemInvoiceTcs(posts, new Money(total), code, rateText, order.Count, collectee.Name);
+    }
+
+    /// <summary>What an assessment posts: one TCS Payable leg per nature collected, and the (first) below-threshold detail,
+    /// which rides the party leg.</summary>
+    private static (List<EntryLine> Payable, TcsLineTax? BelowThreshold) TcsLegs(ItemInvoiceTcs? tcs)
+    {
+        var posts = tcs?.Posts ?? [];
+        return (posts.Where(p => p.Applies).Select(p => p.TcsPayableLine).OfType<EntryLine>().ToList(),
+                posts.FirstOrDefault(p => !p.Applies)?.Detail);
     }
 
     /// <summary>Refreshes the TCS band from a computed <see cref="ItemInvoiceTcs"/> (or clears it when null); shown
@@ -8508,20 +8565,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // leg is appended per nature so the sale still balances (Dr Party value+GST+TCS = Cr Sales + Cr Output GST +
         // Cr TCS Payable). A below-threshold nature rides its (TCS 0) detail on the party leg so the §206C(1H)
         // cumulative-FY receipts projection stays exact. Null (no TCS) ⇒ the sale posts byte-identically (ER-13).
-        var tcsPayableLines = new List<EntryLine>();
-        TcsLineTax? belowThresholdDetail = null;
         var tcsResult = ComputeItemInvoiceTcs();
-        if (tcsResult is { } tcs)
-        {
-            foreach (var post in tcs.Posts)
-            {
-                if (post.Applies && post.TcsPayableLine is { } payable)
-                    tcsPayableLines.Add(payable);
-                else if (!post.Applies)
-                    belowThresholdDetail ??= post.Detail; // ride the (first) below-threshold detail on the party leg
-            }
-            partyAmount = new Money(partyAmount.Amount + tcs.TotalTcs.Amount);
-        }
+        var (tcsPayableLines, belowThresholdDetail) = TcsLegs(tcsResult);
+        if (tcsResult is { } tcs) partyAmount = new Money(partyAmount.Amount + tcs.TotalTcs.Amount);
 
         // ═══ CENSUS 2.6 — THE VOUCHER CLASS'S OWN LEGS ═══════════════════════════════════════════════════════
         //
