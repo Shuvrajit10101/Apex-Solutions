@@ -245,11 +245,12 @@ public sealed class PurchaseAccountingInvoiceAlterationTests
     }
 
     /// <summary>🔴 An invoice posted without a family does not acquire it because a master was switched on since: the panel
-    /// re-opens on Not Applicable and the accept changes the narration only. Choosing to apply it is refused by name.</summary>
+    /// re-opens on Not Applicable and the accept changes the narration only. Choosing to apply TDS is refused by name;
+    /// choosing to apply reverse charge is the operator's own edit and posts the pair.</summary>
     [Theory]
-    [InlineData(true, "Alteration does not add a withholding")]
-    [InlineData(false, "Alteration does not add a reverse charge")]
-    public void A_family_switched_on_after_posting_is_not_acquired(bool tds, string named)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_family_switched_on_after_posting_is_not_acquired(bool tds)
     {
         using var k = new NcBook("acquire" + tds);
         var courier = k.Company.FindLedgerByName("Courier")!;
@@ -267,19 +268,76 @@ public sealed class PurchaseAccountingInvoiceAlterationTests
         }
         k.K.Save();
 
-        var (open, c) = k.K.Alter(id);
-        var screen = open.Entry!;
-        Assert.True(tds ? screen.ShowTdsPanel : screen.ShowRcmPanel);
-        if (tds) screen.SelectedTdsNature = c.FindNatureOfPaymentByCode("194J(b)");
-        else screen.SelectedRcmSupplyKind = screen.RcmSupplyKinds.Single(x => x.Kind == RcmService.SupplyKind.Domestic);
-        Assert.False(screen.AcceptAlteration());
-        Assert.Contains(named, screen.Message!, StringComparison.Ordinal);
-
-        (open, _) = k.K.Alter(id);
-        open.Entry!.Narration = "Second";
+        var (open, _) = k.K.Alter(id);
+        Assert.True(tds ? open.Entry!.ShowTdsPanel : open.Entry!.ShowRcmPanel);
+        open.Entry.Narration = "Second";
         Assert.True(open.Entry.AcceptAlteration(), open.Entry.Message);
         Assert.Equal(legs, NcBook.Legs(k.Reload(), id));
         Assert.Equal("Second", k.Reload().FindVoucher(id)!.Narration);
+
+        (open, var c) = k.K.Alter(id);
+        var screen = open.Entry!;
+        if (tds)
+        {
+            screen.SelectedTdsNature = c.FindNatureOfPaymentByCode("194J(b)");
+            Assert.False(screen.AcceptAlteration());
+            Assert.Contains("Alteration does not add a withholding", screen.Message!, StringComparison.Ordinal);
+            return;
+        }
+        screen.SelectedRcmSupplyKind = screen.RcmSupplyKinds.Single(x => x.Kind == RcmService.SupplyKind.Domestic);
+        Assert.True(screen.AcceptAlteration(), screen.Message);
+        Assert.Contains("Advocate Rao Credit 61234.57", NcBook.Legs(k.Reload(), id));   // the bare value: no GST from him
+        Assert.Equal(11_022.22m, k.ThreeB(k.Reload()).TotalRcmOutward.Amount);
+        Assert.Equal(0m, k.ThreeB(k.Reload()).TotalItc.Amount);
+    }
+
+    /// <summary>T2-213 on a purchase: a reverse-charge row added to an ordinary invoice posts its pair, and removed again
+    /// takes it off. Declining a posted reverse charge on its panel is refused by name.</summary>
+    [Fact]
+    public void A_reverse_charge_row_can_be_added_and_removed_but_not_declined()
+    {
+        using var k = new NcBook("rcmrow");
+        var id = k.Post(k.AdvocateId, "ADV-1", 5, ("Courier", "211.13"));
+        var (open, _) = k.K.Alter(id);
+        var row = open.Entry!.AccountingInvoiceLines[1];
+        row.SelectedLedger = open.Entry.AccountingInvoiceLedgers.Single(l => l.Name == "Legal Fees");
+        row.AmountText = "4321.07";
+        Assert.True(open.Entry.AcceptAlteration(), open.Entry.Message);
+        Assert.Equal(777.79m, k.ThreeB(k.Reload()).TotalRcmOutward.Amount);
+        Assert.Equal(25.34m, k.ThreeB(k.Reload()).TotalItc.Amount);
+
+        (open, _) = k.K.Alter(id);
+        open.Entry!.SelectedRcmSupplyKind = open.Entry.RcmNotApplicable;
+        Assert.False(open.Entry.AcceptAlteration());
+        Assert.Contains("it does not withdraw one", open.Entry.Message!, StringComparison.Ordinal);
+
+        (open, _) = k.K.Alter(id);
+        open.Entry!.RemoveAccountingInvoiceLine(open.Entry.AccountingInvoiceLines[1]);
+        Assert.True(open.Entry.AcceptAlteration(), open.Entry.Message);
+        Assert.Equal(0m, k.ThreeB(k.Reload()).TotalRcmOutward.Amount);
+        Assert.Equal(211.13m + 25.34m, k.Reload().FindVoucher(id)!.Lines.Single(l => l.Side == DrCr.Credit).Amount.Amount);
+    }
+
+    /// <summary>What an alteration may not do to a posted withholding: move it to another party, change its section, or drop
+    /// it. Each is refused by name.</summary>
+    [Theory]
+    [InlineData("party", "from a different party")]
+    [InlineData("section", "never its section")]
+    [InlineData("declined", "no longer finds one on it")]
+    public void A_posted_withholding_keeps_its_party_and_section(string edit, string named)
+    {
+        using var k = new NcBook("tdskeep" + edit);
+        var other = k.Book.Ledger("Beta Advisers", "Sundry Creditors", billWise: true);
+        (other.DeducteeType, other.PartyPan) = (DeducteeType.Firm, "AAPFU0939F");
+        k.K.Save();
+        var id = k.Post(k.ConsultantId, "ACM-1", 5, ("Professional Fees", "61234.57"));
+        var (open, c) = k.K.Alter(id);
+        var screen = open.Entry!;
+        if (edit == "party") screen.SelectedParty = screen.Parties.Single(p => p.Ledger?.Name == "Beta Advisers");
+        if (edit == "section") screen.SelectedTdsNature = c.FindNatureOfPaymentByCode("194C");
+        if (edit == "declined") screen.SelectedTdsNature = VoucherEntryViewModel.TdsNotApplicable;
+        Assert.False(screen.AcceptAlteration());
+        Assert.Contains(named, screen.Message!, StringComparison.Ordinal);
     }
 
     // ================================================================ the self-invoice

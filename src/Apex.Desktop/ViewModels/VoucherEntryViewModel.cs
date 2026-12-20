@@ -5292,15 +5292,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         if (BuildItemInvoice() is not { } built) return false;
 
-        if (EngineTaxDriftRefusal(existing, built.EntryLines, ReDerivedTaxOnPostedRows(existing)) is { } driftRefusal)
+        // T2-213: every figure the engine stamps is judged on the POSTED voucher, re-opened untouched under today's masters.
+        // If those masters still give what was posted, anything else on the replacement is the operator's own edit.
+        if ((ReopenAsPosted(existing, out var asPosted)
+             ?? EngineTaxDriftRefusal(existing, () => asPosted.ReDerivedTaxOnPostedRows(existing))
+             ?? TcsDriftRefusal(existing, built.EntryLines, asPosted)) is { } driftRefusal)
         {
             Message = driftRefusal;
-            return false;
-        }
-
-        if (TcsDriftRefusal(existing, built.EntryLines) is { } tcsRefusal)
-        {
-            Message = tcsRefusal;
             return false;
         }
 
@@ -5337,8 +5335,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     /// <summary>
-    /// T2-214 (wave 18): whether a MASTER, rather than this screen, would restate the invoice's TCS. The posted sale is
-    /// re-opened untouched and assessed under today's masters. If that does not give back what was posted, the customer, an
+    /// T2-214 (wave 18): whether a MASTER, rather than this screen, would restate the invoice's TCS.
+    /// <paramref name="asPosted"/> is the posted sale re-opened untouched, and assessed under today's masters. If that does not give back what was posted, the customer, an
     /// item, a nature's rate or the company's TCS setting moved, and the accept is refused by name. If it does, whatever the
     /// rows on screen now collect is the operator's own edit and posts.
     ///
@@ -5346,7 +5344,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// customer changed. That is refused only while the assessable value is as posted, which is the rule the TDS re-carve
     /// follows (<see cref="TdsCarveDriftRefusal"/>).</para>
     /// </summary>
-    private string? TcsDriftRefusal(Voucher existing, List<EntryLine> rebuiltLines)
+    private static string? TcsDriftRefusal(
+        Voucher existing, List<EntryLine> rebuiltLines, VoucherEntryViewModel asPosted)
     {
         static List<TcsLineTax> Stamps(IEnumerable<TcsLineTax?> details) =>
             details.OfType<TcsLineTax>().OrderBy(t => t.NatureId).ToList();
@@ -5355,10 +5354,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         static IEnumerable<decimal> Amounts(List<TcsLineTax> stamps) => stamps.Select(t => t.TcsAmount.Amount);
 
         var posted = Stamps(existing.Lines.Select(l => l.Tcs));
-        if (posted.Count == 0 && !IsTcsSalesInvoice) return null;
-
-        if (ReopenAsPosted(existing, out var asPosted) is { } reopenRefusal) return reopenRefusal;
-        var (payable, belowThreshold) = TcsLegs(asPosted!.ComputeItemInvoiceTcs());
+        var (payable, belowThreshold) = TcsLegs(asPosted.ComputeItemInvoiceTcs());
         var today = Stamps(payable.Select(l => l.Tcs).Append(belowThreshold));
 
         if (!Terms(posted).SequenceEqual(Terms(today)))
@@ -5382,7 +5378,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     /// <summary>The posted voucher on a screen of its own, opened under today's masters and touched by nobody: what an
     /// accept with no edit would build from. Returns the refusal to open it, or <c>null</c>.</summary>
-    private string? ReopenAsPosted(Voucher existing, out VoucherEntryViewModel? asPosted)
+    private string? ReopenAsPosted(Voucher existing, out VoucherEntryViewModel asPosted)
     {
         asPosted = new VoucherEntryViewModel(_company, _type, _storage, onSaved: () => { }, onCancelled: () => { });
         return asPosted.RehydrateFrom(existing);
@@ -5390,17 +5386,30 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     /// <summary>
     /// The three tax pins every invoice alteration runs before it replaces the voucher: the cess magnitude, the shape of
-    /// the tax legs, and their magnitude on the POSTED rows. Returns the refusal, or <c>null</c>.
-    /// <paramref name="reDerivedTax"/> is the tax today's masters put on the posted rows (<c>null</c>: not comparable).
+    /// the tax legs, and their magnitude. Returns the refusal, or <c>null</c>.
+    /// <paramref name="reDerive"/> gives the tax today's masters put on the POSTED rows, party and date
+    /// (<see cref="ReopenAsPosted"/>); <c>null</c> when a posted row has no rate any more.
+    ///
+    /// <para>T2-213 (wave 18): the rebuilt voucher is not looked at. It used to be, so an edit that gave the invoice other
+    /// GST legs (a row at another rate, a party in another State, a date under another rate) was refused as if a master had
+    /// moved. Holding rows, party and date at what was posted leaves a master as the only thing that can differ.</para>
     /// </summary>
-    private static string? EngineTaxDriftRefusal(
-        Voucher existing, List<EntryLine> rebuiltLines, GstService.InvoiceTax? reDerivedTax)
+    private static string? EngineTaxDriftRefusal(Voucher existing, Func<GstService.InvoiceTax?> reDerive)
     {
+        GstService.InvoiceTax? reDerivedTax;
+        try
+        {
+            reDerivedTax = reDerive();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            // A cess that can no longer be valued (no Retail Sale Price) on a posted row the operator has since removed.
+            return $"This invoice cannot be re-priced under today's masters: {ex.Message} Correct the master, or raise a credit "
+                 + "note and a fresh invoice.";
+        }
+
         // The reverse-charge pairs of a purchase accounting invoice have pins of their own (PurchaseDerivedLegRefusal).
-        static List<EntryLine> Forward(IEnumerable<EntryLine> lines) =>
-            lines.Where(l => l.Gst is not { IsReverseCharge: true }).ToList();
-        var postedLines = Forward(existing.Lines);
-        rebuiltLines = Forward(rebuiltLines);
+        var postedLines = existing.Lines.Where(l => l.Gst is not { IsReverseCharge: true }).ToList();
 
         // 🔴 THE COMPENSATION-CESS MAGNITUDE IS PINNED SEPARATELY, AND FIRST — because the shape signature below
         // structurally cannot see it. A Cess leg's stamped rate is a SENTINEL 0 for a Specific (per-unit) cess, an
@@ -5414,19 +5423,18 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                is { } cessRefusal)
             return cessRefusal;
 
-        // 🔴 THE SHAPE OF THE ENGINE'S TAX LEGS IS PINNED — the amounts are not. An alteration is ALLOWED to move
+        // 🔴 THE SHAPE OF THE ENGINE'S TAX LEGS IS PINNED. An alteration is ALLOWED to move
         // a tax figure (that is what amending a quantity does); what it must never do is silently restate the tax
         // because a MASTER moved under a voucher nobody touched. A rate master edited, an item repointed to another
         // HSN, a party's state changed from intra to inter — each of those changes which heads at which rates the
         // re-derivation produces, and each is refused here by name rather than written into a filed return.
         var postedShape = VoucherAlterationDerivedLegs.TaxHeadSignature(postedLines);
-        var rebuiltShape = VoucherAlterationDerivedLegs.TaxHeadSignature(rebuiltLines);
-        if (!postedShape.SequenceEqual(rebuiltShape))
-            return "The GST this invoice would now be taxed under is not the shape it was posted with. Either this screen changed it (a "
-                    + "line at another GST rate added, the last line at a rate removed, a party in another state, or a date when another "
-                    + "rate applied), or a master moved after posting (a GST rate, an HSN or the party's state). Alter re-computes the "
-                    + "AMOUNT of a posted tax leg, never which legs there are, because GSTR-1 and GSTR-3B read the stamped figures. Undo the "
-                    + "change or correct the master, or raise a credit note and a fresh invoice.";
+        var shapeToday = VoucherAlterationDerivedLegs.TaxHeadSignature(reDerivedTax?.TaxLines ?? []);
+        if (reDerivedTax is null || !postedShape.SequenceEqual(shapeToday))
+            return "The GST this invoice would now be taxed under is not the shape it was posted with: the same rows, party and "
+                    + "date now give other tax heads or rates, so a master moved after posting (a GST rate, an HSN or the party's "
+                    + "State). GSTR-1 and GSTR-3B read the stamped figures, so they are not restated for that. Correct the master, "
+                    + "or raise a credit note and a fresh invoice.";
 
         // 🔴 …AND THE MAGNITUDE OF THOSE LEGS IS PINNED TOO, on the two axes the shape above structurally cannot
         // see: an intra-state rate moved between an even bp and the odd one above it (the CGST/SGST legs carry
@@ -5460,19 +5468,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         if (BuildAccountingInvoice() is not { } built) return false;
 
-        IEnumerable<EntryLine> keyedLines = existing.Lines;
-        if (IsPurchaseInvoice)
-        {
-            if (VoucherAlterationDerivedLegs.InvertAccountingInvoice(_company, existing, out var inverted) is { } shapeRefusal
-                || (shapeRefusal = PurchaseDerivedLegRefusal(existing, built, inverted!)) is not null)
-            {
-                Message = shapeRefusal;
-                return false;
-            }
-            keyedLines = inverted!.KeyedLines;
-        }
-
-        if (EngineTaxDriftRefusal(existing, built.EntryLines, ReDerivedTaxOnPostedServiceLegs(keyedLines)) is { } driftRefusal)
+        VoucherAlterationDerivedLegs.Inversion? inverted = null;
+        if (((IsPurchaseInvoice
+                ? VoucherAlterationDerivedLegs.InvertAccountingInvoice(_company, existing, out inverted) : null)
+             ?? ReopenAsPosted(existing, out var asPosted)
+             ?? (inverted is null ? null : PurchaseDerivedLegRefusal(existing, built, inverted, asPosted))
+             ?? EngineTaxDriftRefusal(
+                    existing, () => asPosted.ReDerivedTaxOnPostedServiceLegs(inverted?.KeyedLines ?? existing.Lines)))
+            is { } driftRefusal)
         {
             Message = driftRefusal;
             return false;
@@ -5502,12 +5505,18 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     /// <summary>
-    /// T2-214: the withholding and reverse-charge pins of an altered purchase accounting invoice. The same rule as the Dr/Cr
-    /// grid's (<see cref="ReDeriveEngineLegs"/>): the POSTED voucher decides whether each family is on it, the rows decide how
-    /// much, and any other disagreement is refused by name. Returns the refusal, or <c>null</c>.
+    /// T2-214: the withholding and reverse-charge pins of an altered purchase accounting invoice. Returns the refusal, or
+    /// <c>null</c>.
+    ///
+    /// <para><b>TDS</b> follows the Dr/Cr grid's rule (<see cref="ReDeriveEngineLegs"/>): the POSTED voucher decides whether a
+    /// withholding is on it, from whom and under which section; the rows decide how much. <b>Reverse charge</b> is a GST leg
+    /// and follows T2-213's: the posted rows under today's masters (<paramref name="asPosted"/>) must give the posted pairs,
+    /// and then the rows on screen decide. The one thing the screen may not do is decline a reverse charge that was
+    /// posted.</para>
     /// </summary>
     private string? PurchaseDerivedLegRefusal(
-        Voucher existing, AccountingInvoiceBuild built, VoucherAlterationDerivedLegs.Inversion inverted)
+        Voucher existing, AccountingInvoiceBuild built, VoucherAlterationDerivedLegs.Inversion inverted,
+        VoucherEntryViewModel asPosted)
     {
         if (inverted.Tds is { } tdsPin)
         {
@@ -5519,36 +5528,19 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return "This invoice was posted with no TDS assessment, and accepting it now would add one. Alteration does not "
                  + "add a withholding. Choose 'Not Applicable' in the TDS panel, or cancel this invoice and raise a fresh one.";
 
-        var rebuilt = built.RcmPostings.SelectMany(p => p.Lines).ToList();
-        if (inverted.Rcm is not { } rcmPin)
-            return rebuilt.Count == 0
-                ? null
-                : "This invoice was posted with no reverse charge, and accepting it now would self-account one. Alteration does "
-                + "not add a reverse charge. Choose 'Not Applicable' in the reverse-charge panel, or cancel this invoice and "
-                + "raise a fresh one.";
+        // Posted without reverse charge, the re-opened invoice is seeded to have none, so there is no master to judge.
+        if (inverted.Rcm is not { } rcmPin) return null;
 
-        if (ReverseChargeWithdrawnRefusal(built.RcmShape) is { } withdrawn) return withdrawn;
-        if (!rcmPin.Matches(rebuilt)) return ReverseChargeShapeMoved;
+        if (IsRcmDeclined) return ReverseChargeWithdrawnRefusal(built.RcmShape);
+        if (ReverseChargeWithdrawnRefusal(asPosted.DetectRcmShape()) is { } withdrawn) return withdrawn;
+        var today = asPosted.BuildReverseCharges(asPosted.DetectRcmShape()!.Value, out var buildRefusal);
+        if (buildRefusal is not null) return buildRefusal;
+        if (!rcmPin.Matches(today)) return ReverseChargeShapeMoved;
 
         // 🔴 The signature cannot see a notified rate that moved by one basis point on an intra-State supply (the two halves
-        // round to the same figure), so the POSTED rows are re-priced under today's masters and compared by amount.
-        var onPostedRows = new List<EntryLine>();
-        foreach (var ledgerLegs in inverted.KeyedLines.Where(l => l.Side == DrCr.Debit && !l.HasGst).GroupBy(l => l.LedgerId))
-        {
-            if (_company.FindLedger(ledgerLegs.Key) is not { SalesPurchaseGst.ReverseChargeApplicable: true } ledger) continue;
-            var leg = new RcmLeg(ledger, new Money(ledgerLegs.Sum(l => l.Amount.Amount)));
-            if (!ResolveRcm(built.RcmShape!.Value, leg).Applies) continue;
-            try
-            {
-                onPostedRows.AddRange(BuildReverseCharge(built.RcmShape.Value, leg).Lines);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-            {
-                return $"Cannot re-compute reverse charge on '{ledger.Name}': {ex.Message}";
-            }
-        }
+        // round to the same figure), so the amounts are compared too.
         return VoucherAlterationDerivedLegs.TaxMagnitudeDriftRefusal(
-            existing.Lines.Where(l => l.Gst is { IsReverseCharge: true }), onPostedRows, "invoice");
+            existing.Lines.Where(l => l.Gst is { IsReverseCharge: true }), today, "invoice");
     }
 
     /// <summary>The GST today's masters put on the POSTED service legs — the accounting-invoice sibling of
@@ -5827,19 +5819,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (ReverseChargeWithdrawnRefusal(found) is { } withdrawn) return withdrawn;
         var shape = found!.Value;
 
-        var rebuilt = new List<EntryLine>();
-        foreach (var leg in shape.Legs)
-        {
-            if (!ResolveRcm(shape, leg).Applies) continue;
-            try
-            {
-                rebuilt.AddRange(BuildReverseCharge(shape, leg).Lines);
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
-            {
-                return $"Cannot re-compute reverse charge on '{leg.Expense.Name}': {ex.Message}";
-            }
-        }
+        var rebuilt = BuildReverseCharges(shape, out var buildRefusal);
+        if (buildRefusal is not null) return buildRefusal;
 
         if (!pin.Matches(rebuilt))
             return ReverseChargeShapeMoved;
@@ -5871,12 +5852,29 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         + "kind, and the promoter / body-corporate qualifiers, are keyed at entry and are not stored on "
         + "the voucher). Restating an already-reported §49(4) liability is refused.";
 
-    /// <summary>One notified head's reverse-charge pair, under the routing and the qualifiers on the panel.</summary>
-    private RcmService.RcmPosting BuildReverseCharge(RcmShape shape, RcmLeg leg) =>
-        _rcm.BuildReverseCharge(
-            leg.Taxable, item: null, leg.Expense, shape.Party.PartyGst, Date,
-            SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-            RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate);
+    /// <summary>The reverse-charge pairs of every head of <paramref name="shape"/> that fires, under the routing and the
+    /// qualifiers on the panel; or the reason one cannot be computed.</summary>
+    private List<EntryLine> BuildReverseCharges(RcmShape shape, out string? refusal)
+    {
+        refusal = null;
+        var rebuilt = new List<EntryLine>();
+        foreach (var leg in shape.Legs)
+        {
+            if (!ResolveRcm(shape, leg).Applies) continue;
+            try
+            {
+                rebuilt.AddRange(_rcm.BuildReverseCharge(
+                    leg.Taxable, item: null, leg.Expense, shape.Party.PartyGst, Date,
+                    SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
+                    RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate).Lines);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+            {
+                refusal = $"Cannot re-compute reverse charge on '{leg.Expense.Name}': {ex.Message}";
+            }
+        }
+        return rebuilt;
+    }
 
     /// <summary>
     /// The up-front, plain-grid refusals made before the engine is touched — <b>the single copy</b> that both

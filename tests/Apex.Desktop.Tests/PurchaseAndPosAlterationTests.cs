@@ -2054,10 +2054,10 @@ public sealed class PurchaseAndPosAlterationTests
         Assert.Equal(before, book.Export());
     }
 
-    /// <summary>IV-502 on the POS door: the bill moved to a customer in another state is refused, the sentence names
-    /// that edit, and the book on disk keeps its figures.</summary>
+    /// <summary>T2-213 on the POS door: the bill moved to a customer in another State posts IGST instead of CGST and SGST,
+    /// and the cash taken is unchanged.</summary>
     [Fact]
-    public void A_pos_bill_moved_to_a_party_in_another_state_is_refused_by_a_sentence_that_names_the_edit()
+    public void A_pos_bill_moved_to_a_party_in_another_state_posts_igst()
     {
         using var book = AlterationBook.New("posotherstate");
         var kit = SeedPosKit(book);
@@ -2066,14 +2066,17 @@ public sealed class PurchaseAndPosAlterationTests
         delhi.PartyGst = new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "07" };
         var posted = PostCounterBill(
             kit, new[] { (items.Alloy, CounterAlloyQty, CounterAlloyRate) }, "Counter nonce ONE");
-        var before = book.ExportReloaded();
+        var before = posted.Lines.Where(l => l.HasGst).Sum(l => l.Amount.Amount);
+        var cash = posted.Lines.Single(l => l.LedgerId == kit.Cash.Id).Amount;
 
         var vm = AlterCounterBill(book, posted);
         vm.SelectedParty = vm.Parties.Single(p => p.Ledger?.Id == delhi.Id);
-        Assert.False(vm.AcceptAlteration());
-        Assert.Contains("not the shape it was posted with", vm.Message!, StringComparison.Ordinal);
-        Assert.Contains("a party in another state", vm.Message!, StringComparison.Ordinal);
-        Assert.Equal(before, book.ExportReloaded());
+        Assert.True(vm.AcceptAlteration(), vm.Message);
+        var after = book.Storage.Load(book.Storage.ListCompanies().Single(e => e.Name == book.Company.Name)).FindVoucher(posted.Id)!;
+        var igst = after.Lines.Single(l => l.HasGst);
+        Assert.Equal((GstTaxHead.Integrated, 1800, before), (igst.Gst!.TaxHead, igst.Gst.RateBasisPoints, igst.Amount.Amount));
+        Assert.Equal(cash, after.Lines.Single(l => l.LedgerId == kit.Cash.Id).Amount);
+        Assert.Equal(delhi.Id, after.PartyId);
     }
 
     /// <summary>
