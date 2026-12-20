@@ -123,14 +123,14 @@ public sealed class MixedDebitNoteAfterRerateEwb01Tests
     {
         var car = Item("Car", Rate(2800));
         var kit = Item("Kit", Rate(1800));
-        var note = Post((car, 1m, 60_123.45m), (kit, 0m, 3_333.33m));
+        var note = Post((car, 1m, 60_123.45m), (Item("Pump", Rate(1800)), 1m, 5_001.11m), (kit, 0m, 3_333.33m));
         kit.Gst = Rate(2800);
 
         var ex = Assert.Throws<InvalidOperationException>(() => new EWayBillService(_c).PrepareRecord(note, NoteDate));
         Assert.Contains("'Kit' is a value-only price revision", ex.Message);
         Assert.Empty(_c.EWayBillRecords);
         // The threshold test must not under-read while the figure is unknown: the whole note.
-        Assert.Equal(60_123.45m + 16_834.57m + 3_333.33m + 600.00m, new EWayBillService(_c).ConsignmentValue(note).Amount);
+        Assert.Equal(60_123.45m + 16_834.57m + 8_334.44m + 1_500.20m, new EWayBillService(_c).ConsignmentValue(note).Amount);
     }
 
     /// <summary>The goods' own item made exempt after posting: the revision cannot be told apart either way.</summary>
