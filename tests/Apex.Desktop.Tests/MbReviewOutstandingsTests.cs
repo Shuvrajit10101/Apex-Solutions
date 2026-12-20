@@ -196,6 +196,12 @@ public sealed class MbReviewOutstandingsTests : IDisposable
             const string money = "2,23,222.21 Dr, 12,34,567.89 Cr";
             Assert.Contains("Nothing outstanding under this group", Csv(vm.Reports!), StringComparison.Ordinal);
             Assert.Contains("Post-dated, on ledgers not listed above: " + money, Csv(vm.Reports!), StringComparison.Ordinal);
+            // Under the F12 panel Ctrl+F8 neither opens a Sales Order nor changes the level behind the panel.
+            KdKeys.Press(w, PhysicalKey.F12);
+            KdKeys.Press(w, PhysicalKey.F8, RawInputModifiers.Control);
+            Assert.Equal(Screen.ReportConfig, vm.CurrentScreen);
+            Assert.False(vm.Reports!.IsGroupBillWise);
+            KdKeys.Press(w, PhysicalKey.Escape);
             KdKeys.Press(w, PhysicalKey.F8, RawInputModifiers.Control);
             Assert.Contains("Post-dated, not on a bill listed above: " + money, Csv(vm.Reports!), StringComparison.Ordinal);
         }
