@@ -245,7 +245,9 @@ public sealed class BranchRegistrationRoutingTests : IDisposable
             e.Lines[1].Side = DrCr.Credit;
             e.Lines[1].AmountText = "1000.01";
             Pump(w);
+            Assert.Equal("Inter-State (IGST)", e.RcmPosText);
             PickBranchByKeys(w, vm);
+            Assert.Equal("Intra-State (CGST+SGST)", e.RcmPosText);
             Press(w, PhysicalKey.A, RawInputModifiers.Control);
             Assert.True(c.Vouchers.Count == 1, "not accepted: " + e.Message);
             rcm = c.Vouchers[^1].Id;
@@ -329,5 +331,49 @@ public sealed class BranchRegistrationRoutingTests : IDisposable
         using var ewb = JsonDocument.Parse(EWayBillJson.BuildEwb01(c, V(local), record));
         Assert.Equal((BranchGstin, 24, 24), (ewb.RootElement.GetProperty("fromGstin").GetString(),
             ewb.RootElement.GetProperty("fromStateCode").GetInt32(), ewb.RootElement.GetProperty("actFromStateCode").GetInt32()));
+    }
+
+    /// <summary>Altering a branch's local sale re-derives CGST + SGST. A branch sale an earlier build posted with IGST to a
+    /// local buyer is not rewritten behind the operator: the alteration is refused, naming the credit note and fresh
+    /// invoice, and GSTR-1 states no place of supply for it, because IGST in the branch's own State has none.</summary>
+    [AvaloniaFact]
+    public void Altering_a_branch_sale_keeps_its_heads_and_a_wrongly_taxed_older_one_is_refused()
+    {
+        var (w, vm, branch) = Open();
+        Guid local;
+        try { local = KeyItemInvoice(w, vm, VoucherBaseType.Sales, "Surat Buyer", "Sales", "3", "411.37", branch: true); }
+        finally { w.Close(); }
+
+        var c = Reload();
+        var posted = c.FindVoucher(local)!;
+        var igst = new GstService(c).ComputeInvoiceTax(
+            [new GstService.TaxableLine(new Money(1_234.11m), 1800)], interState: true, GstTaxDirection.Output);
+        var old = new LedgerService(c).Post(new Voucher(Guid.NewGuid(), posted.TypeId, posted.Date,
+            posted.Lines.Where(l => l.Gst is null).Select(l => new EntryLine(l.LedgerId, l.Amount, l.Side)).Concat(igst.TaxLines).ToList(),
+            number: posted.Number + 1, partyId: posted.PartyId, inventoryLines: posted.InventoryLines)
+            { GstRegistrationId = branch }).Id;
+        new CompanyStorage(_dir).Save(c);
+
+        VoucherEntryViewModel Alter(Guid id)
+        {
+            var open = VoucherEntryViewModel.ForAlter(c, id, new CompanyStorage(_dir), onSaved: () => { }, onCancelled: () => { });
+            Assert.True(open.Entry is not null, open.Refusal);
+            return open.Entry!;
+        }
+        var e = Alter(local);
+        e.InventoryLines[0].QuantityText = "4";
+        Assert.True(e.AcceptAlteration(), e.Message);
+        e = Alter(old);
+        e.Narration = "checked";
+        Assert.False(e.AcceptAlteration());
+        Assert.Contains("raise a credit note and a fresh invoice", e.Message, StringComparison.Ordinal);
+
+        c = Reload();
+        Assert.Equal("Central=148.10 State=148.09", Heads(c, local));
+        Assert.Equal("Integrated=222.14", Heads(c, old));
+        using var g1 = JsonDocument.Parse(GstReturnJson.Gstr1(
+            c, c.FinancialYearStart, c.FinancialYearStart.AddYears(1).AddDays(-1), branch));
+        Assert.Equal(["(none)", "24"], g1.RootElement.GetProperty("b2b").EnumerateArray()
+            .Select(r => r.GetProperty("pos").GetString() ?? "(none)").OrderBy(x => x, StringComparer.Ordinal).ToArray());
     }
 }
