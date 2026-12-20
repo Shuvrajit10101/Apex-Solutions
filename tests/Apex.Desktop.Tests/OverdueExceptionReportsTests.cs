@@ -564,7 +564,7 @@ public sealed class OverdueExceptionReportsTests : IDisposable
     }
 
     /// <summary>The strings a PDF actually DREW (same parse as <c>ComparativePrintedPageTests.DrawnStrings</c>).</summary>
-    private static List<string> DrawnStrings(byte[] pdf)
+    internal static List<string> DrawnStrings(byte[] pdf)
     {
         string text = Encoding.Latin1.GetString(pdf);
         var drawn = new List<string>();

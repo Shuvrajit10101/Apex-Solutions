@@ -1720,7 +1720,8 @@ public sealed class RehomedReportSurfaceTests : IDisposable
         Pump(window);
 
         // ---- a re-homed report: the banner is drawn and Apply is dead.
-        vm.OpenReport(ReportKind.ReceivablesOutstanding);
+        // (Wave 17 mb: not Bills Receivable any more, where Alt+F12 is now the Range Filter.)
+        vm.OpenReport(ReportKind.CostCategorySummary);
         vm.OpenReportSortFilter();
         Pump(window);
 
