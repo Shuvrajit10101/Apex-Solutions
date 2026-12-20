@@ -226,6 +226,17 @@ public sealed class ReportHighlightOnEveryReportTests : IDisposable
         Assert.Same(r.PayslipDeductions[0], Painted().Single().DataContext);
     }
 
+    /// <summary>The Price List styles an item's first slab as a heading, but it is the slab that carries the figures.</summary>
+    [AvaloniaFact]
+    public void The_price_list_highlight_starts_on_the_first_slab()
+    {
+        _vm.OpenReport(ReportKind.PriceList);
+        Pump();
+        Key(PhysicalKey.ArrowDown);
+        Assert.Same(_vm.Reports!.Rows[0], Painted().Single().DataContext);
+        Assert.NotEqual(string.Empty, _vm.Reports!.Rows[0].Col6);
+    }
+
     /// <summary>The rebuilt report's lines are new ones, so the old highlight must not stand for any of them.</summary>
     [AvaloniaFact]
     public void Rebuilding_a_matrix_report_leaves_no_highlight()
