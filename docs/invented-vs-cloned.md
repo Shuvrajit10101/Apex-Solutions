@@ -5443,7 +5443,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: partial clone. Area: GST.** |
 | **What TallyPrime does** | Ctrl+J opens two lists, *Transactions Accepted as Valid* and *Vouchers Ignored with Conflicts*. Alt+J records an adjustment of GST liability or of input tax credit. |
 | **What we ship** | **Ctrl+J** opens a menu of *Uncertain Transactions* and *Incomplete HSN/SAC information* for the registration and year on screen. **The vendor's own two lists are not built:** both need a per-voucher override (accept, or exclude, despite a conflict) that this product does not store. **Alt+J** offers the two adjustment screens that exist, Post ITC Reversal and Record ISD Credit, opened beside the report on the registration it shows; after a posting every open level is rebuilt. There is no screen for a **liability** adjustment. |
-| **Tests** | `Ctrl_J_lists_exceptions_and_Alt_J_posts_a_reversal_the_report_then_shows` (M6, M9, M12). |
+| **Tests** | `Ctrl_J_lists_exceptions_and_Alt_J_posts_a_reversal_the_report_then_shows` (M6, M9, M12); `Alt_J_screens_are_drawn_in_their_own_column_and_not_over_the_report` (review fix: both posting forms were also drawn on top of the report, in its own column; reviewer mutations R1, R2 redden it; posts a Record ISD Credit too). |
 
 ### IV-524 · **Type of Supply, UQC and Quantity in their own columns on both HSN/SAC summaries** (wave 17, track mc — T2-201)
 
@@ -5460,7 +5460,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM for the first point (a filed return omits it), LOW for the rest. Class: known gaps. Area: GST.** |
 | **What TallyPrime does** | Advances on which tax was paid but no invoice was issued, and outward supplies subject to reverse charge, are rows of the report. |
-| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. |
+| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track). (7) On a printed page a long category caption is cut to the column's width. |
 | **Tests** | n/a (record). |
 
 ## 3. Grouped by area
