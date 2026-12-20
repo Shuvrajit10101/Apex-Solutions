@@ -3050,9 +3050,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // the four Job Work registers, repeated one family over.
             //
             // The vendor attests the gesture generically for every report rather than per report:
-            // "You can drill down on any line by simply pressing Enter" and, in the same page's right-button list,
-            // "Enter – To drill-down on a selected line in a report."
-            // (help.tallysolutions.com/working-with-reports/, opened by content 2026-10-13.)
+            // "you can drill down from any report line to view detailed information for deeper analysis."
+            // (help.tallysolutions.com/working-with-reports/, last updated October 30, 2026, opened by content
+            // 2026-12-20.) The page names no key for it; Enter is the key this product's other reports drill with.
             //
             // 🔴 BOTH ARE PROVISIONAL VOUCHERS (LedgerBalances.IsProvisionalBaseType) — a memo and a reversing
             // journal never touch the real books. The drill therefore opens the voucher DETAIL, exactly as the
@@ -6162,8 +6162,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// highlight clamps at either end rather than wrapping — the Memorandum Register's existing rule, kept so the two
     /// arms cannot disagree. Vendor (help.tallysolutions.com/working-with-reports/, re-opened by content 2026-12-09,
     /// last updated October 30, 2026): <i>"you can drill down from any report line to view detailed information for
-    /// deeper analysis."</i> — which needs the line to be reachable first. (The older quote at the census 11.13 Drill
-    /// arm above, "You can drill down on any line by simply pressing Enter", is no longer on that page.)</para>
+    /// deeper analysis."</i> — which needs the line to be reachable first.</para>
     /// </summary>
     public void MoveReportHighlight(int direction)
     {

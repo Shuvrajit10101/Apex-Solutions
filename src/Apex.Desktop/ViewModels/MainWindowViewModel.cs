@@ -12282,6 +12282,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Census 4.17 clause (1) — the operator's CHOSEN type and amount travel with the armed id.
         var pendingConvertTarget = _pendingConvertTargetTypeId;
         var pendingConvertAmount = _pendingConvertAmount;
+        var pendingConvertMarkCleared = _pendingConvertMarkCleared;
         ResetMasterAcceptPrompt();
         if (pendingCancel != Guid.Empty)
         {
@@ -12297,7 +12298,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (pendingConvert != Guid.Empty)
         {
-            ConvertPendingMemorandum(pendingConvert, pendingConvertTarget, pendingConvertAmount);
+            ConvertPendingMemorandum(pendingConvert, pendingConvertTarget, pendingConvertAmount,
+                pendingConvertMarkCleared);
             return true;
         }
 
@@ -12388,6 +12390,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertMemorandumId = Guid.Empty;
         _pendingConvertTargetTypeId = Guid.Empty;
         _pendingConvertAmount = null;
+        _pendingConvertMarkCleared = false;
     }
 
     /// <summary>
@@ -12564,7 +12567,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <paramref name="amount"/>, then persists. The engine refuses an inactive or non-accounting target and an
     /// amount the memo's lines cannot take; the refusal lands on <see cref="Message"/> as before.
     /// </summary>
-    public Voucher? ConvertMemorandum(Guid memorandumVoucherId, VoucherType target, Apex.Ledger.Money? amount)
+    public Voucher? ConvertMemorandum(Guid memorandumVoucherId, VoucherType target, Apex.Ledger.Money? amount,
+        bool postDatedMarkCleared = false)
     {
         if (Company is null) return null;
         ArgumentNullException.ThrowIfNull(target);
@@ -12572,7 +12576,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         try
         {
             var service = new Apex.Ledger.Services.LedgerService(Company);
-            var regular = service.ConvertToRegular(memorandumVoucherId, target.Id, amount);
+            var regular = service.ConvertToRegular(memorandumVoucherId, target.Id, amount, postDatedMarkCleared);
             _storage.Save(Company);
             Message = $"Memorandum converted to {target.Name} No. {Company.FormatVoucherNumber(regular)}.";
             return regular;
@@ -12603,6 +12607,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
     /// <summary>Census 4.17 clause (1) — the amount the armed conversion was confirmed or re-entered at.</summary>
     private Apex.Ledger.Money? _pendingConvertAmount;
+
+    /// <summary>True when the memo is marked post-dated in the book and the operator cleared the mark (Ctrl+T) on its
+    /// alteration screen before converting (IV-468); the engine refuses a marked memo otherwise.</summary>
+    private bool _pendingConvertMarkCleared;
 
     /// <summary>
     /// Census 4.17 clause (1) — the "Convert Memorandum" chooser (target type + amount), non-null only while it is
@@ -12805,13 +12813,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// conversion must drop the row. Without the refresh the register would keep showing a memo that no longer
     /// exists, and the next keystroke on that row would resolve to a deleted voucher.</para>
     /// </summary>
-    private void ConvertPendingMemorandum(Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount)
+    private void ConvertPendingMemorandum(
+        Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount, bool postDatedMarkCleared)
     {
         // Census 4.17 clause (1) — the CHOSEN type, by identity. An armed id with no chosen type cannot arise (the
         // only writer arms all three together) but if it did, refusing is the truthful outcome, not a Journal.
         Voucher? converted = null;
         if (Company?.FindVoucherType(targetTypeId) is { } target)
-            converted = ConvertMemorandum(memorandumVoucherId, target, amount);
+            converted = ConvertMemorandum(memorandumVoucherId, target, amount, postDatedMarkCleared);
         else
             Message = "Cannot convert: the chosen voucher type no longer exists.";
 
@@ -12937,6 +12946,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertMemorandumId = memo.Id;
         _pendingConvertTargetTypeId = target!.Id;
         _pendingConvertAmount = amount;
+        _pendingConvertMarkCleared = memo.PostDated && !entry.IsPostDated;
         AcceptPromptText = ConvertPromptText(memo, target.Name, amount ?? memo.TotalDebit);
         IsAcceptPromptOpen = true;
         return true;
