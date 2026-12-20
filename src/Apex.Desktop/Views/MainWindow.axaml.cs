@@ -2120,13 +2120,10 @@ public partial class MainWindow : Window
                     vm.ReportToggleDepositSlipKind();
                     e.Handled = true;
                     return;
-                // Census 11.9 (wave 17, track mb): F5 on Group Outstandings is Ledger-wise — "Press F5 (Ledger-wise) to
-                // view the outstanding amount for each customer/supplier." (the page named on the Ctrl+F8 arm above).
-                // Before the global F5 (Payment) for the Deposit Slip's reason.
-                case Key.F5 when vm.IsGroupOutstandingsReport:
-                    vm.SetGroupOutstandingsLevel(billWise: false);
-                    e.Handled = true;
-                    return;
+                // F5 on Group Outstandings (census 11.9, wave 17 mb: "Press F5 (Ledger-wise) to view the outstanding
+                // amount for each customer/supplier.") needs NO arm here, for the reason the Memorandum F8 note above
+                // gives: the button bar's single F5 row IS "Ledger-wise" on that report, and the bare-F5
+                // Fire(vm, "F5") below runs it. An arm here was measured redundant (mutation M1 left every test green).
                 // Wave 16 la (census 6.12 O2/O3): F5 on the GST Annual Computation's HSN/SAC summary switches
                 // Summary View ⇄ Registration Period View (help.tallysolutions.com/tally-prime/india-gst/
                 // gst-annual-computation-tally/: "Press F5 to switch between Summary View and Registration Period

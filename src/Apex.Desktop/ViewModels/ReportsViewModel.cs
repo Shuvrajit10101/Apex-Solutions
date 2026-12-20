@@ -8696,6 +8696,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
     // its two siblings), and Alt+F12 says out loud that it cannot act rather than answering "Applied". Both of
     // those are the right behaviour and both make the count smaller, not larger. Any comment or census note
     // reading "six gestures arrive" is an overstatement and should be corrected to this sentence.
+    // (Wave 17, mb: no longer so on the OUTSTANDINGS views. F12 has their own values there and Alt+F12 is the Range
+    // Filter — IV-508, IV-512. The sentence above still holds for the other re-homed kinds.)
     //
     // Widths: the label column is deliberately wider than PayrollLabelWidth on the reports whose label is a
     // party/ledger/centre NAME rather than an employee name, because those are the names that actually run long.

@@ -4337,8 +4337,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     public bool IsDepositSlipReport => IsReportContext && Reports is { IsDepositSlip: true };
 
     /// <summary>
-    /// True while Group Outstandings is the report in view — the guard of the window's F5 and Ctrl+F8 arms (census
-    /// 11.9, wave 17 track mb). It holds under the report's own panels too, so neither key falls through to the global
+    /// True while Group Outstandings is the report in view — the guard of the window's Ctrl+F8 arm and of the button
+    /// bar's F5 row, which is the F5 key's door (census 11.9, wave 17 track mb). It holds under the report's own panels too, so neither key falls through to the global
     /// Payment or Sales Order and discards the report; <see cref="SetGroupOutstandingsLevel"/> acts only on the report
     /// itself.
     /// </summary>
