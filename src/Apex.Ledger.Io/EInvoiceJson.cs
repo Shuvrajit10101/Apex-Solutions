@@ -225,8 +225,13 @@ public static class EInvoiceJson
                 // Schema pattern [0-3][0-9]/[0-1][0-9]/[2][0][1-2][0-9]; the Sample JSON emits "11/08/2020".
                 Dt = voucher.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture),
             },
-            SellerDtls = new SellerDtlsDto { Gstin = gst.Gstin, Stcd = gst.HomeStateCode },
-            BuyerDtls = BuyerBlock(category, partyGst, gst.HomeStateCode),
+            // T2-209: the seller is the registration the invoice is issued under (NIC checks Gstin's prefix against Stcd).
+            SellerDtls = new SellerDtlsDto
+            {
+                Gstin = GstReportSupport.SupplierGstinOf(company, voucher),
+                Stcd = GstReportSupport.SupplierStateCodeOf(company, voucher),
+            },
+            BuyerDtls = BuyerBlock(category, partyGst, GstReportSupport.SupplierStateCodeOf(company, voucher)),
             ItemList = items,
             ValDtls = new ValDtlsDto
             {

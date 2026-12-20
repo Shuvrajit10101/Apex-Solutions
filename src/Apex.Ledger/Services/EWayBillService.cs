@@ -217,7 +217,8 @@ public sealed class EWayBillService
         // REFUSE is a change to what the application rejects, which is a separate decision. Today's behaviour is
         // pinned by PlaceOfSupplyOneRoutingTests.PINNED_GAP_prepare_record_still_stamps_a_null_home_state_into_the
         // _portal_request, so it cannot change silently.
-        var home = _company.Gst!.HomeStateCode;
+        // T2-209: OUR end is the registration the document is issued under, not the company's first one.
+        var home = GstReportSupport.SupplierStateCodeOf(_company, voucher);
         var counterparty = GstReportSupport.PlaceOfSupply(_company, voucher);
         var inward = string.Equals(codes.SupplyType, "I", StringComparison.Ordinal);
 

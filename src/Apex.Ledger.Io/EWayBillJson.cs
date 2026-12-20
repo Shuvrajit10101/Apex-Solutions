@@ -195,7 +195,10 @@ public static class EWayBillJson
         // — as this did — inverted every inward movement the engine can now legally reach.
         var inward = string.Equals(record.SupplyType, "I", StringComparison.Ordinal);
 
-        var self = new Party(company.MailingName, AddressLinesOf(company.Address), company.Pin, gst.Gstin, gst.HomeStateCode);
+        var self = new Party(company.MailingName, AddressLinesOf(company.Address), company.Pin,
+            // T2-209: the issuing registration's GSTIN and State. The address and PIN stay the company's: a registration
+            // holds none (IV-539).
+            GstReportSupport.SupplierGstinOf(company, voucher), GstReportSupport.SupplierStateCodeOf(company, voucher));
         var other = new Party(
             party?.Mailing?.MailingName ?? party?.Name,
             party?.Mailing?.AddressLines ?? Array.Empty<string>(),

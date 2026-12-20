@@ -572,16 +572,9 @@ public static partial class GstAnnualComputation
     /// The place of supply of an outward document, judged from the State of the registration that ISSUED it: the party's
     /// recorded State where the posted tax agrees with it; that registration's own State where CGST and SGST were posted
     /// against an out-of-State party, or the party has no State; and nothing where IGST was posted but the party's State is
-    /// the registration's own. It is <c>GstReportSupport.IssuedPlaceOfSupply</c>'s ladder, which compares with the
-    /// company's FIRST registration's State and so gives a branch's local sale the head office's State (IV-520).
+    /// the registration's own. Wave 18 (T2-209, IV-538): GSTR-1's own rule, which now reads the issuing registration's
+    /// State too, so the two cannot name different States for one document.
     /// </summary>
-    private static string PlaceOfSupplyOf(Company company, Voucher v)
-    {
-        static bool Statable(string? code) => IndianState.IsValidCode(code) || GstReportSupport.IsOverseasStateCode(code);
-        var home = company.Gst?.FindRegistration(GstReportSupport.RegistrationOf(v))?.StateCode ?? company.Gst?.HomeStateCode;
-        var party = PartyGstOf(company, v)?.StateCode;
-        var posted = GstReportSupport.PostedForwardRouting(v);
-        if (Statable(party) && (posted is null || home is null || posted == (party != home))) return party!;
-        return posted is true || !Statable(home) ? string.Empty : home!;
-    }
+    private static string PlaceOfSupplyOf(Company company, Voucher v) =>
+        GstReportSupport.IssuedPlaceOfSupply(company, v) ?? string.Empty;
 }

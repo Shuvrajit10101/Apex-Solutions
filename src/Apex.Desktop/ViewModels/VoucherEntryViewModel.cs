@@ -2470,7 +2470,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         _rcm.Resolve(
             leg.Expense.SalesPurchaseGst, shape.Party.PartyGst, item: null, leg.Expense, Date,
             SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-            RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate);
+            RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, _gstRegistrationId);
 
     /// <summary>
     /// Refreshes the RCM panel from the engine's own <see cref="RcmService.Resolve"/> + the static
@@ -3740,6 +3740,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         OnPropertyChanged(nameof(SelectedGstRegistrationId));
         OnPropertyChanged(nameof(SelectedGstRegistration));
         OnPropertyChanged(nameof(GstRegistrationCaption));
+        // T2-209: the registration's State decides CGST + SGST or IGST, so the figures on screen are re-derived here,
+        // not at the next keystroke.
+        Recalculate();
         return null;
     }
 
@@ -5351,7 +5354,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 || !TryAddServiceTaxable(ledger, leg.Amount, taxable)) return null;
         }
         return _gst.ComputeInvoiceTax(
-            taxable, _gst.IsInterState(SelectedParty?.Ledger?.PartyGst?.StateCode), GstDirection);
+            taxable, _gst.IsInterState(SelectedParty?.Ledger?.PartyGst?.StateCode, _gstRegistrationId), GstDirection);
     }
 
     /// <summary>
@@ -5606,7 +5609,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 rebuilt.AddRange(_rcm.BuildReverseCharge(
                     leg.Taxable, item: null, leg.Expense, shape.Party.PartyGst, Date,
                     SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-                    RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate).Lines);
+                    RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, registrationId: _gstRegistrationId).Lines);
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
@@ -5944,7 +5947,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                     rcmPostings.Add(_rcm.BuildReverseCharge(
                         leg.Taxable, item: null, leg.Expense, rs.Party.PartyGst, Date,
                         SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate));
+                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, registrationId: _gstRegistrationId));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
                 {
@@ -6874,7 +6877,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     /// <summary>
     /// Resolves each complete item line's GST rate + taxability (item → value-ledger → company, most-granular-wins),
-    /// routes intra vs inter from the party's recorded State vs the company home State, and computes the additive
+    /// routes intra vs inter from the party's recorded State vs the State of the registration the voucher is recorded
+    /// under (T2-209: the F3 selection, not the company's first registration), and computes the additive
     /// per-(head,rate) tax via <see cref="GstService.ComputeInvoiceTax"/>. Exempt/Nil/Non-GST lines contribute no
     /// taxable value (zero tax). A taxable line with no resolvable rate is flagged in
     /// <see cref="ItemInvoiceGst.UnresolvedItem"/> so the caller fails fast with a friendly message (never a
@@ -6889,7 +6893,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // anchor rather than an arbitrary one. Without a class this IS SelectedStockLedger (ER-13).
         var valueLedger = GstAnchorLedger;
         var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
 
         var taxable = new List<GstService.TaxableLine>();
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
@@ -6951,7 +6955,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         var valueLedger = SelectedStockLedger;
         var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
 
         var taxable = new List<GstService.TaxableLine>(existing.InventoryLines.Count);
         foreach (var posted in existing.InventoryLines)
@@ -7116,7 +7120,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// <summary>
     /// Resolves each complete Particulars line's GST rate + taxability from the <b>ledger's SAC</b>
     /// (<see cref="GstService.ResolveRate"/> called with <c>item: null</c> ⇒ the ledger <c>SalesPurchaseGst</c> path),
-    /// routes intra CGST/SGST vs inter IGST from the party's recorded State vs the company home State, and computes the
+    /// routes intra CGST/SGST vs inter IGST from the party's recorded State vs the voucher's own registration's State, and computes the
     /// additive per-(head,rate) tax via the SAME <see cref="GstService.ComputeInvoiceTax"/> the item path uses — so it
     /// inherits paisa-exact compute-then-split parity, per-rate grouping, Composition suppression and the ring-fenced
     /// Cess treatment for free. The line amount IS the taxable value (no qty×rate). Exempt/Nil/Non-GST ledgers contribute
@@ -7137,7 +7141,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!IsAccountingGstInvoice) return null;
 
         var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
         var reverseCharge = FiringReverseChargeLedgerIds();
 
         var taxable = new List<GstService.TaxableLine>();
@@ -7574,7 +7578,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                     rcmPostings.Add(_rcm.BuildReverseCharge(
                         leg.Taxable, item: null, leg.Expense, rs.Party.PartyGst, Date,
                         SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate));
+                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, registrationId: _gstRegistrationId));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
                 {
@@ -7653,7 +7657,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (SelectedParty?.Ledger is not { CollecteeType: not null } collectee) return null;
 
         var salesLedger = SelectedStockLedger;
-        var interState = _gst.IsInterState(collectee.PartyGst?.StateCode);
+        var interState = _gst.IsInterState(collectee.PartyGst?.StateCode, _gstRegistrationId);
 
         // Group the complete, positively-rated item lines by their resolved, date-selectable §206C nature.
         var order = new List<NatureOfGoods>();
