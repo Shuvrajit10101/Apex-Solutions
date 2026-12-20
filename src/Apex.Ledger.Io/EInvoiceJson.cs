@@ -513,11 +513,16 @@ public static class EInvoiceJson
         // taxed line was short by the same amount, so NIC's own item check (CGST Value = Taxable Value × GstRt / 2)
         // failed on BOTH lines. A non-taxable line is therefore kept OUT of every rate group: it stays an INV-01 line
         // (the goods are on the invoice) but bears zero tax and GstRt 0.
+        // T2-208: so is a line TAXABLE AT 0%. T2-210: a service ledger taxed beside the stock is a line of its own and a member of
+        // its own group, by the rule GSTR-1 Table 12 reads, so the registered invoice and the return split one tax one way.
+        var split = ItemInvoiceTaxSplit.Of(company, voucher, valueLedger,
+            groups.Select(g => (g.Rate, MoneyCodec.FromPaisa(g.TaxablePaisa).Amount)).ToList());
         var linesByRate = new Dictionary<int, List<VoucherInventoryLine>>();
         var nonTaxableLines = new HashSet<VoucherInventoryLine>();
         foreach (var il in inventory)
         {
-            if (GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, il))
+            if (split.ZeroRated.Contains(il)
+                || GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, il))
             {
                 nonTaxableLines.Add(il);
                 continue;
@@ -533,30 +538,51 @@ public static class EInvoiceJson
         // now that CesAmt/CesRt are the real NIC fields, the attribution has to track the group that actually bore
         // the cess, or "Cess Value of Item = Taxable Value of Item X Cess Rate" fails on every line.
         var tax = new Dictionary<VoucherInventoryLine, LineTax>();
+        var serviceTax = new LineTax[split.ServiceLegs.Count];
         foreach (var g in groups)
         {
-            if (!linesByRate.TryGetValue(g.Rate, out var groupLines) || groupLines.Count == 0) continue;
-            var groupValue = groupLines.Sum(l => MoneyCodec.ToPaisa(l.Value));
+            // The group's members: stock lines first, then its service ledgers (none on an invoice that carries no service).
+            var members = (linesByRate.TryGetValue(g.Rate, out var groupLines) ? groupLines : [])
+                .Select(l => (Line: (VoucherInventoryLine?)l, Service: -1, Value: MoneyCodec.ToPaisa(l.Value)))
+                .Concat(Enumerable.Range(0, split.ServiceLegs.Count)
+                    .Where(i => split.ServiceLegs[i].Rate == g.Rate)
+                    .Select(i => (Line: (VoucherInventoryLine?)null, Service: i,
+                        Value: MoneyCodec.ToPaisa(new Money(split.ServiceLegs[i].Value)))))
+                .ToList();
+            if (members.Count == 0) continue;
+            var groupValue = members.Sum(m => m.Value);
+            // Cess is the goods': it is shared over the stock lines whenever the group has any.
+            var cessCount = members.Any(m => m.Line is not null) ? members.Count(m => m.Line is not null) : members.Count;
+            var cessValue = members.Take(cessCount).Sum(m => m.Value);
             long runC = 0, runS = 0, runI = 0, runCa = 0, runCn = 0;
-            for (var i = 0; i < groupLines.Count; i++)
+            for (var i = 0; i < members.Count; i++)
             {
-                var value = MoneyCodec.ToPaisa(groupLines[i].Value);
-                long c, s, ig, ca, cn;
-                if (i == groupLines.Count - 1)
+                var value = members[i].Value;
+                long c, s, ig, ca = 0, cn = 0;
+                if (i == members.Count - 1)
                 {
                     c = g.CgstPaisa - runC; s = g.SgstPaisa - runS; ig = g.IgstPaisa - runI;
-                    ca = g.CessAdValoremPaisa - runCa; cn = g.CessNonAdValoremPaisa - runCn;
                 }
                 else
                 {
                     c = Apportion(g.CgstPaisa, value, groupValue);
                     s = Apportion(g.SgstPaisa, value, groupValue);
                     ig = Apportion(g.IgstPaisa, value, groupValue);
-                    ca = Apportion(g.CessAdValoremPaisa, value, groupValue);
-                    cn = Apportion(g.CessNonAdValoremPaisa, value, groupValue);
-                    runC += c; runS += s; runI += ig; runCa += ca; runCn += cn;
+                    runC += c; runS += s; runI += ig;
                 }
-                tax[groupLines[i]] = new LineTax(c, s, ig, g.CessRateBasisPoints, ca, cn);
+                if (i == cessCount - 1)
+                {
+                    ca = g.CessAdValoremPaisa - runCa; cn = g.CessNonAdValoremPaisa - runCn;
+                }
+                else if (i < cessCount)
+                {
+                    ca = Apportion(g.CessAdValoremPaisa, value, cessValue);
+                    cn = Apportion(g.CessNonAdValoremPaisa, value, cessValue);
+                    runCa += ca; runCn += cn;
+                }
+                var share = new LineTax(c, s, ig, i < cessCount ? g.CessRateBasisPoints : 0, ca, cn);
+                if (members[i].Line is { } stockLine) tax[stockLine] = share;
+                else serviceTax[members[i].Service] = share;
             }
         }
 
@@ -601,6 +627,19 @@ public static class EInvoiceJson
                 rateBasisPoints: nonTaxableLines.Contains(il)
                     ? 0
                     : singleRate ?? LineIntegratedRate(company, voucher, valueLedger, il),
+                cgstPaisa: t.Cgst, sgstPaisa: t.Sgst, igstPaisa: t.Igst,
+                cessRateBasisPoints: t.CessRateBasisPoints,
+                cessAdValoremPaisa: t.CessAdValorem, cessNonAdValoremPaisa: t.CessNonAdValorem));
+        }
+
+        for (var i = 0; i < split.ServiceLegs.Count; i++)
+        {
+            var leg = split.ServiceLegs[i];
+            var paisa = MoneyCodec.ToPaisa(new Money(leg.Value));
+            var t = serviceTax[i];
+            items.Add(Item(
+                sl++, isService: Gstr1.IsServiceSupplyLeg(leg.Ledger), hsnCd: Gstr1.ServiceSacOf(company, leg.Ledger) ?? "",
+                qty: null, unit: null, unitPricePaisa: paisa, taxablePaisa: paisa, rateBasisPoints: leg.Rate ?? 0,
                 cgstPaisa: t.Cgst, sgstPaisa: t.Sgst, igstPaisa: t.Igst,
                 cessRateBasisPoints: t.CessRateBasisPoints,
                 cessAdValoremPaisa: t.CessAdValorem, cessNonAdValoremPaisa: t.CessNonAdValorem));

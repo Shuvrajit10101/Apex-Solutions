@@ -397,7 +397,7 @@ public static class VoucherValidator
     /// <para>Census 4.7/4.8: a "Sales Returns" ledger lives under Sales Accounts and a "Purchase Returns" ledger
     /// under Purchase Accounts, which is why a note needs no new family here — only the opposite SIDE.</para>
     /// </summary>
-    private static bool IsStockLegLedger(Domain.Ledger ledger, Company c, bool isPurchaseSide)
+    internal static bool IsStockLegLedger(Domain.Ledger ledger, Company c, bool isPurchaseSide)
     {
         var group = c.FindGroup(ledger.GroupId);
         if (group is null) return false;

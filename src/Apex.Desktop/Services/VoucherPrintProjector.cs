@@ -1198,13 +1198,11 @@ public static class VoucherPrintProjector
     /// one. Logged as UNVERIFIED-and-chosen in <c>docs/w0-2-company-screen-grounding.md</c> §9 item 11 and as a
     /// W0-2b follow-up in <c>plan.md</c>.</para>
     /// </summary>
-    /// <remarks>T2-209: the GSTIN and State are the registration's the document is issued (or, on a purchase, recorded)
-    /// under. The name and address stay the company's, because a registration holds neither (IV-539).</remarks>
     private static InvoicePartyBlock SellerBlock(Company company, Voucher voucher) => new()
     {
         Name = ReportPrintProjector.Ascii(CompanyDisplayName(company)),
         AddressLines = SplitAddress(SupplierPostalAddressText(company)),
-        Gstin = ReportPrintProjector.Ascii(GstReportSupport.SupplierGstinOf(company, voucher) ?? string.Empty),
+        Gstin = ReportPrintProjector.Ascii(GstReportSupport.SupplierGstinOf(company, voucher) ?? string.Empty),   // T2-209: the issuing registration's
         StateText = StateText(GstReportSupport.SupplierStateCodeOf(company, voucher)),
     };
 

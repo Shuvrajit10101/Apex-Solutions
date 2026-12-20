@@ -353,6 +353,11 @@ public static class EWayBillJson
         // needs it on every consignment, and it is one ancestry climb per voucher.
         var valueLedger = GstReportSupport.BucketingValueLedger(company, voucher);
 
+        // T2-208: a line taxable at 0% is outside the posted group too. Judged on the voucher's own posted groups, not on the
+        // moving-goods ones above, because a price revision on the note is one of the lines the posted value is made of.
+        var zeroRated = ItemInvoiceTaxSplit.Of(company, voucher, valueLedger,
+            GstReportSupport.ReadPostedRateGroups(voucher).Select(g => (g.Rate, g.Taxable)).ToList()).ZeroRated;
+
         var byRate = groups.ToDictionary(g => g.Rate);
         var items = new List<ItemDto>();
         foreach (var il in EWayConsignment.MovingLines(voucher))   // IV-496: only goods that move are declared
@@ -367,7 +372,8 @@ public static class EWayBillJson
             // posted rate group (it posted no tax and contributed no taxable value), so it takes rate 0 and an empty
             // group, and the `!nonTaxable` guard on the lookup keeps it out of a posted group even in the (unreachable
             // today) case that a 0-rate group exists.
-            var nonTaxable = GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, il);
+            var nonTaxable = zeroRated.Contains(il)
+                || GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, il);
             // NIC maps the e-Way item rate onto the SAME quantity the e-invoice states — igstRate = Item.GstRt,
             // cgstRate = sgstRate = Item.GstRt/2, taxableAmount = Item.AssAmt
             // (einv-apisandbox.nic.in/Mapping_of_ewaybill_schema.html) — so the consignment and the invoice must
