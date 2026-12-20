@@ -4,7 +4,8 @@ namespace Apex.Ledger.Reports;
 
 /// <summary>The F12 <b>Appearance of Names</b> choice of the outstandings views. Vendor (Tally.ERP 9 edition,
 /// help.tallysolutions.com/docs/te9rel61/Reports/MIS_Reports/display_receivables.htm, by content 2026-12-20):
-/// <i>"Select a display name style for ledger names."</i> The page lists no styles; these four are ours (IV-509).</summary>
+/// <i>"Select a display name style for ledger names."</i> The four are the ones ERP 9 lists on
+/// docs/te9rel66/Reports/MIS_Reports/Group_Outstandings_Report.htm (IV-509).</summary>
 public enum LedgerNameStyle
 {
     /// <summary>The ledger's name (the shipped default).</summary>
@@ -20,8 +21,8 @@ public enum LedgerNameStyle
     AliasAndName,
 }
 
-/// <summary>The F12 <b>Sorting Method</b> of the outstandings views. The vendor page names the option and lists no
-/// methods; this set is ours (IV-509).</summary>
+/// <summary>The F12 <b>Sorting Method</b> of the outstandings views. Part of the Tally.ERP 9 list: its Ref No., Currency
+/// and decreasing-date methods are not offered (IV-509). TallyPrime's pages name no method.</summary>
 public enum BillSorting
 {
     /// <summary>The report's own order (the shipped default).</summary>

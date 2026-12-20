@@ -20570,7 +20570,7 @@
                                 <!-- Census 11.13 / 11.9 (wave 17 mb, T2-206): the values of the outstandings views. "Press F12
                                      (Configure) to set the values you want to view." (help.tallysolutions.com/
                                      manage-receivables-outstanding-tally/); the captions are from the vendor's older
-                                     ERP 9 page, the only one that lists them (IV-508). -->
+                                     ERP 9 page; no TallyPrime page lists them (IV-508). -->
                                 <StackPanel Spacing="6" IsVisible="{Binding SupportsOutstandingsOptions}">
                                   <TextBlock Text="Outstandings" FontWeight="Bold"
                                              Foreground="{StaticResource BrandNavy}"/>

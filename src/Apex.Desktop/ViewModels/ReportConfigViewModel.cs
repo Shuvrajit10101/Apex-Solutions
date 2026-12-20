@@ -130,11 +130,11 @@ public sealed partial class ReportConfigViewModel : ViewModelBase
     public ObservableCollection<ConfigChoice<TypeOfBills>> RangeOfBillsOptions { get; } = new();
     [ObservableProperty] private ConfigChoice<TypeOfBills>? _selectedRangeOfBills;
 
-    /// <summary>"Appearance of Names". The styles are ours (IV-509).</summary>
+    /// <summary>"Appearance of Names", in the four styles Tally.ERP 9 lists (IV-509).</summary>
     public ObservableCollection<ConfigChoice<LedgerNameStyle>> NameStyleOptions { get; } = new();
     [ObservableProperty] private ConfigChoice<LedgerNameStyle>? _selectedNameStyle;
 
-    /// <summary>"Sorting Method". The methods are ours (IV-509); the two by date need bills to sort.</summary>
+    /// <summary>"Sorting Method", part of the Tally.ERP 9 list (IV-509); the two by date need bills to sort.</summary>
     public ObservableCollection<ConfigChoice<BillSorting>> SortingOptions { get; } = new();
     [ObservableProperty] private ConfigChoice<BillSorting>? _selectedSorting;
 
