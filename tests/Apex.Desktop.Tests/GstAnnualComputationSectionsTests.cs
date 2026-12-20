@@ -295,7 +295,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                 "01-Nov Included Included ", "02-Nov Included Included ",
                 "03-Nov Uncertain NotApplicable Reverse-charge supply: not carried to this return",
                 "04-Nov Uncertain NotApplicable Tax on this voucher type is not carried to this return",
-                "05-Nov Included Incomplete Part of the tax has no HSN/SAC",
+                "05-Nov Included Incomplete Part of the tax is not on the HSN/SAC summary",
             ],
             GstAnnualComputation.Vouchers(c, new DateOnly(2025, 11, 1), new DateOnly(2025, 11, 30), GstRegistration.PrimaryId)
                 .Where(e => e.VoucherType != "GST Stat Adjustment")
@@ -657,7 +657,13 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                 KdKeys.Press(w, PhysicalKey.Escape);
                 Assert.Equal(screen, vm.CurrentScreen);
                 Assert.Equal([label], HostColumns());
-                if (screen == Screen.PostItcReversal) KdKeys.Press(w, PhysicalKey.Escape);
+                if (screen != Screen.PostItcReversal) continue;
+                var reversal = vm.Columns[^1].PostItcReversal!;   // the form still drawn answers Ctrl+A: an empty period is refused
+                Assert.True(string.IsNullOrEmpty(reversal.Message));
+                reversal.Period = string.Empty;
+                KdKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+                Assert.Equal("Enter the return period (yyyy-MM).", reversal.Message);
+                KdKeys.Press(w, PhysicalKey.Escape);
             }
 
             var form = vm.RecordIsdCredit!;

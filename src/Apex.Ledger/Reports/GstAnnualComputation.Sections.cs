@@ -436,7 +436,7 @@ public static partial class GstAnnualComputation
             .Sum(l => l.Amount.Amount);
         return onSummary == posted
             ? (GstAnnualHsnStatus.Included, string.Empty)
-            : (GstAnnualHsnStatus.Incomplete, "Part of the tax has no HSN/SAC");
+            : (GstAnnualHsnStatus.Incomplete, "Part of the tax is not on the HSN/SAC summary");
     }
 
     private static (GstAnnualVoucherStatus, string) StandingOfAVoucherNoFigureReads(
