@@ -72,6 +72,12 @@ public sealed class ReportRow
     /// (see <c>Gstr1HsnRow.Cess</c>).</summary>
     public string Col9 { get; init; } = string.Empty;
 
+    /// <summary>The cells after the four fixed ones on the Memorandum Register's Columnar view (census 4.17, wave 17
+    /// md): the switched-on details, then the account columns. Their number is the operator's choice, so they cannot be
+    /// <c>Col5..Col9</c>. Empty on every other report.</summary>
+    public System.Collections.Generic.IReadOnlyList<PayrollMatrixCellVm> MemoCells { get; init; }
+        = Array.Empty<PayrollMatrixCellVm>();
+
     /// <summary>
     /// True for a past-expiry batch row (Batch Age Analysis, RQ-8): the row is flagged <b>distinctly</b> (a red
     /// foreground) so an already-expired batch reads apart from a merely near-expiry one. False on every other

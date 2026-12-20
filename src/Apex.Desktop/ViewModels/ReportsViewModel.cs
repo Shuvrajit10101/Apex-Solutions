@@ -6037,26 +6037,6 @@ public sealed partial class ReportsViewModel : ViewModelBase
     public bool IsMemorandumColumnar =>
         Kind == ReportKind.MemorandumRegister && MemorandumView == MemorandumRegisterView.Columnar;
 
-    /// <summary>The Columnar view's ledger-column captions, slots 5..9 (<c>Col5..Col9</c>); empty when the slot is
-    /// unused. Slot 9 reads <see cref="MemorandumOtherLedgersCaption"/> when the memoranda touch more than five
-    /// ledgers.</summary>
-    public string MemoColumnarHeader5 { get; private set; } = string.Empty;
-    /// <summary>Columnar caption for <c>Col6</c>.</summary>
-    public string MemoColumnarHeader6 { get; private set; } = string.Empty;
-    /// <summary>Columnar caption for <c>Col7</c>.</summary>
-    public string MemoColumnarHeader7 { get; private set; } = string.Empty;
-    /// <summary>Columnar caption for <c>Col8</c>.</summary>
-    public string MemoColumnarHeader8 { get; private set; } = string.Empty;
-    /// <summary>Columnar caption for <c>Col9</c>.</summary>
-    public string MemoColumnarHeader9 { get; private set; } = string.Empty;
-
-    /// <summary>The caption of the fifth ledger slot when more than five ledgers are touched: it carries the NET of
-    /// every ledger beyond the first four, so each row still foots (ours, IV-471).</summary>
-    public const string MemorandumOtherLedgersCaption = "Other Ledgers";
-
-    /// <summary>The number of ledger slots the Columnar grid has (<c>Col5..Col9</c>).</summary>
-    private const int MemoColumnarLedgerSlots = 5;
-
     /// <summary>
     /// Switches this register to <paramref name="view"/> and re-projects it in place. A no-op on any other report.
     /// The highlight is cleared, because the rows it pointed at are gone.
@@ -6074,110 +6054,6 @@ public sealed partial class ReportsViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowSingleAccountingGrid));
         OnPropertyChanged(nameof(ShowSingleInventoryGrid));
         OnPropertyChanged(nameof(IsTwoColumn));
-        OnPropertyChanged(nameof(MemoColumnarHeader5));
-        OnPropertyChanged(nameof(MemoColumnarHeader6));
-        OnPropertyChanged(nameof(MemoColumnarHeader7));
-        OnPropertyChanged(nameof(MemoColumnarHeader8));
-        OnPropertyChanged(nameof(MemoColumnarHeader9));
-    }
-
-    /// <summary>F8 on the register: Columnar, and F8 again back to the register (the key toggles, as the vendor's
-    /// F8 "Columnar" button does on its other registers — the toggle-back half is ours, IV-471).</summary>
-    public void ToggleMemorandumColumnar() =>
-        SetMemorandumView(MemorandumView == MemorandumRegisterView.Columnar
-            ? MemorandumRegisterView.Register
-            : MemorandumRegisterView.Columnar);
-
-    private static string SignedMemoCell(decimal signed) =>
-        signed == 0m ? string.Empty
-            : IndianFormat.SignedAlways(Math.Abs(signed), signed < 0m ? DrCr.Credit : DrCr.Debit);
-
-    private void SetMemoColumnarHeaders(IReadOnlyList<string> captions)
-    {
-        string At(int i) => i < captions.Count ? captions[i] : string.Empty;
-        MemoColumnarHeader5 = At(0);
-        MemoColumnarHeader6 = At(1);
-        MemoColumnarHeader7 = At(2);
-        MemoColumnarHeader8 = At(3);
-        MemoColumnarHeader9 = At(4);
-        // Wave 16 lb review R1: notified HERE, on every build, not only by SetMemorandumView. Alt+F2 (SetPeriod), F2,
-        // and the Show(Kind) that follows an alteration or a conversion re-slot the ledgers through this method too;
-        // without these the realised header kept the previous build's captions, so a figure stood under the wrong
-        // ledger's name (measured: Courier 100.01 Dr under "Office Rent" after Alt+F2).
-        OnPropertyChanged(nameof(MemoColumnarHeader5));
-        OnPropertyChanged(nameof(MemoColumnarHeader6));
-        OnPropertyChanged(nameof(MemoColumnarHeader7));
-        OnPropertyChanged(nameof(MemoColumnarHeader8));
-        OnPropertyChanged(nameof(MemoColumnarHeader9));
-    }
-
-    /// <summary>Columnar: Date | Vch No. | Particulars | Amount | one column per ledger (net Dr/Cr per memo).</summary>
-    private void BuildMemorandumColumnar(PeriodRange period)
-    {
-        var columnar = MemorandumRegister.BuildColumnar(_company, period.From, period.To);
-        Title = "Memorandum Register (Columnar)";
-        Subtitle = $"{CompanyName}  —  for the period {FormatDate(period.From)} to {FormatDate(period.To)}";
-
-        // Slots: up to five ledgers each in its own column; beyond five, the first four and an "Other Ledgers" net.
-        var overflow = columnar.Ledgers.Count > MemoColumnarLedgerSlots;
-        var shown = overflow
-            ? columnar.Ledgers.Take(MemoColumnarLedgerSlots - 1).ToList()
-            : columnar.Ledgers.ToList();
-        var captions = shown.Select(l => l.Name).ToList();
-        if (overflow) captions.Add(MemorandumOtherLedgersCaption);
-        SetMemoColumnarHeaders(captions);
-
-        decimal Slot(IReadOnlyDictionary<Guid, decimal> net, int slot)
-        {
-            if (slot < shown.Count) return net.TryGetValue(shown[slot].LedgerId, out var n) ? n : 0m;
-            if (!overflow || slot != shown.Count) return 0m;
-            var rest = 0m;
-            foreach (var (id, amount) in net)
-                if (!shown.Any(l => l.LedgerId == id)) rest += amount;
-            return rest;
-        }
-
-        var totals = new decimal[MemoColumnarLedgerSlots];
-        foreach (var r in columnar.Rows)
-        {
-            var cells = new string[MemoColumnarLedgerSlots];
-            for (var i = 0; i < MemoColumnarLedgerSlots; i++)
-            {
-                var v = Slot(r.SignedByLedger, i);
-                totals[i] += v;
-                cells[i] = SignedMemoCell(v);
-            }
-            Rows.Add(new ReportRow
-            {
-                Col1 = FormatDate(r.Voucher.Date),
-                Col2 = r.Voucher.FormattedNumber,
-                Col3 = r.Voucher.PartyOrParticulars ?? string.Empty,
-                Col4 = IndianFormat.Amount(r.Voucher.Amount),
-                Col5 = cells[0], Col6 = cells[1], Col7 = cells[2], Col8 = cells[3], Col9 = cells[4],
-                // Same handle as the list level: Enter alters, bare C converts (the convert verb reads this id).
-                DrillVoucherId = r.Voucher.VoucherId,
-            });
-        }
-
-        if (columnar.Rows.Count == 0)
-        {
-            Rows.Add(new ReportRow
-            {
-                Particulars = "No memorandum vouchers in this period.",
-                Col1 = "No memorandum vouchers in this period.",
-                IsHeader = true,
-            });
-            return;
-        }
-
-        Rows.Add(new ReportRow
-        {
-            Col3 = "Total",
-            Col4 = IndianFormat.AmountAlways(columnar.Total),
-            Col5 = SignedMemoCell(totals[0]), Col6 = SignedMemoCell(totals[1]), Col7 = SignedMemoCell(totals[2]),
-            Col8 = SignedMemoCell(totals[3]), Col9 = SignedMemoCell(totals[4]),
-            IsTotal = true,
-        });
     }
 
     /// <summary>Extract: one row per ledger with the gross debit and credit the period's memoranda post to it; the

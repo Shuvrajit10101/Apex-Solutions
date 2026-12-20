@@ -82,35 +82,6 @@ public sealed record MemorandumRegister(
     }
 
     /// <summary>
-    /// The <b>Columnar</b> view (wave 16 lb, T2-198; vendor: <i>"To view the Voucher Register in column-based
-    /// format, press F8 (Columnar)"</i>): one row per live memorandum of the period, chronological, with that
-    /// memo's NET amount on each ledger it touches (signed Dr = + / Cr = −). <see cref="MemorandumColumnar.Ledgers"/>
-    /// lists every ledger the period's memoranda touch, in order of first appearance — the column order. The
-    /// vendor page names the format but not its columns; which columns are shown is ours (IV-471).
-    /// </summary>
-    public static MemorandumColumnar BuildColumnar(Company company, DateOnly from, DateOnly to)
-    {
-        var register = Build(company, from, to);
-        var ledgers = new List<MemorandumLedgerColumn>();
-        var seen = new HashSet<Guid>();
-        var rows = new List<MemorandumColumnarRow>(register.Rows.Count);
-        foreach (var r in register.Rows)
-        {
-            var v = company.FindVoucher(r.VoucherId)!;
-            var net = new Dictionary<Guid, decimal>();
-            foreach (var l in v.Lines)
-            {
-                var signed = l.Side == DrCr.Debit ? l.Amount.Amount : -l.Amount.Amount;
-                net[l.LedgerId] = net.TryGetValue(l.LedgerId, out var n) ? n + signed : signed;
-                if (seen.Add(l.LedgerId))
-                    ledgers.Add(new MemorandumLedgerColumn(l.LedgerId, company.FindLedger(l.LedgerId)?.Name ?? "(unknown ledger)"));
-            }
-            rows.Add(new MemorandumColumnarRow(r, net));
-        }
-        return new MemorandumColumnar(from, to, ledgers, rows, register.Total);
-    }
-
-    /// <summary>
     /// The <b>Extract</b> view (wave 16 lb, T2-198; vendor: <i>"To view the extract of all Memorandum vouchers,
     /// press Ctrl+H and select Extract"</i>): one row per ledger the period's live memoranda touch, with the GROSS
     /// debit and GROSS credit posted to it across them, in order of first appearance. Because every memo balances,
@@ -152,21 +123,6 @@ public enum MemorandumScope
     /// <summary>The live memoranda marked post-dated (Ctrl+J Exception Reports).</summary>
     PostDated,
 }
-
-/// <summary>One ledger column of the <see cref="MemorandumColumnar"/> view.</summary>
-public sealed record MemorandumLedgerColumn(Guid LedgerId, string Name);
-
-/// <summary>One memorandum of the <see cref="MemorandumColumnar"/> view and its net signed amount per ledger
-/// (Dr = + / Cr = −; a ledger the memo does not touch is absent).</summary>
-public sealed record MemorandumColumnarRow(MemorandumRegisterRow Voucher, IReadOnlyDictionary<Guid, decimal> SignedByLedger);
-
-/// <summary>The Columnar view of the Memorandum Register (wave 16 lb, T2-198).</summary>
-public sealed record MemorandumColumnar(
-    DateOnly From,
-    DateOnly To,
-    IReadOnlyList<MemorandumLedgerColumn> Ledgers,
-    IReadOnlyList<MemorandumColumnarRow> Rows,
-    Money Total);
 
 /// <summary>One ledger of the Extract view: the gross debit and gross credit the period's memoranda post to it.</summary>
 public sealed record MemorandumExtractRow(Guid LedgerId, string LedgerName, Money Debit, Money Credit);

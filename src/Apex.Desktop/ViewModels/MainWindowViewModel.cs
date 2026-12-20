@@ -1047,7 +1047,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         && SecurityUsers is null && PasswordPolicy is null && DataVault is null && CompanyUnlock is null
         && LedgerVouchers is null && VoucherDetail is null && InventoryVoucherDetail is null;
 
-    partial void OnReportsChanged(ReportsViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
+    partial void OnReportsChanged(ReportsViewModel? value)
+    {
+        // Alt+G can replace the register with another report while CurrentScreen stays Screen.Report; the columnar
+        // options step belongs to the register it was opened over.
+        ColumnarOptions = null;
+        OnPropertyChanged(nameof(IsMenuScreen));
+    }
+
     partial void OnVoucherEntryChanged(VoucherEntryViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnInventoryVoucherEntryChanged(InventoryVoucherEntryViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnLedgerMasterChanged(LedgerMasterViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
@@ -4681,7 +4688,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         IReadOnlyList<(string, Action)>? reportViews = Reports is { Kind: ReportKind.MemorandumRegister }
             ? new (string, Action)[]
             {
-                (ChangeViewMenu.ColumnarVerb, () => ChooseMemorandumView(Screen.ChangeViewMenu, MemorandumRegisterView.Columnar)),
+                (ChangeViewMenu.ColumnarVerb, () => { PopMenuColumn(Screen.ChangeViewMenu); OpenMemorandumColumnarOptions(); }),
                 (ChangeViewMenu.ExtractVerb, () => ChooseMemorandumView(Screen.ChangeViewMenu, MemorandumRegisterView.Extract)),
             }
             : null;
@@ -4710,15 +4717,43 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// <b>F8 (Columnar) on the Memorandum Register</b> (census 4.17, wave 16 lb). Vendor, verbatim
-    /// (help.tallysolutions.com/memorandum-voucher/): <i>"To view the Voucher Register in column-based format, press
-    /// F8 (Columnar)"</i>. F8 again returns to the register (ours, IV-471). A no-op on every other screen.
+    /// <b>F8 (Columnar) on the Memorandum Register</b> (census 4.17). Vendor, verbatim
+    /// (help.tallysolutions.com/memorandum-voucher/): <i>"press F8 (Columnar) and enable the options you want to
+    /// view"</i>. Opens the options step over the register; nothing changes until it is accepted. On the Columnar view
+    /// F8 opens it again, so the options can be altered. A no-op on every other screen.
     /// </summary>
-    public void ReportToggleMemorandumColumnar()
+    public void OpenMemorandumColumnarOptions()
     {
-        if (!IsMemorandumRegisterReport) return;
-        Reports!.ToggleMemorandumColumnar();
-        ScreenTitle = Reports.Title;
+        if (!IsMemorandumRegisterReport || Company is null || Reports is not { } register) return;
+        ColumnarOptions = new MemorandumColumnarOptionsViewModel(Company, register);
+    }
+
+    /// <summary>The <i>Columnar Register Alteration</i> step, non-null only while it is up over the register.</summary>
+    [ObservableProperty] private MemorandumColumnarOptionsViewModel? _columnarOptions;
+
+    /// <summary>True while the step is up (the window's key arm and the overlay both gate on it).</summary>
+    public bool IsColumnarOptionsOpen => ColumnarOptions is not null;
+
+    partial void OnColumnarOptionsChanged(MemorandumColumnarOptionsViewModel? value) =>
+        OnPropertyChanged(nameof(IsColumnarOptionsOpen));
+
+    /// <summary>Esc on the step: closes it and leaves the register as it was.</summary>
+    public void CloseMemorandumColumnarOptions() => ColumnarOptions = null;
+
+    /// <summary>Enter / Tab on the step: the next line, and from the last one the Columnar view.</summary>
+    public void AdvanceMemorandumColumnarOptions()
+    {
+        if (ColumnarOptions is { } step && step.Advance()) AcceptMemorandumColumnarOptions();
+    }
+
+    /// <summary>Ctrl+A on the step: draws the register in columns with the options keyed. Stays up, naming the
+    /// reason, when a column has no account.</summary>
+    public void AcceptMemorandumColumnarOptions()
+    {
+        if (ColumnarOptions is not { } step || !step.TryRead(out var options)) return;
+        ColumnarOptions = null;
+        step.Report.ShowMemorandumColumnar(options);
+        ScreenTitle = step.Report.Title;
         BuildButtonBar();
     }
 
@@ -12367,6 +12402,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         // Census 4.17 clause (1) — the convert chooser belongs to the Memorandum Register and dies with it.
         ConvertMemo = null;
+        ColumnarOptions = null;   // and so does its columnar options step
         ResetMasterAcceptPrompt();
         Notice = string.Empty;
     }
@@ -16149,10 +16185,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ButtonBar.Add(new ButtonBarItem("F6", "Receipt", () => OpenVoucherFromTypeKey(VoucherBaseType.Receipt), hasCompany));
         ButtonBar.Add(new ButtonBarItem("F7", "Journal", () => OpenVoucherFromTypeKey(VoucherBaseType.Journal), hasCompany));
         // Census 4.17, wave 16 lb: on the Memorandum Register F8 is the vendor's "Columnar" (the window's report-scoped
-        // F8 arm fires ReportToggleMemorandumColumnar there). ONE F8 row: the shell's lookup takes the first match.
+        // F8 arm fires OpenMemorandumColumnarOptions there). ONE F8 row: the shell's lookup takes the first match.
         if (IsMemorandumRegisterReport)
-            ButtonBar.Add(new ButtonBarItem("F8",
-                Reports is { IsMemorandumColumnar: true } ? "Register" : "Columnar", ReportToggleMemorandumColumnar, true));
+            ButtonBar.Add(new ButtonBarItem("F8", "Columnar", OpenMemorandumColumnarOptions, true));
         else
             ButtonBar.Add(new ButtonBarItem("F8", "Sales", () => OpenVoucherFromTypeKey(VoucherBaseType.Sales), hasCompany));
         ButtonBar.Add(new ButtonBarItem("F9", "Purchase", () => OpenVoucherFromTypeKey(VoucherBaseType.Purchase), hasCompany));
