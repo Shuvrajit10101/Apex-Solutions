@@ -78,7 +78,10 @@ public static class VoucherAlterationDerivedLegs
     /// (ledger · side · head · rate · ITC scheme). <b>Amounts are deliberately absent</b>: they are what an
     /// alteration is allowed to move. Everything else is drift.
     /// </summary>
-    public sealed record RcmPin(IReadOnlyList<string> Signature)
+    /// <param name="IsImportOfServices">The supply routing the pair was posted under, read off the stamped ITC scheme.</param>
+    /// <param name="PostedTaxables">The taxable value of each reverse-charge leg, sorted: which rows fired.</param>
+    public sealed record RcmPin(
+        IReadOnlyList<string> Signature, bool IsImportOfServices = false, IReadOnlyList<decimal>? PostedTaxables = null)
     {
         /// <summary>True when a freshly recomputed reverse-charge line set has the same shape as the posted one.</summary>
         public bool Matches(IEnumerable<EntryLine> recomputed) =>
@@ -130,6 +133,54 @@ public static class VoucherAlterationDerivedLegs
                  + "value are stamped on the line and read by Form 27EQ. TCS is collected on the INVOICE screens, "
                  + "never on the Dr/Cr grid, so this grid has nothing to re-derive it from.";
         }
+
+        inversion = new Inversion(lines, tdsPin, rcmPin);
+        return null;
+    }
+
+    /// <summary>
+    /// T2-214 (wave 18) — the inverse for a PURCHASE ACCOUNTING (service) INVOICE, which the Particulars grid re-keys. The
+    /// same two inversions as <see cref="Invert"/>, with three differences that belong to that screen:
+    /// <list type="bullet">
+    ///   <item><see cref="Inversion.KeyedLines"/> keeps the party leg at its POSTED net, because the invoice's Bill-wise panel
+    ///     is targeted at the net; <see cref="TdsPin.RestoredGross"/> holds the gross. So a bill split over several
+    ///     references is no obstacle here.</item>
+    ///   <item>The forward-charge GST legs stay in the list, tagged: that screen's own engine stamped them and re-derives
+    ///     them on accept.</item>
+    ///   <item>An import of services, and the pair a composition dealer posts, can both be told apart: the first by its
+    ///     stamped ITC scheme, the second because that screen posts each cost debit straight after its liability leg.</item>
+    /// </list>
+    /// </summary>
+    public static string? InvertAccountingInvoice(Company company, Voucher voucher, out Inversion? inversion)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(voucher);
+        inversion = null;
+
+        if (voucher.Lines.Any(l => l.HasTcs))
+            return "This purchase carries a TCS collection, which is collected on a sale, so it can only have arrived from "
+                 + "an import and this screen has nothing to re-derive it from.";
+        if (voucher.Lines.FirstOrDefault(l => l.Gst is { Adjustment: not null }) is { } adjusted)
+            return $"This accounting invoice carries a GST statutory adjustment ({adjusted.Gst!.Adjustment}) on one of its "
+                 + "legs. It was computed for a return period, not keyed on the Particulars grid, so re-accepting would "
+                 + "drop it.";
+
+        var lines = voucher.Lines.ToList();
+        if (InvertReverseCharge(company, lines, out var rcmPin, accountingInvoice: true) is { } rcmRefusal) return rcmRefusal;
+
+        // InvertWithholding wants ONE detail and a childless party leg. The party's copy of a withheld detail is the shape
+        // builds before wave 18 posted (Voucher.TdsAssessments), and the split is the Bill-wise panel's to re-key.
+        var carved = lines
+            .Select(l => l.LedgerId == voucher.PartyId && l.Side == DrCr.Credit
+                ? new EntryLine(l.LedgerId, l.Amount, l.Side,
+                    tds: voucher.TdsAssessments.Any(t => ReferenceEquals(t, l.Tds)) ? l.Tds : null)
+                : l)
+            .ToList();
+        if (InvertWithholding(company, carved, out var tdsPin) is { } tdsRefusal) return tdsRefusal;
+        if (tdsPin is not null && tdsPin.DeducteeLedgerId != voucher.PartyId)
+            return $"This accounting invoice withholds {tdsPin.SectionCode} TDS from a ledger that is not its party, so it can "
+                 + "only have arrived from an import.";
+        lines.RemoveAll(l => l.HasTds && l.LedgerId != voucher.PartyId);
 
         inversion = new Inversion(lines, tdsPin, rcmPin);
         return null;
@@ -299,14 +350,16 @@ public static class VoucherAlterationDerivedLegs
     /// plus a tagged DEBIT, and under composition it is a tagged CREDIT with an UNTAGGED debit — so "no tagged
     /// reverse-charge debit" IS the composition shape.</para>
     /// </summary>
-    private static string? InvertReverseCharge(Company company, List<EntryLine> lines, out RcmPin? pin)
+    private static string? InvertReverseCharge(
+        Company company, List<EntryLine> lines, out RcmPin? pin, bool accountingInvoice = false)
     {
         pin = null;
 
         var rcmLines = lines.Where(l => l.Gst is { IsReverseCharge: true }).ToList();
         if (rcmLines.Count == 0) return null;
 
-        if (rcmLines.All(l => l.Side == DrCr.Credit))
+        var compositionCosts = accountingInvoice ? CompositionCostLegs(company, lines) : null;
+        if (rcmLines.All(l => l.Side == DrCr.Credit) && compositionCosts is null)
             return "This voucher self-accounts reverse charge with the balancing debit booked to the non-creditable "
                  + "RCM tax expense, carrying no tax tag at all — the shape a COMPOSITION registration posts, "
                  + "because composition blocks input credit. That leg is indistinguishable on the grid from an "
@@ -317,15 +370,37 @@ public static class VoucherAlterationDerivedLegs
         // "Domestic inward supply (§9(3) / §9(4))" on a §5(3) voucher. The ITC scheme IS on the book, which is what
         // makes that refusable at the DOOR rather than opened under a re-labelled routing and refused at accept —
         // and a wrong routing on the screen is a wrong figure even when nothing is posted.
-        if (rcmLines.FirstOrDefault(l => l.Gst!.RcmScheme == RcmItcScheme.ImportOfServices) is not null)
+        var importOfServices = rcmLines.Any(l => l.Gst!.RcmScheme == RcmItcScheme.ImportOfServices);
+        if (importOfServices && !accountingInvoice)
             return "This voucher self-accounts reverse charge on an IMPORT OF SERVICES (§5(3), GSTR-3B table "
                  + "4A(2)). The supply kind is keyed on the entry screen and is not stored on the voucher, so "
                  + "re-opening it would show the supply routed as a domestic inward supply — a different table of "
                  + "the return from the one this voucher was posted under.";
 
-        pin = new RcmPin(SignatureOf(rcmLines));
-        foreach (var l in rcmLines) lines.Remove(l);
+        pin = new RcmPin(SignatureOf(rcmLines), importOfServices,
+            rcmLines.Where(l => l.Side == DrCr.Credit && l.Gst!.TaxHead is GstTaxHead.Central or GstTaxHead.Integrated)
+                .Select(l => l.Gst!.TaxableValue.Amount).OrderBy(a => a).ToList());
+        foreach (var l in rcmLines.Concat(compositionCosts ?? [])) lines.Remove(l);
         return null;
+    }
+
+    /// <summary>
+    /// The untagged cost debits of a composition dealer's reverse-charge pairs on an accounting invoice, or <c>null</c> when
+    /// the posted legs do not have that shape. That screen appends each pair whole, so the debit follows its liability leg,
+    /// for the same amount, on the engine's own cost ledger.
+    /// </summary>
+    private static List<EntryLine>? CompositionCostLegs(Company company, List<EntryLine> lines)
+    {
+        if (company.FindLedgerByName(GstService.RcmNonCreditableCostLedgerName) is not { } cost) return null;
+        var found = new List<EntryLine>();
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i] is not { Side: DrCr.Credit, Gst.IsReverseCharge: true }) continue;
+            if (i + 1 >= lines.Count || lines[i + 1] is not { Side: DrCr.Debit, Gst: null } debit
+                || debit.LedgerId != cost.Id || debit.Amount != lines[i].Amount) return null;
+            found.Add(debit);
+        }
+        return found;
     }
 
     /// <summary>

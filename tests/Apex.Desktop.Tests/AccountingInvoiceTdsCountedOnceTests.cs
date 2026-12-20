@@ -48,6 +48,17 @@ internal sealed class NcBook : IDisposable
     public static StockItemGstDetails Service(int bp) => new()
         { HsnSac = "998311", Taxability = GstTaxability.Taxable, RateBasisPoints = bp, SupplyType = GstSupplyType.Services };
 
+    /// <summary>Links "Legal Fees" to a copy of its notified category with another rate or recipient qualifier.</summary>
+    public void RelinkLegalFees(int rateBasisPoints, RcmParty recipient)
+    {
+        var legal = Company.FindLedgerByName("Legal Fees")!.SalesPurchaseGst!;
+        var old = Company.Gst!.RcmCategories.First(x => x.Id == legal.RcmCategoryId);
+        var copy = new RcmCategory(Guid.NewGuid(), old.Notification, old.Stream, "Legal copy", old.SupplyType, old.HsnSac,
+            rateBasisPoints, old.SupplierQualifier, recipient, old.EffectiveFrom, old.EffectiveTo, "Legal copy");
+        Company.Gst.AddRcmCategory(copy);
+        legal.RcmCategoryId = copy.Id;
+    }
+
     /// <summary>A purchase accounting invoice keyed on the Particulars grid, with one bill due on day 20.</summary>
     public VoucherEntryViewModel Screen(Guid partyId, string bill, int day, params (string Ledger, string Amount)[] rows)
     {

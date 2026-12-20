@@ -115,7 +115,7 @@ public static class VoucherAlterationEligibility
             ?? OffLineSideEffectRefusal(company, voucher) // then the five untagged families
             ?? StatutoryDocumentRefusal(company, voucher)
             ?? EntryModeRefusal(voucher, type)
-            ?? DerivedLegRefusal(company, voucher)
+            ?? DerivedLegRefusal(company, voucher, type)
             ?? ProvisionalShapeRefusal(voucher, type);
     }
 
@@ -417,12 +417,13 @@ public static class VoucherAlterationEligibility
         // grid would have re-opened its DERIVED party leg as an ordinary editable row. It now re-opens on the Particulars
         // grid it was keyed on, and the party leg is re-derived from the rows on accept.
         //
-        // Row 23 — the purchase arm, DEFER: DetectAccountingTdsShape / DetectAccountingRcmShape are wired to the
-        // Particulars lines, so it is never tax-free by construction the way the sales arm can be.
-        if (voucher.IsAccountingInvoice && type.BaseType != VoucherBaseType.Sales)
-            return "This voucher was entered as an ACCOUNTING (service) INVOICE. Its party leg and tax legs are "
-                 + "derived from the Particulars rows rather than keyed, and the withholding / reverse-charge "
-                 + "detection is wired to those rows. Altering a purchase service invoice arrives in a later slice.";
+        // Row 23 — the PURCHASE accounting invoice opens too (T2-214, wave 18 track nc). Its TDS and reverse-charge legs are
+        // taken apart by VoucherAlterationDerivedLegs.InvertAccountingInvoice and re-derived from the Particulars rows.
+        // Only Sales and Purchase have a Particulars grid (VoucherEntryViewModel.CanBeAccountingInvoice).
+        if (voucher.IsAccountingInvoice && type.BaseType is not (VoucherBaseType.Sales or VoucherBaseType.Purchase))
+            return $"This {type.Name} is marked as an ACCOUNTING (service) INVOICE, and only a Sales or a Purchase is "
+                 + "entered as one, so it can only have arrived from an import. Its legs are derived from Particulars rows "
+                 + "this screen has no grid for.";
 
         return null;
     }
@@ -456,10 +457,12 @@ public static class VoucherAlterationEligibility
     /// appender on this screen writes one, so it can only have arrived from an import); and every import-shaped
     /// withholding the entry screen cannot produce.</para>
     /// </summary>
-    private static string? DerivedLegRefusal(Company company, Voucher voucher) =>
-        voucher.HasInventoryLines || voucher.IsAccountingInvoice
-            ? ItemGridDerivedLegRefusal(voucher, voucher.HasInventoryLines ? "item" : "accounting")
-            : VoucherAlterationDerivedLegs.Invert(company, voucher, out _);
+    private static string? DerivedLegRefusal(Company company, Voucher voucher, VoucherType type) =>
+        voucher.HasInventoryLines ? ItemGridDerivedLegRefusal(voucher)
+            : !voucher.IsAccountingInvoice ? VoucherAlterationDerivedLegs.Invert(company, voucher, out _)
+            : type.BaseType == VoucherBaseType.Purchase
+                ? VoucherAlterationDerivedLegs.InvertAccountingInvoice(company, voucher, out _)
+                : ItemGridDerivedLegRefusal(voucher, "accounting");
 
     /// <summary>
     /// 🔴 <b>The item invoice's own derived-leg question, and it has a DIFFERENT answer from the plain grid's.</b>
