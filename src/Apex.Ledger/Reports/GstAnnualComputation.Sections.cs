@@ -54,6 +54,11 @@ public enum GstAnnualCategory
     ReversalSection17_5,
     /// <summary>Every other reversal.</summary>
     ReversalOther,
+    // ---- Table 4F and Table 5C (wave 18 nd, T2-211)
+    /// <summary>Advances on which tax has been paid but invoice has not been issued (net of adjustments and refunds).</summary>
+    AdvancesTaxPaid,
+    /// <summary>Outward supplies on which the recipient pays reverse charge, with their credit and debit notes.</summary>
+    OutwardReverseCharge,
 }
 
 /// <summary>The document behind a contribution: the supply itself, or the credit / debit note against it.</summary>
@@ -181,11 +186,14 @@ public static partial class GstAnnualComputation
             case GstAnnualSection.ItcReversed:
                 ReadAdjustments(company, from, to, registrationId, section, Sink);
                 break;
+            case GstAnnualSection.Advances: ReadAdvances(company, from, to, registrationId, Sink); break;
+            case GstAnnualSection.OutwardReverseCharge: ReadOutwardReverseCharge(company, from, to, registrationId, Sink); break;
         }
 
         return acc
             .Select(kv => new GstAnnualContribution(kv.Value.Voucher.Id, kv.Value.Voucher.Date, kv.Key.Item2, kv.Key.Item3,
-                BreakupKeyOf(company, kv.Value.Voucher, section, kv.Value.Acc.Figures), kv.Value.Acc.Figures))
+                kv.Value.Acc.BreakupKey ?? BreakupKeyOf(company, kv.Value.Voucher, section, kv.Value.Acc.Figures),
+                kv.Value.Acc.Figures))
             .Where(c => !c.Figures.IsZero)
             .ToList();
     }
@@ -254,7 +262,7 @@ public static partial class GstAnnualComputation
     /// <summary>True for the three Liability sections.</summary>
     public static bool HasBreakup(GstAnnualSection section) =>
         section is GstAnnualSection.OutwardTaxable or GstAnnualSection.InwardReverseCharge
-            or GstAnnualSection.OutwardNotTaxable;
+            or GstAnnualSection.OutwardNotTaxable or GstAnnualSection.Advances or GstAnnualSection.OutwardReverseCharge;
 
     /// <summary>The heading of a section's breakup.</summary>
     public static string BreakupHeadingOf(GstAnnualSection section) =>
@@ -286,6 +294,8 @@ public static partial class GstAnnualComputation
         GstAnnualSection.ItcReversed =>
             [GstAnnualCategory.ReversalRule37, GstAnnualCategory.ReversalRule39, GstAnnualCategory.ReversalRule42,
              GstAnnualCategory.ReversalRule43, GstAnnualCategory.ReversalSection17_5, GstAnnualCategory.ReversalOther],
+        GstAnnualSection.Advances => [GstAnnualCategory.AdvancesTaxPaid],
+        GstAnnualSection.OutwardReverseCharge => [GstAnnualCategory.OutwardReverseCharge],
         _ => [],
     };
 
@@ -316,6 +326,10 @@ public static partial class GstAnnualComputation
             GstAnnualCategory.ReversalRule43 => ("Capital goods being used for exempted supplies (Rule 43)", string.Empty),
             GstAnnualCategory.ReversalSection17_5 => ("Ineligible credit (Section 17(5))", string.Empty),
             GstAnnualCategory.ReversalOther => ("Other reversals", string.Empty),
+            GstAnnualCategory.AdvancesTaxPaid =>
+                ("Advances on which tax has been paid but invoice has not been issued", string.Empty),
+            GstAnnualCategory.OutwardReverseCharge =>
+                ("Outward supplies subject to reverse charge", "for outward supplies subject to reverse charge"),
             _ => (category.ToString(), string.Empty),
         };
         return kind switch
@@ -453,6 +467,12 @@ public static partial class GstAnnualComputation
             return (GstAnnualVoucherStatus.NotRelevant, "GST set-off or payment");
         if (v.Lines.Any(l => l.Gst is not null))
             return (GstAnnualVoucherStatus.Uncertain, "Tax on this voucher type is not carried to this return");
+        // OURS (wave 18 nd, T2-211): the journal that releases an advance's tax when the advance is adjusted. GSTR-1
+        // Table 11B, and so Table 4F, counts that adjustment on the INVOICE the advance record names, where this
+        // computation lists it; the release journal itself moves no figure of the return.
+        if (company.FindLedgerByName(GstService.AdvanceTaxSuspenseLedgerName) is { } suspense
+            && v.Lines.Any(l => l.LedgerId == suspense.Id && l.Side == DrCr.Credit))
+            return (GstAnnualVoucherStatus.NotRelevant, "Releases the tax on an advance: counted under 4F on the invoice it adjusts");
         if (v.Lines.Any(l => company.FindLedger(l.LedgerId)?.GstClassification is not null))
             return (GstAnnualVoucherStatus.Uncertain, "Posts to a GST ledger without GST details");
         return (GstAnnualVoucherStatus.NotRelevant, "No GST in this voucher");
@@ -563,7 +583,8 @@ public static partial class GstAnnualComputation
     private static string BreakupKeyOf(Company company, Voucher v, GstAnnualSection section, GstAnnualFigures figures) =>
         section switch
         {
-            GstAnnualSection.OutwardTaxable or GstAnnualSection.OutwardNotTaxable => PlaceOfSupplyOf(company, v),
+            GstAnnualSection.OutwardTaxable or GstAnnualSection.OutwardNotTaxable or GstAnnualSection.OutwardReverseCharge
+                => PlaceOfSupplyOf(company, v),
             GstAnnualSection.InwardReverseCharge => figures.Igst.Amount != 0m ? InterStateKey : IntraStateKey,
             _ => string.Empty,
         };

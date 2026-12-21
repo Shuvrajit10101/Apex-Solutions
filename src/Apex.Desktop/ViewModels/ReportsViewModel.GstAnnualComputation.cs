@@ -230,8 +230,10 @@ public sealed partial class ReportsViewModel
         GacTotalVouchers(d);
 
         GacHeader("Liability");
-        foreach (var s in new[] { GstAnnualSection.OutwardTaxable, GstAnnualSection.InwardReverseCharge,
-                     GstAnnualSection.OutwardNotTaxable })
+        // Wave 18 nd (T2-211): 4F and 5C are rows of their own, in the form's order.
+        foreach (var s in new[] { GstAnnualSection.OutwardTaxable, GstAnnualSection.Advances,
+                     GstAnnualSection.InwardReverseCharge, GstAnnualSection.OutwardNotTaxable,
+                     GstAnnualSection.OutwardReverseCharge })
             GacSection(d, ret, s);
 
         GacHeader("Input Tax Credit");
@@ -285,11 +287,15 @@ public sealed partial class ReportsViewModel
         GacRow(GstAnnualComputation.CaptionOf(section), annual, next, Window(d));
 
         var contributions = GstAnnualComputation.Contributions(_company, d.FyFrom, d.FyTo, d.RegistrationId, section);
-        // 4G and 6H are one category each, the section itself: a second, identical row would say nothing.
-        if (GstAnnualComputation.CategoriesOf(section).Count > 1)
-            foreach (var c in GstAnnualComputation.CategoryRows(section, contributions))
-                GacRow(Under(c.Kind is null ? 1 : 2, c.Caption), c.Figures,
-                    next with { Category = c.Category, DocumentKind = c.Kind }, Window(d));
+        // 4G and 6H are one category each, the section itself: a second, identical row would say nothing. A
+        // one-category section still shows the supply / credit-note / debit-note rows that make it up (5C's 5H / 5I).
+        var single = GstAnnualComputation.CategoriesOf(section).Count == 1;
+        foreach (var c in GstAnnualComputation.CategoryRows(section, contributions))
+        {
+            if (single && c.Kind is null) continue;
+            GacRow(Under(single || c.Kind is null ? 1 : 2, c.Caption), c.Figures,
+                next with { Category = c.Category, DocumentKind = c.Kind }, Window(d));
+        }
         var gap = annual.Minus(GstAnnualComputation.Sum(contributions));
         if (!gap.IsZero) GacRow(Under(1, "Not attributed to a category"), gap, next: null, window: null);
     }
@@ -378,7 +384,8 @@ public sealed partial class ReportsViewModel
             GacRow("Not attributed to a voucher", reg.Unattributed, next: null, window: null);
         if (reg.Rows.Count == 0 && reg.Unattributed.IsZero)
             GacNote("No vouchers in this month for this section.");
-        GacTotal("Total (as on GSTR-3B for the month)", reg.MonthFigure);
+        GacTotal(GstAnnualComputation.IsReadOffGstr1(d.Section)
+            ? "Total (as on GSTR-1 for the month)" : "Total (as on GSTR-3B for the month)", reg.MonthFigure);
     }
 
     private void GacHsnRegistrations(GstAnnualComputationDrill d)

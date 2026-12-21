@@ -19,6 +19,12 @@ public enum GstAnnualSection
     ItcReclaimed,
     /// <summary>GSTR-9 Table 7 — input tax credit reversed and ineligible credit declared (wave 17 mc, T2-200 (4)).</summary>
     ItcReversed,
+    /// <summary>GSTR-9 Table 4F — advances on which tax has been paid but invoice has not been issued (wave 18 nd,
+    /// T2-211). Read off GSTR-1 Tables 11A / 11B, not off GSTR-3B.</summary>
+    Advances,
+    /// <summary>GSTR-9 Table 5C (net of 5H / 5I) — outward supplies on which the recipient pays reverse charge (wave 18
+    /// nd, T2-211). Read off GSTR-1 Table 4B, not off GSTR-3B.</summary>
+    OutwardReverseCharge,
 }
 
 /// <summary>One set of annual-computation figures: taxable value and the four tax heads.</summary>
@@ -101,8 +107,14 @@ public static partial class GstAnnualComputation
         GstAnnualSection.ItcAvailed => "6  Input tax credit availed",
         GstAnnualSection.ItcReclaimed => "6H  Amount of ITC reclaimed",
         GstAnnualSection.ItcReversed => "7  ITC reversed and ineligible ITC declared",
+        GstAnnualSection.Advances => "4F  Advances on which tax has been paid but invoice has not been issued",
+        GstAnnualSection.OutwardReverseCharge => "5C  Outward supplies subject to reverse charge",
         _ => section.ToString(),
     };
+
+    /// <summary>True for the two sections GSTR-9 takes from GSTR-1 rather than GSTR-3B (4F and 5C).</summary>
+    public static bool IsReadOffGstr1(GstAnnualSection section) =>
+        section is GstAnnualSection.Advances or GstAnnualSection.OutwardReverseCharge;
 
     /// <summary>A section's figures on the annual return — read straight off <see cref="Gstr9"/>.</summary>
     public static GstAnnualFigures AnnualFigures(Gstr9 ret, GstAnnualSection section)
@@ -116,11 +128,40 @@ public static partial class GstAnnualComputation
             GstAnnualSection.ItcAvailed => new(Money.Zero, ret.Table6Igst, ret.Table6Cgst, ret.Table6Sgst, ret.Table6Cess),
             GstAnnualSection.ItcReclaimed => new(Money.Zero, ret.Table6HIgst, ret.Table6HCgst, ret.Table6HSgst, ret.Table6HCess),
             GstAnnualSection.ItcReversed => new(Money.Zero, ret.Table7Igst, ret.Table7Cgst, ret.Table7Sgst, ret.Table7Cess),
+            GstAnnualSection.Advances => new(ret.Table4FAdvanceValue, ret.Table4FIgst, ret.Table4FCgst, ret.Table4FSgst, Money.Zero),
+            // The vendor's row "Displays the net values of Outward supplies subject to reverse charge": 5C − 5H + 5I.
+            GstAnnualSection.OutwardReverseCharge => new(ret.Table5CNetOfNotes, Money.Zero, Money.Zero, Money.Zero, Money.Zero),
             _ => GstAnnualFigures.Zero,
         };
     }
 
-    /// <summary>A section's figures on one month's GSTR-3B — the same terms <see cref="Gstr9.Build"/> adds.</summary>
+    /// <summary>A section's figures for one window, from the return GSTR-9 sums for it: GSTR-1 for 4F and 5C, GSTR-3B for
+    /// every other section.</summary>
+    public static GstAnnualFigures MonthFiguresOf(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, GstAnnualSection section)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        switch (section)
+        {
+            case GstAnnualSection.Advances:
+            {
+                var g1 = Gstr1.Build(company, from, to, registrationId);
+                var received = g1.Table11A.Aggregate(GstAnnualFigures.Zero, (s, r) =>
+                    s.Plus(new(r.AdvanceReceived, r.Igst, r.Cgst, r.Sgst, Money.Zero)));
+                var adjusted = g1.Table11B.Aggregate(GstAnnualFigures.Zero, (s, r) =>
+                    s.Plus(new(r.AdvanceAdjusted, r.Igst, r.Cgst, r.Sgst, Money.Zero)));
+                return received.Minus(adjusted);
+            }
+            case GstAnnualSection.OutwardReverseCharge:
+                return new(Gstr1.Build(company, from, to, registrationId).Rcm4BOutwardValue,
+                    Money.Zero, Money.Zero, Money.Zero, Money.Zero);
+            default:
+                return MonthFigures(Gstr3b.Build(company, from, to, registrationId), section);
+        }
+    }
+
+    /// <summary>A section's figures on one month's GSTR-3B — the same terms <see cref="Gstr9.Build"/> adds. Zero for 4F
+    /// and 5C, which GSTR-3B does not carry (see <see cref="MonthFiguresOf"/>).</summary>
     public static GstAnnualFigures MonthFigures(Gstr3b b, GstAnnualSection section)
     {
         ArgumentNullException.ThrowIfNull(b);
@@ -165,8 +206,7 @@ public static partial class GstAnnualComputation
     {
         ArgumentNullException.ThrowIfNull(company);
         return Months(fyFrom)
-            .Select(m => new GstAnnualMonthRow(m.From, m.To,
-                MonthFigures(Gstr3b.Build(company, m.From, m.To, registrationId), section)))
+            .Select(m => new GstAnnualMonthRow(m.From, m.To, MonthFiguresOf(company, m.From, m.To, registrationId, section)))
             .ToList();
     }
 
@@ -179,7 +219,7 @@ public static partial class GstAnnualComputation
     {
         ArgumentNullException.ThrowIfNull(company);
         var rows = VoucherRows(company, Contributions(company, from, to, registrationId, section));
-        var month = MonthFigures(Gstr3b.Build(company, from, to, registrationId), section);
+        var month = MonthFiguresOf(company, from, to, registrationId, section);
         var attributed = rows.Aggregate(GstAnnualFigures.Zero, (s, r) => s.Plus(r.Figures));
         return new GstAnnualRegister(rows, month, month.Minus(attributed));
     }
@@ -343,6 +383,55 @@ public static partial class GstAnnualComputation
         }
     }
 
+    /// <summary>GSTR-9 Table 4F per document (T2-211): each event <see cref="Gstr1.AdvanceEvents"/> yields — the advance
+    /// on its receipt voucher, and its reversal on the invoice that adjusted it or the voucher that refunded it — with the
+    /// tax split GSTR-1 Tables 11A / 11B use, so the documents foot to the month's 11A − 11B exactly. The breakup key is
+    /// the advance's recorded place of supply.</summary>
+    private static void ReadAdvances(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, ContributionSink sink)
+    {
+        foreach (var e in Gstr1.AdvanceEvents(company, from, to, registrationId))
+        {
+            if (company.FindVoucher(e.VoucherId) is not { } v) continue;
+            var a = e.Advance;
+            var split = GstService.ComputeLineTax(a.AdvanceAmount, a.RateBasisPoints, a.InterState);
+            var sign = e.Received ? 1m : -1m;
+            var acc = sink(v, GstAnnualCategory.AdvancesTaxPaid, GstAnnualDocumentKind.Supply);
+            acc.Taxable += sign * a.AdvanceAmount.Amount;
+            acc.Igst += sign * split.Igst.Amount;
+            acc.Cgst += sign * split.Cgst.Amount;
+            acc.Sgst += sign * split.Sgst.Amount;
+            acc.BreakupKey ??= AdvancePlaceOf(company, a);
+        }
+    }
+
+    /// <summary>The place of supply an advance was recorded at; for an intra-State advance with none recorded, the State
+    /// of the registration that collected it; otherwise not determined.</summary>
+    private static string AdvancePlaceOf(Company company, GstAdvanceReceipt a)
+    {
+        if (IndianState.IsValidCode(a.PlaceOfSupplyStateCode) || GstReportSupport.IsOverseasStateCode(a.PlaceOfSupplyStateCode))
+            return a.PlaceOfSupplyStateCode!;
+        if (a.InterState) return string.Empty;
+        var receipt = company.FindVoucher(a.ReceiptVoucherId);
+        var home = receipt is null ? company.Gst?.HomeStateCode
+            : company.Gst?.FindRegistration(GstReportSupport.RegistrationOf(receipt))?.StateCode ?? company.Gst?.HomeStateCode;
+        return IndianState.IsValidCode(home) ? home! : string.Empty;
+    }
+
+    /// <summary>GSTR-9 Table 5C / 5H / 5I per document (T2-211): GSTR-1 Table 4B's own documents, a supply, a credit note
+    /// (negative) or a debit note.</summary>
+    private static void ReadOutwardReverseCharge(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId, ContributionSink sink)
+    {
+        foreach (var d in Gstr1.Rcm4BOutwardDocuments(company, from, to, registrationId))
+        {
+            var kind = d.SignedValue < 0m ? GstAnnualDocumentKind.CreditNote
+                : d.BaseType == VoucherBaseType.DebitNote ? GstAnnualDocumentKind.DebitNote
+                : GstAnnualDocumentKind.Supply;
+            sink(d.Voucher, GstAnnualCategory.OutwardReverseCharge, kind).Taxable += d.SignedValue;
+        }
+    }
+
     /// <summary>The voucher filter GSTR-3B applies to the documents it walks off a collection rather than off the
     /// directional funnel: on or after <paramref name="from"/>, counting as of <paramref name="to"/>, and recorded
     /// under the registration.</summary>
@@ -442,6 +531,10 @@ public static partial class GstAnnualComputation
     private sealed class Acc
     {
         public decimal Taxable, Igst, Cgst, Sgst, Cess;
+
+        /// <summary>The breakup key a reader states itself (the advance's recorded place of supply), overriding the one
+        /// read off the voucher; null leaves the voucher's.</summary>
+        public string? BreakupKey;
 
         public GstAnnualFigures Figures =>
             new(new Money(Taxable), new Money(Igst), new Money(Cgst), new Money(Sgst), new Money(Cess));

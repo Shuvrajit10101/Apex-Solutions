@@ -294,6 +294,27 @@ public sealed partial class Gstr9ReportViewModel : ViewModelBase, IMasterListExp
             new[] { "9  Paid in cash", Table9PaidInCashText },
         };
 
+        // Wave 18 nd (T2-211): Table 4F and Tables 5C / 5H / 5I, inserted where BuildGstr9AnnualReturn draws them and
+        // under the same condition, so the re-home comparison still reads the two surfaces line for line.
+        if (Return is { Applicable: true } ret)
+        {
+            if (ret.Table4FAdvanceValue.Amount != 0m || ret.Table4FTotalTax.Amount != 0m)
+                rows.InsertRange(rows.FindIndex(r => r[0] == "4  Total tax payable"), new[]
+                {
+                    new[] { "4F  Advances, invoice not issued — taxable value", A(ret.Table4FAdvanceValue) },
+                    new[] { "4F  Advances, invoice not issued — CGST", A(ret.Table4FCgst) },
+                    new[] { "4F  Advances, invoice not issued — SGST/UTGST", A(ret.Table4FSgst) },
+                    new[] { "4F  Advances, invoice not issued — IGST", A(ret.Table4FIgst) },
+                });
+            if (ret.Table5CRcmOutwardValue.Amount != 0m || ret.Table5HCreditNotes.Amount != 0m || ret.Table5IDebitNotes.Amount != 0m)
+                rows.InsertRange(rows.FindIndex(r => r[0] == "5  Total turnover"), new[]
+                {
+                    new[] { "5C  Supplies on which the recipient pays reverse charge", A(ret.Table5CRcmOutwardValue) },
+                    new[] { "5H  Credit notes on those supplies (−)", A(ret.Table5HCreditNotes) },
+                    new[] { "5I  Debit notes on those supplies (+)", A(ret.Table5IDebitNotes) },
+                });
+        }
+
         // Part VI Table 17 — outward HSN summary. Identity in the label, money in the numeric column.
         foreach (var h in HsnRows)
         {

@@ -226,7 +226,11 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
 
     /// <summary>The shapes the main book does not hold, on their own reloaded book: an import of services and an inter-State
     /// reverse charge (the two ITC rows and the Inter-State supply type), an outward reverse-charge supply and a taxed
-    /// advance (uncertain, each with its reason), and an invoice whose freight tax is on no HSN/SAC row (incomplete).</summary>
+    /// advance, and an invoice whose freight tax is on no HSN/SAC row (incomplete).
+    /// <para>🟡 Wave 18 nd (T2-211): the outward reverse-charge supply and the taxed advance were listed here as
+    /// UNCERTAIN, because GSTR-9 carried neither. They are now read by Tables 5C and 4F, so both are INCLUDED. The
+    /// reverse-charge supply is still not on the GSTR-1 HSN/SAC summary, which is Table 12's own scope (reported, not
+    /// changed here); the advance receipt supplies nothing, so it has no HSN/SAC standing.</para></summary>
     [Fact]
     public void Import_of_services_inter_state_reverse_charge_advance_and_part_taxed_hsn_stand_where_they_should()
     {
@@ -293,8 +297,8 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
         Assert.Equal(
             [
                 "01-Nov Included Included ", "02-Nov Included Included ",
-                "03-Nov Uncertain NotApplicable Reverse-charge supply: not carried to this return",
-                "04-Nov Uncertain NotApplicable Tax on this voucher type is not carried to this return",
+                "03-Nov Included Incomplete Not on the HSN/SAC summary",
+                "04-Nov Included NotApplicable ",
                 "05-Nov Included Incomplete Part of the tax is not on the HSN/SAC summary",
             ],
             GstAnnualComputation.Vouchers(c, new DateOnly(2025, 11, 1), new DateOnly(2025, 11, 30), GstRegistration.PrimaryId)
