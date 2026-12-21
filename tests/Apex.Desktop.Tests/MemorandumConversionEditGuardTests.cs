@@ -90,7 +90,9 @@ public sealed class MemorandumConversionEditGuardTests
     }
 
     /// <summary>P1 — a LINE narration edited on the memo's alteration screen, then F5, Ctrl+A, Y. Either the edit is
-    /// refused by name, or it reaches the converted voucher. It must never be silently dropped.</summary>
+    /// refused by name, or it reaches the converted voucher. It must never be silently dropped.
+    /// <para>Wave 18 nb (T2-215, IV-548): the vendor says <i>"make the necessary changes"</i>, so the second arm is
+    /// now the answer: the edit REACHES the converted Payment (it used to be refused by name).</para></summary>
     [AvaloniaFact]
     public void P1_an_edited_line_narration_is_not_silently_dropped_by_the_conversion()
     {
@@ -109,20 +111,19 @@ public sealed class MemorandumConversionEditGuardTests
             Key(w, PhysicalKey.F5);
             Assert.True(vm.VoucherEntry!.IsConvertingMemorandum);
             Key(w, PhysicalKey.A, RawInputModifiers.Control);
-            Assert.False(vm.IsAcceptPromptOpen);
-            Assert.Contains("line narration", vm.Notice);
-            Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Key(w, PhysicalKey.Y);
             w.Close();
             w = null;
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
             var book = Reload(dir, name);
-            // Refused by name, the memo still a memo carrying its own line narration, no conversion logged.
-            var memo = book.FindVoucher(memoId)!;
-            Assert.Equal("Memorandum", book.FindVoucherType(memo.TypeId)!.Name);
-            Assert.Contains(memo.Lines, l => l.Narration == "orig line note");
-            Assert.DoesNotContain(book.Vouchers, v => book.FindVoucherType(v.TypeId)!.Name == "Payment");
-            Assert.DoesNotContain(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum);
+            // Carried: the memo gone, one Payment carrying the EDITED line narration, one conversion logged.
+            Assert.Null(book.FindVoucher(memoId));
+            var payment = book.Vouchers.Single(v => book.FindVoucherType(v.TypeId)!.Name == "Payment");
+            Assert.Contains(payment.Lines, l => l.Narration == "edited line note");
+            Assert.DoesNotContain(payment.Lines, l => l.Narration == "orig line note");
+            Assert.Single(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum && e.VoucherId == memoId);
         }
         finally
         {

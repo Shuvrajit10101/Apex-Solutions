@@ -12375,6 +12375,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var pendingConvertTarget = _pendingConvertTargetTypeId;
         var pendingConvertAmount = _pendingConvertAmount;
         var pendingConvertMarkCleared = _pendingConvertMarkCleared;
+        var pendingConvertFromScreen = _pendingConvertFromScreen;
         ResetMasterAcceptPrompt();
         if (pendingCancel != Guid.Empty)
         {
@@ -12391,7 +12392,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (pendingConvert != Guid.Empty)
         {
             ConvertPendingMemorandum(pendingConvert, pendingConvertTarget, pendingConvertAmount,
-                pendingConvertMarkCleared);
+                pendingConvertMarkCleared, pendingConvertFromScreen);
             return true;
         }
 
@@ -12483,6 +12484,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertTargetTypeId = Guid.Empty;
         _pendingConvertAmount = null;
         _pendingConvertMarkCleared = false;
+        _pendingConvertFromScreen = false;
     }
 
     /// <summary>
@@ -12704,6 +12706,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// alteration screen before converting (IV-468); the engine refuses a marked memo otherwise.</summary>
     private bool _pendingConvertMarkCleared;
 
+    /// <summary>Wave 18 nb (census 4.17, T2-215): true when the armed conversion was asked FROM THE MEMORANDUM'S
+    /// ALTERATION SCREEN, so "Y" posts that screen through the target type's ordinary build
+    /// (<see cref="VoucherEntryViewModel.AcceptMemorandumConversion"/>) instead of the chooser's
+    /// <c>LedgerService.ConvertToRegular</c>.</summary>
+    private bool _pendingConvertFromScreen;
+
     /// <summary>
     /// Census 4.17 clause (1) — the "Convert Memorandum" chooser (target type + amount), non-null only while it is
     /// up over the Memorandum Register. Bare C opens it; Enter raises the Y/N confirmation naming the chosen type;
@@ -12906,12 +12914,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// exists, and the next keystroke on that row would resolve to a deleted voucher.</para>
     /// </summary>
     private void ConvertPendingMemorandum(
-        Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount, bool postDatedMarkCleared)
+        Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount, bool postDatedMarkCleared,
+        bool fromScreen = false)
     {
         // Census 4.17 clause (1) — the CHOSEN type, by identity. An armed id with no chosen type cannot arise (the
         // only writer arms all three together) but if it did, refusing is the truthful outcome, not a Journal.
         Voucher? converted = null;
-        if (Company?.FindVoucherType(targetTypeId) is { } target)
+        if (fromScreen)
+        {
+            // Wave 18 nb (T2-215) — the question was asked from the memo's alteration screen: post THAT screen, once,
+            // through the target type's ordinary build. Its onSaved pops the alteration column and re-renders the
+            // report beneath it; a refusal leaves the screen up with its keying intact and the book unchanged.
+            if (CurrentScreen == Screen.VoucherEntry
+                && VoucherEntry is { IsAltering: true } screen
+                && screen.AlteringVoucherId == memorandumVoucherId)
+            {
+                converted = screen.AcceptMemorandumConversion();
+                Message = screen.Message;
+            }
+            else
+            {
+                Message = "Cannot convert: the screen that asked the question is no longer open. Nothing was changed.";
+            }
+        }
+        else if (Company?.FindVoucherType(targetTypeId) is { } target)
             converted = ConvertMemorandum(memorandumVoucherId, target, amount, postDatedMarkCleared);
         else
             Message = "Cannot convert: the chosen voucher type no longer exists.";
@@ -12980,8 +13006,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// voucher-type key converts rather than opens a fresh voucher (census 4.17 clause (2)).</summary>
     public bool IsAlteringMemorandum =>
         CurrentScreen == Screen.VoucherEntry
-        && VoucherEntry is { IsAltering: true } entry
-        && entry.Type.BaseType == VoucherBaseType.Memorandum;
+        && VoucherEntry is { IsAlteringPostedMemorandum: true };
 
     /// <summary>
     /// A voucher-type key (F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sales, F9 Purchase, Alt+F5 Debit
@@ -13027,7 +13052,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ArgumentNullException.ThrowIfNull(entry);
         if (Company is null) return false;
 
-        if (!entry.TryReadMemorandumConversion(out var target, out var amount, out var refusal))
+        if (!entry.TryReadMemorandumConversion(out var target, out var total, out var refusal))
         {
             entry.Message = refusal;
             RaiseLifecycleNotice(refusal ?? string.Empty);
@@ -13037,9 +13062,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var memo = Company.FindVoucher(entry.AlteringVoucherId)!;   // TryRead refuses a vanished memo by name
         _pendingConvertMemorandumId = memo.Id;
         _pendingConvertTargetTypeId = target!.Id;
-        _pendingConvertAmount = amount;
-        _pendingConvertMarkCleared = memo.PostDated && !entry.IsPostDated;
-        AcceptPromptText = ConvertPromptText(memo, target.Name, amount ?? memo.TotalDebit);
+        _pendingConvertAmount = null;
+        _pendingConvertMarkCleared = false;
+        _pendingConvertFromScreen = true;   // wave 18 nb: "Y" posts the screen itself (AcceptMemorandumConversion)
+        AcceptPromptText = ConvertPromptText(memo, target.Name, total!.Value);
         IsAcceptPromptOpen = true;
         return true;
     }
