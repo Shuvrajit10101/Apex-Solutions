@@ -38,9 +38,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     private readonly Company _company;
-    // Wave 18 nb (census 4.17, T2-215): NOT readonly. A memorandum's voucher type is CHANGED on its alteration
-    // screen (SetMemorandumConvertTarget), and from that key on the screen is the TARGET type's entry screen.
-    private VoucherType _type;
+    private VoucherType _type;   // not readonly: a memo's conversion changes it (SetMemorandumConvertTarget, T2-215)
     private readonly LedgerService _service;
     private readonly GstService _gst;
     private readonly CompanyStorage _storage;
