@@ -340,6 +340,39 @@ public sealed class PurchaseAccountingInvoiceAlterationTests
         Assert.Contains(named, screen.Message!, StringComparison.Ordinal);
     }
 
+    /// <summary>🔴 Two fees of 30,000.30: the second crosses 50,000 and withholds 3,000. The first is then deleted or
+    /// cancelled, so today's year-to-date figure no longer crosses. A narration-only alteration of the second moves nothing
+    /// the operator keyed, so the filed 3,000 may not silently become nil: it is refused by name and Form 26Q keeps it.
+    /// The guard is keyed on the RESTORED GROSS (the supplier's posted credit 32,400.35 plus the 3,000 withheld, so 30,000.30
+    /// with its 5,400.05 of GST); read back as the net, it never matches the gross on screen and the restatement goes
+    /// through.</summary>
+    [Theory]
+    [InlineData("deleted")]
+    [InlineData("cancelled")]
+    public void A_sibling_moved_since_posting_does_not_restate_an_unchanged_withholding(string sibling)
+    {
+        using var k = new NcBook("sibling" + sibling);
+        var first = k.Post(k.ConsultantId, "A-1", 5, ("Professional Fees", "30000.30"));
+        var second = k.Post(k.ConsultantId, "A-2", 6, ("Professional Fees", "30000.30"));
+        Assert.Equal(new[] { "TDS Payable: 194J(b) 30000.3 @ 1000 = 3000" }, NcBook.TdsStamps(k.Reload(), second));
+
+        var (c, storage) = k.K.Reload();
+        if (sibling == "deleted") new LedgerService(c).Delete(first);
+        else new LedgerService(c).Cancel(first);
+        storage.Save(c);
+        var export = CanonicalXml.Export(k.Reload());
+
+        var (open, _) = k.K.Alter(second);
+        Assert.False(open.IsRefused, open.Refusal);
+        open.Entry!.Narration = "Second";
+        Assert.False(open.Entry.AcceptAlteration());
+        Assert.Contains("Nothing on this grid has moved the party's gross of 35400.35", open.Entry.Message!,
+            StringComparison.Ordinal);
+        Assert.Equal(export, CanonicalXml.Export(k.Reload()));
+        Assert.Equal((30_000.30m, 3_000m),
+            k.Q1(k.Reload()).Deductees.Select(d => (d.AmountPaid.Amount, d.TdsAmount.Amount)).Single());
+    }
+
     // ================================================================ the self-invoice
 
     /// <summary>🔴 The self-invoice raised at posting is kept: one record, the same number, after a changed fee. Clearing its
@@ -449,6 +482,33 @@ public sealed class PurchaseAccountingInvoiceAlterationTests
         Assert.Equal((70_000.03m, 7_000m), k.Q1(c).Deductees.Select(d => (d.AmountPaid.Amount, d.TdsAmount.Amount)).Single());
         Assert.Equal(12_600.01m, k.ThreeB(c).TotalItc.Amount);
         Assert.Equal(75_600.04m, Outstandings.Build(c, k.Book.On(90)).Payables.Single().Pending.Amount);
+    }
+
+    /// <summary>🔴 The same route for a reverse-charge purchase: the legal fee is retyped from 4,321.07 to 5,000.03 and
+    /// Ctrl+A saves. Off a fresh store: GSTR-3B 3.1(d) and 4(A)(3) both carry the 900.01 pair, no forward input tax
+    /// appears, and the advocate's overdue bill is the bare value.</summary>
+    [AvaloniaFact]
+    public void Enter_on_an_overdue_payables_detail_alters_a_reverse_charge_invoice()
+    {
+        using var k = new NcBook("keysrcm");
+        var id = k.Post(k.AdvocateId, "ADV-1", 5, ("Legal Fees", "4321.07"));
+        NcKeys.PushTheBookLater(k);
+        var (w, vm) = NcKeys.OpenInAlteration(k, "Overdue Payables", "ADV-1", id);
+        try
+        {
+            Assert.True(vm.VoucherEntry!.ShowRcmPanel);
+            NcKeys.Retype(w, "4321.07", "5000.03");
+            LcKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+        }
+        finally { w.Close(); }
+
+        var c = k.Reload();
+        Assert.Contains("Advocate Rao Credit 5000.03", NcBook.Legs(c, id));
+        Assert.Equal(900.01m, k.ThreeB(c).TotalRcmOutward.Amount);
+        Assert.Equal(900.01m, k.ThreeB(c).TotalRcmItcOther.Amount);
+        Assert.Equal(0m, k.ThreeB(c).TotalItc.Amount);
+        Assert.Equal(("ADV-1", 5_000.03m),
+            Outstandings.Build(c, k.Book.On(90)).Payables.Select(b => (b.Reference, b.Pending.Amount)).Single());
     }
 }
 
