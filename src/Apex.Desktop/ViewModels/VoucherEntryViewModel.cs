@@ -3489,7 +3489,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// its type with a voucher-type key; null otherwise. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>,
     /// last updated October 22, 2026): <i>"record the actual transaction by changing the voucher type and entering
     /// the required amount"</i>. Set by <see cref="SetMemorandumConvertTarget"/>; read by the shell's Ctrl+A, which
-    /// converts through <c>LedgerService.ConvertToRegular</c> rather than altering.
+    /// converts rather than alters — since wave 18 nb by posting this screen through the target type's ordinary build
+    /// (<see cref="AcceptMemorandumConversion"/>, IV-548), no longer through <c>LedgerService.ConvertToRegular</c>.
     /// </summary>
     public VoucherType? MemorandumConvertTarget => _memorandumConvertTarget;
 

@@ -12269,7 +12269,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (CurrentScreen != Screen.VoucherEntry || VoucherEntry is not { } entry) return false;
 
         // Census 4.17 clause (2), wave 15 track kc — a memorandum whose voucher type was changed on this screen is
-        // CONVERTED, not altered: Ctrl+A asks the conversion's Y/N question, and "Y" runs ConvertToRegular.
+        // CONVERTED, not altered: Ctrl+A asks the conversion's Y/N question, and "Y" posts the screen through the
+        // target type's ordinary build (wave 18 nb, IV-548; VoucherEntryViewModel.AcceptMemorandumConversion).
         if (entry.IsAltering && entry.MemorandumConvertTarget is not null)
             return RequestConvertMemorandumFromAlteration(entry);
 
@@ -13041,11 +13042,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Ctrl+A on a memorandum's alteration screen after a type key: reads what the screen asks for (the memo's
-    /// own figures, or a re-entered amount on a plain two-line memo — <see cref="VoucherEntryViewModel.TryReadMemorandumConversion"/>)
-    /// and raises the SAME Y/N question the chooser raises, on the same armed slot. "Y" then runs
-    /// <see cref="ConvertPendingMemorandum"/> → <see cref="ConvertMemorandum"/> → <c>LedgerService.ConvertToRegular</c>,
-    /// so the edit log records <see cref="VoucherEditVerb.ConvertMemorandum"/> exactly as on the chooser route.
+    /// Ctrl+A on a memorandum's alteration screen after a type key: checks the screen
+    /// (<see cref="VoucherEntryViewModel.TryReadMemorandumConversion"/>, which refuses by name what this route cannot
+    /// post) and raises the SAME Y/N question the chooser raises, on the same armed slot, naming the debit total keyed
+    /// on the grid. Wave 18 nb (census 4.17, <c>T2-215</c>, IV-548): "Y" then runs <see cref="ConvertPendingMemorandum"/>
+    /// with its from-screen flag, which posts THE SCREEN once through the target type's ordinary build
+    /// (<see cref="VoucherEntryViewModel.AcceptMemorandumConversion"/>) — not the memo's own lines through
+    /// <c>LedgerService.ConvertToRegular</c>, which only the bare-C chooser still uses — and the edit log records ONE
+    /// <see cref="VoucherEditVerb.ConvertMemorandum"/> line, as on the chooser route.
     /// </summary>
     public bool RequestConvertMemorandumFromAlteration(VoucherEntryViewModel entry)
     {
