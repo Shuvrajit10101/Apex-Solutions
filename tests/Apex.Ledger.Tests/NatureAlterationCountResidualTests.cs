@@ -104,4 +104,42 @@ public class NatureAlterationCountResidualTests
             raised.FvuCode, raised.Threshold);
         Assert.Empty(NatureOfGoodsRules.VouchersMovedBy(c, raised, restored));
     }
+
+    /// <summary>
+    /// T2-214 (wave 18, track nc): the count tests each sale's 206C(1H) year as it stood when the sale was posted —
+    /// without the sale itself and without one posted after it. Two sales of 29,10,708.36 under 6CR: the first is below
+    /// 50,00,000 and collected nothing, the second collected 0.1% of the 8,21,416.72 over it. Raising the threshold to
+    /// 55,00,000 moves the second only (321 on the 3,21,416.72 over it). Counting the sale itself as prior, the first
+    /// appeared to cross the threshold on its own value and was counted as well. (A RATE change counts a below-threshold
+    /// sale too, because its stamped rate moves; that rule is older than this and is not what is tested here.)
+    /// </summary>
+    [Fact]
+    public void The_tcs_count_tests_each_sales_year_as_it_stood_when_the_sale_was_posted()
+    {
+        var c = CompanyFactory.CreateSeeded("Year Co", new DateOnly(2024, 4, 1));
+        new TdsTcsService(c).EnableTcs(new TcsConfig { Tan = "MUMA12345B" });
+        var buyer = AddLedger(c, "Buyer", "Sundry Debtors", true);
+        (buyer.TcsApplicable, buyer.CollecteeType, buyer.PartyPan) = (true, CollecteeType.Individual, Pan);
+        var sales = AddLedger(c, "Goods Sales", "Sales Accounts", false);
+        var nature = c.FindNatureOfGoodsByCode("6CR")!;
+        var journal = c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Journal).Id;
+        var value = Money.FromRupees(29_10_708.36m);
+        var on = new DateOnly(2024, 5, 10);
+        Voucher Sale()
+        {
+            var col = new TcsService(c).BuildCollection(value, Money.Zero, nature, buyer, on);
+            var lines = col.TcsPayableLine is { } payable
+                ? new[] { new EntryLine(buyer.Id, value + col.TcsAmount, DrCr.Debit), new EntryLine(sales.Id, value, DrCr.Credit), payable }
+                : new[] { new EntryLine(buyer.Id, value, DrCr.Debit, tcs: col.Detail), new EntryLine(sales.Id, value, DrCr.Credit) };
+            return new LedgerService(c).Post(new Voucher(Guid.NewGuid(), journal, on, lines));
+        }
+        var first = Sale();
+        var second = Sale();
+        Assert.Equal(0m, first.Lines.Select(l => l.Tcs).OfType<TcsLineTax>().Single().TcsAmount.Amount);
+        Assert.Equal(821m, second.Lines.Select(l => l.Tcs).OfType<TcsLineTax>().Single().TcsAmount.Amount);
+
+        var raised = nature.WithTerms(nature.CollectionCode, nature.Name, nature.RateWithPanBp, nature.RateWithoutPanBp,
+            nature.FvuCode, Money.FromRupees(55_00_000m));
+        Assert.Equal(new[] { second.Id }, NatureOfGoodsRules.VouchersMovedBy(c, nature, raised).Select(v => v.Id));
+    }
 }

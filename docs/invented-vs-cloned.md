@@ -5683,7 +5683,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: the opening follows the vendor; the re-derivation is ours where the vendor is silent. Area: VCH. Supersedes the purchase half of IV-501.** |
 | **What TallyPrime does** | Opens the voucher in alteration mode from a bill under Payables. |
 | **What we ship** | The invoice re-opens on its Particulars grid with the rows as keyed. The party's net, the TDS Payable leg, the reverse-charge pairs, the input tax and the default bill are worked out again from the rows on accept. An unchanged accept changes nothing. An import of services and a composition dealer's non-creditable pair open too. **Not stored, so inferred:** the "promoter" and "body corporate" boxes re-open on the first combination under which exactly the posted rows attract reverse charge. **Still refused by name:** a cost-centre, bank or currency detail on a leg (an import can carry one; this grid has no panel for it). On the plain Dr/Cr grid an import of services and a composition pair are still refused, as before. |
-| **Tests** | `PurchaseAccountingInvoiceAlterationTests.An_unchanged_accept_is_byte_identical_on_the_reloaded_book`, `.Enter_on_an_overdue_payables_detail_alters_the_purchase_invoice`. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.An_unchanged_accept_is_byte_identical_on_the_reloaded_book`, `.Enter_on_an_overdue_payables_detail_alters_the_purchase_invoice`, `.Enter_on_an_overdue_payables_detail_alters_a_reverse_charge_invoice` (GSTR-3B 3.1(d) and 4(A)(3) read back after Ctrl+A). |
 
 ### IV-559 · **Alteration restates the amount of a TDS withholding, not its party, its section or its existence** (wave 18, track nc, T2-214)
 
@@ -5692,7 +5692,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: ours where the vendor is silent. Area: VCH / TDS.** |
 | **What TallyPrime does** | Not stated on the page above. |
 | **What we ship** | The Dr/Cr grid's rule, now on the service invoice too. The year's threshold is tested as it stood when the invoice was posted: without this invoice, and without anything posted after it. A changed fee can therefore cross the threshold or fall below it. Moving the withholding to another party or section, choosing Not Applicable, or adding a withholding to an invoice posted without one is refused by name. If a party or an expense ledger became TDS-applicable after posting, the invoice opens on Not Applicable and does not acquire a deduction. A moved rate, PAN or flag is refused by name. |
-| **Tests** | `PurchaseAccountingInvoiceAlterationTests.The_threshold_is_tested_as_it_stood_when_the_invoice_was_posted`, `.A_posted_withholding_keeps_its_party_and_section`, `.A_family_switched_on_after_posting_is_not_acquired`, `.A_moved_master_is_refused_by_name`. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.The_threshold_is_tested_as_it_stood_when_the_invoice_was_posted`, `.A_posted_withholding_keeps_its_party_and_section`, `.A_family_switched_on_after_posting_is_not_acquired`, `.A_moved_master_is_refused_by_name`, `.A_sibling_moved_since_posting_does_not_restate_an_unchanged_withholding` (a sibling deleted or cancelled since posting: a narration-only accept is refused by name while the restored gross is unchanged). |
 
 ### IV-560 · **A sale carrying TCS opens in alteration and its collection follows the rows** (wave 18, track nc, T2-214, T2-199)
 
@@ -5701,7 +5701,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: the opening follows the vendor; the rest is ours where the vendor is silent. Area: VCH / TCS. Supersedes IV-500.** |
 | **What TallyPrime does** | Opens the voucher in alteration mode from a bill under Receivables. |
 | **What we ship** | A sales item invoice with a collection, or with a below-threshold assessment, opens. On accept the collection and its assessable value are worked out again. The year's receipts under 206C(1H) are those before the sale was posted. A row the operator adds or removes can start or end a collection. The posted sale is first re-opened untouched under today's masters: if they would collect something else on the same rows (PAN, collectee type, an item's nature, the nature's rate, the company's TCS setting), the accept is refused by name. If only the amount differs, because the threshold or another sale of the year changed, it is refused while the assessable value is as posted. **Not covered:** a POS bill has no TCS engine, so one carrying TCS (an import) is still refused. One below-threshold detail is recorded per invoice, as at entry. |
-| **Tests** | `TcsSaleAlterationTests`, `SalesItemInvoiceAlterationTests.Alteration_keeps_a_tcs_collection_and_does_not_acquire_one`. |
+| **Tests** | `TcsSaleAlterationTests`, `SalesItemInvoiceAlterationTests.Alteration_keeps_a_tcs_collection_and_does_not_acquire_one`, `NatureAlterationCountResidualTests.The_tcs_count_tests_each_sales_year_as_it_stood_when_the_sale_was_posted` (the same rule in the Nature of Goods Alteration's count of sales a new rate would have assessed differently: before, a below-threshold sale counted itself as prior and was reported as moved). |
 
 ### IV-561 · **An edit that changes which GST legs an invoice has is posted; a moved master is still refused** (wave 18, track nc, T2-213)
 
@@ -5728,7 +5728,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **HIGH (closed). Class: our defect, a filed figure. Area: TDS. It came in with the purchase accounting invoice (G-7).** |
 | **What TallyPrime does** | Not a fidelity question. |
 | **What we ship** | The screen recorded the withholding on the party leg as well as on the TDS Payable leg, and the readers walk the legs. Form 26Q, the challan reconciliation, TDS Outstandings and the year's threshold total all showed double the deduction and double the amount paid. New invoices carry one record. A book written earlier still holds both, and every reader now skips the party's copy (`Voucher.TdsAssessments`). Altering such an invoice leaves one. The canonical export of an untouched old invoice still shows both records. |
-| **Tests** | `AccountingInvoiceTdsCountedOnceTests`, `PurchaseAccountingInvoiceAlterationTests.An_invoice_stamped_on_both_legs_by_an_earlier_build_opens_and_keeps_one_stamp`. |
+| **Tests** | `AccountingInvoiceTdsCountedOnceTests` (Form 26Q, the challan reconciliation, TDS Outstandings, the threshold total, and Ledgers without PAN for a no-PAN deduction), `PurchaseAccountingInvoiceAlterationTests.An_invoice_stamped_on_both_legs_by_an_earlier_build_opens_and_keeps_one_stamp`. The Supplier Payment Advice reads `TdsAssessments` too, for consistency only: it reads payment vouchers, which never carried the party's copy. |
 
 ## 3. Grouped by area
 
