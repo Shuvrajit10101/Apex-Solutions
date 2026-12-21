@@ -229,6 +229,7 @@ public partial class MainWindow : Window
         if (e.Key == Key.G && e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
             vm.ToggleGoTo();          // the identical door the button bar's "Alt+G · Go To" badge runs
+            RestoreOverlayCaretAfterGoTo(vm);
             e.Handled = true;
             return;
         }
@@ -240,7 +241,7 @@ public partial class MainWindow : Window
                 case Key.Down: vm.GoTo!.MoveDown(); ScrollGoToSelectionIntoView(); e.Handled = true; return;
                 case Key.Up: vm.GoTo!.MoveUp(); ScrollGoToSelectionIntoView(); e.Handled = true; return;
                 case Key.Enter: vm.ActivateGoTo(); e.Handled = true; return;
-                case Key.Escape: vm.CloseGoTo(); e.Handled = true; return;
+                case Key.Escape: vm.CloseGoTo(); RestoreOverlayCaretAfterGoTo(vm); e.Handled = true; return;
             }
         }
 
@@ -2685,6 +2686,25 @@ public partial class MainWindow : Window
     private void OnGoToSearchBoxAttached(object? sender, VisualTreeAttachmentEventArgs e)
     {
         if (sender is TextBox box) box.Focus();
+    }
+
+    /// <summary>
+    /// Wave 18 nb (<c>T2-220</c> (1), IV-556) — Go To (Alt+G) drawn over the Columnar options step or the convert
+    /// chooser took the caret into its search box, and closing it (Esc, or Alt+G again) left NOTHING focused: the
+    /// step's account box (or the chooser's amount box) opened with the caret only on attach, so the letters the
+    /// operator typed next were lost until the step was closed and reopened. When Go To has closed and one of those
+    /// overlays is still up, the caret goes back into its box.
+    /// </summary>
+    private void RestoreOverlayCaretAfterGoTo(MainWindowViewModel vm)
+    {
+        if (vm.IsGoToOpen) return;
+        var name = vm.IsColumnarOptionsOpen ? "ColumnarAccountBox"
+            : vm.IsConvertMemorandumOpen ? "ConvertMemoAmountBox"
+            : null;
+        if (name is null) return;
+        if (this.GetVisualDescendants().OfType<TextBox>()
+                .FirstOrDefault(b => b.Name == name && b.IsEffectivelyVisible) is { } box)
+            box.Focus();
     }
 
     /// <summary>One key on the Columnar options step (see its arm in <see cref="OnKeyDown"/>).</summary>
