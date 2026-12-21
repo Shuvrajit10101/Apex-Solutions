@@ -178,6 +178,21 @@ public sealed class Gstr9SezDeemedImportReloadTests : IDisposable
         Assert.Equal(1_000.00m, g9.Table6Igst.Amount);
     }
 
+    /// <summary>A book with an SEZ party and no import-of-goods purchase still states 4D, 4E and 5B: the party type alone
+    /// is enough to have them computed.</summary>
+    [Fact]
+    public void The_party_type_alone_brings_the_SEZ_rows()
+    {
+        var c = Reload();
+        c.RemoveVoucher(c.FindVoucher(_ids["P1"])!);
+        Assert.DoesNotContain(c.Vouchers, v => v.IsImportOfGoods);
+        var g9 = Gstr9.Build(c, FyFrom, FyTo);
+        Assert.Equal(10_000.01m, g9.Table4DSezValue.Amount);
+        Assert.Equal(4_444.44m, g9.Table4EDeemedExportValue.Amount);
+        Assert.Equal(2_222.23m, g9.Table5BSezValue.Amount);
+        Assert.Equal(0m, g9.Table6EImportOfGoodsIgst.Amount);
+    }
+
     /// <summary>The annual computation: the SEZ, deemed-export and import rows hold their vouchers; the SEZ sale charged
     /// CGST / SGST is B2B, so 4D carries IGST only.</summary>
     [Fact]
