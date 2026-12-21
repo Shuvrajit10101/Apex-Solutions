@@ -115,6 +115,14 @@ public sealed partial class ReportConfigViewModel : ViewModelBase
     /// <summary>The line shown in place of the per-bill values on the ledger-wise level.</summary>
     public bool ShowBillValuesHint => SupportsOutstandingsOptions && !ShowBillValues;
 
+    /// <summary>Wave 18 nb (census 11.9, <c>T2-216</c> (5)): the note under <i>Include Post-Dated Transactions</i> when
+    /// post-dated vouchers are already inside the view's figures at its date, so the option has nothing to list
+    /// (<see cref="ReportsViewModel.PostDatedAsOfNote"/>). Null otherwise.</summary>
+    public string? PostDatedNote => _report.PostDatedAsOfNote;
+
+    /// <summary>True while <see cref="PostDatedNote"/> has something to say.</summary>
+    public bool HasPostDatedNote => PostDatedNote is not null;
+
     /// <summary>True where <i>Range of Bills to show</i> acts (the Overdue reports are overdue-only already).</summary>
     public bool ShowRangeOfBills => _report.SupportsRangeOfBills;
 

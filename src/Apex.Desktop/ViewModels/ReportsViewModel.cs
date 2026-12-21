@@ -604,8 +604,10 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// <see cref="ReportKind.GroupSummary"/> / <see cref="ReportKind.GroupVouchers"/>, or the LEDGER for
     /// <see cref="ReportKind.LedgerMonthlySummary"/>. <see cref="Guid.Empty"/> for every other kind, and the
     /// scoped builders render an explanatory empty state rather than throwing when it is.
+    /// <para>Not readonly since wave 18 nb (census 11.9, <c>T2-216</c> (6)): F4 (Ledger) on Ledger Outstandings changes
+    /// the party in place (<see cref="SetLedgerOutstandingsScope"/>).</para>
     /// </summary>
-    private readonly Guid _scopeMasterId;
+    private Guid _scopeMasterId;
 
     /// <summary>
     /// True when a register report is showing its <b>drilled</b> (voucher-wise) level rather than its

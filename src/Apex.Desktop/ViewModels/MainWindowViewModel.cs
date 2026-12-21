@@ -61,6 +61,12 @@ public enum Screen
     // narrowed to, and an active type with no voucher in the window IS offered and opens an empty book.
     VoucherTypeFilterPicker,
 
+    // Wave 18 nb (census 11.9, T2-216 (6)) — the Ledger Outstandings "Ledger" (F4) picker: a menu column of the
+    // parties Outstandings > Ledger lists, appended to the RIGHT of the live view like the F4 picker above. Vendor:
+    // "Press F4 (Ledger): change the party to view the Outstanding details for a different Party."
+    // (help.tallysolutions.com/outstandings-tally/, "Button options in Ledger Outstanding report").
+    OutstandingsLedgerChangePicker,
+
     // Census 11.13 / 11.9 (T2-24) — the F6 AGEING METHOD picker over a live Bills Receivable / Payable or Overdue
     // Receivables / Payables report: "Select the appropriate Ageing Methods from Ageing by Bill Date or Ageing by
     // Due Date and press Enter." (help.tallysolutions.com/tally-prime/analysis-verification/outstandings-tally/).
@@ -2284,10 +2290,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// ledger that maintains bill-by-bill — the parties that can carry an outstanding (the selection is ours, IV-457).
     /// </summary>
     private GatewayColumn BuildOutstandingsLedgerPickerColumn()
-        => BuildLedgerBookPickerColumn(OutstandingsLedgerPickerTitle, l =>
-            l.MaintainBillByBill
-            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Debtors", Company!)
-            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Creditors", Company!));
+        => BuildLedgerBookPickerColumn(OutstandingsLedgerPickerTitle, IsOutstandingsParty);
 
     /// <summary>Opens a census-11.9 scoped outstandings report (Ledger / Group Outstandings) as a page column.</summary>
     public void OpenScopedOutstandings(ReportKind kind, Guid masterId)
@@ -4357,6 +4360,63 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// itself.
     /// </summary>
     public bool IsGroupOutstandingsReport => IsReportContext && Reports is { Kind: ReportKind.GroupOutstandings };
+
+    /// <summary>Wave 18 nb (census 11.9, <c>T2-216</c> (6)): true while Ledger Outstandings is the report in context —
+    /// the one context F4 is <i>Ledger</i> (change the party) rather than the Contra voucher.</summary>
+    public bool IsLedgerOutstandingsReport => IsReportContext && Reports is { Kind: ReportKind.LedgerOutstandings };
+
+    /// <summary>
+    /// Wave 18 nb (census 11.9, <c>T2-216</c> (6)) — <b>F4 (Ledger)</b> on Ledger Outstandings. Vendor, by content
+    /// (<c>help.tallysolutions.com/outstandings-tally/</c>, last updated December 14, 2022, "Button options in Ledger
+    /// Outstanding report"): <i>"Press F4 (Ledger): change the party to view the Outstanding details for a different
+    /// Party."</i> Before this, F4 there opened a Contra voucher over the report. Opens a picker of the parties
+    /// Outstandings &gt; Ledger lists (<see cref="IsOutstandingsParty"/>; the selection is ours, IV-457), the party on
+    /// view highlighted; Enter on a party re-projects the SAME view for it (<see cref="PickOutstandingsLedger"/>).
+    /// Refused under any column drawn over the report, and a second F4 does not stack a second picker.
+    /// </summary>
+    public void OpenOutstandingsLedgerChangePicker()
+    {
+        if (Company is null || !IsLiveReportPage || Reports is not { Kind: ReportKind.LedgerOutstandings } report) return;
+
+        var picker = new GatewayColumn("Change Ledger") { Kind = GatewayColumnKind.DataDriven };
+        picker.Add(MenuItemViewModel.Header("List of Ledgers"));
+        var current = report.LedgerOutstandingsLedgerId;
+        MenuItemViewModel? currentRow = null;
+        foreach (var ledger in Company.Ledgers.Where(IsOutstandingsParty)
+                     .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var id = ledger.Id;
+            var row = new MenuItemViewModel(ledger.Name, () => PickOutstandingsLedger(id), string.Empty,
+                isSubItem: true, kind: MenuItemKind.Action);
+            picker.Add(row);
+            if (id == current) currentRow = row;
+        }
+
+        PushMenuColumn(picker, Screen.OutstandingsLedgerChangePicker);
+        if (currentRow is not null)
+        {
+            var at = picker.Items.IndexOf(currentRow);
+            if (at >= 0) { picker.SetSelected(at); SyncActiveColumn(); }
+        }
+    }
+
+    /// <summary>A party taken on the F4 picker: pops the picker FIRST (the reason <see cref="PickVoucherTypeFilter"/>
+    /// gives), then re-projects the live Ledger Outstandings view for that party and re-titles its column.</summary>
+    private void PickOutstandingsLedger(Guid ledgerId)
+    {
+        var report = Reports;
+        PopMenuColumn(Screen.OutstandingsLedgerChangePicker);
+        if (report is null || !report.SetLedgerOutstandingsScope(ledgerId)) return;
+        if (Columns.LastOrDefault(c => ReferenceEquals(c.Page, report)) is { } column) column.Title = report.Title;
+        if (ReferenceEquals(Reports, report)) ScreenTitle = report.Title;
+        BuildButtonBar();
+    }
+
+    /// <summary>The parties Outstandings &gt; Ledger lists (census 11.9; the selection is ours, IV-457).</summary>
+    private bool IsOutstandingsParty(Apex.Ledger.Domain.Ledger l) =>
+        l.MaintainBillByBill
+        || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Debtors", Company!)
+        || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Creditors", Company!);
 
     /// <summary>F5 (Ledger-wise) / Ctrl+F8 (Bill-wise) on Group Outstandings.</summary>
     public void SetGroupOutstandingsLevel(bool billWise)
@@ -16296,6 +16356,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 OpenVoucherTypeFilterPicker,
                 !IsDayBookRowHidden));
         }
+        // Wave 18 nb (census 11.9, T2-216 (6)): on Ledger Outstandings the vendor's F4 is LEDGER — "Press F4 (Ledger):
+        // change the party to view the Outstanding details for a different Party." (help.tallysolutions.com/
+        // outstandings-tally/). It used to open a Contra over the report. Dimmed under any column drawn over the view.
+        else if (IsLedgerOutstandingsReport)
+            ButtonBar.Add(new ButtonBarItem("F4", "Ledger", OpenOutstandingsLedgerChangePicker, IsLiveReportPage));
         else
             ButtonBar.Add(new ButtonBarItem("F4", "Contra", () => OpenVoucherFromTypeKey(VoucherBaseType.Contra), hasCompany));
         // Census 11.9 (wave 17, track mb): on Group Outstandings F5 is Ledger-wise and Ctrl+F8 is Bill-wise, the
