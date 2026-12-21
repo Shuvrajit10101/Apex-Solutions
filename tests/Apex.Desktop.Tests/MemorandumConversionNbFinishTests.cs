@@ -280,6 +280,47 @@ public sealed class MemorandumConversionNbFinishTests
         finally { Cleanup(w, dir); }
     }
 
+    // ===================================================================== (2b) the accounting invoice view is refused
+
+    /// <summary>
+    /// The sibling of the item-invoice refusal (IV-550): F9 makes the memo a Purchase, Ctrl+H twice moves the screen to
+    /// the Accounting Invoice view, and Ctrl+A is refused BY NAME (the accounting invoice is named) with no question;
+    /// the memo is untouched on a fresh store and the log is empty.
+    /// <para>Mutation N5b (drop the accounting-invoice arm of <c>MemorandumConversionRefusal</c>) reddens it.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void An_accounting_invoice_view_is_refused_by_name_and_the_memo_survives()
+    {
+        const string name = "Nb Acct Invoice Shape Co";
+        var dir = NewDir();
+        MainWindow? w = null;
+        try
+        {
+            var memoId = SeedMemo(dir, name, ThreeLines);
+            (w, var vm) = OpenMemoAlteration(dir, name, memoId);
+            Key(w, PhysicalKey.F9);
+            Assert.Equal("Purchase", vm.VoucherEntry!.Type.Name);
+            for (var i = 0; i < 3 && !vm.VoucherEntry!.IsAccountingInvoice; i++)
+                Key(w, PhysicalKey.H, RawInputModifiers.Control);
+            Assert.True(vm.VoucherEntry!.IsAccountingInvoice);
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.False(vm.IsAcceptPromptOpen);
+            Assert.Contains("accounting invoice", vm.Notice);
+            Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+            w.Close();
+            w = null;
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+
+            var book = Reload(dir, name);
+            var memo = Assert.Single(book.Vouchers);
+            Assert.Equal(memoId, memo.Id);
+            Assert.Equal("Memorandum", book.FindVoucherType(memo.TypeId)!.Name);
+            Assert.Equal(3, memo.Lines.Count);
+            Assert.Empty(book.VoucherEditLog);
+        }
+        finally { Cleanup(w, dir); }
+    }
+
     // ===================================================================== (3) Effective Date disclosed on Ctrl+I
 
     /// <summary>
