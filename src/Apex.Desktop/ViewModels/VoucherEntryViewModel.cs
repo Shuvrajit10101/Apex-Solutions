@@ -2203,7 +2203,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// yet). Every <see cref="TdsService.BuildCarveOut"/> call on this screen passes it, so the panel, the bill-wise
     /// preview and the accept path cannot disagree about which transactions count towards the threshold.
     /// </summary>
-    private Guid? AlterationProjectionMarker => IsAltering ? _alteringVoucherId : null;
+    private Guid? AlterationProjectionMarker => IsAlteringInPlace ? _alteringVoucherId : null;   // nb review: a memo conversion posts a FRESH voucher (PostAndSave passes none), so its panel projects the whole book too
 
     /// <summary>
     /// 🔴 <b>The rate the voucher being altered was POSTED with</b> — read straight off its own stamped
@@ -2230,7 +2230,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// bill-wise net preview and the accept path cannot disagree (ER-4: one engine, one set of arguments).
     /// </summary>
     private TdsLineTax? AlterationPostedTds =>
-        IsAltering ? PostedTdsDetail(_company.FindVoucher(_alteringVoucherId)) : null;
+        IsAlteringInPlace ? PostedTdsDetail(_company.FindVoucher(_alteringVoucherId)) : null;
 
     /// <summary>The one <see cref="TdsLineTax"/> a posted voucher carries (on the TDS-Payable leg when it
     /// withheld, on the party leg when it was assessed below threshold); <c>null</c> when it carries none.</summary>
@@ -3473,7 +3473,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private bool _rehydratingForDuplicate;
 
     /// <summary>True when this screen is altering a POSTED voucher rather than entering a new one.</summary>
-    public bool IsAltering => _alteringVoucherId != Guid.Empty;
+    public bool IsAltering => _alteringVoucherId != Guid.Empty; private bool IsAlteringInPlace => IsAltering && _memorandumConvertTarget is null;   // nb review: false once a type key makes this screen a memo conversion
 
     /// <summary>The posted voucher being altered, or <see cref="Guid.Empty"/> for a fresh entry.</summary>
     public Guid AlteringVoucherId => _alteringVoucherId;
