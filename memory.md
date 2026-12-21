@@ -3376,3 +3376,17 @@ and TCS-bearing sale alteration; holds 11.13 with `T2-199`), `T2-215` MEDIUM (me
 **▶ NEXT.** Cut wave 18. `T2-208` and `T2-209` first (filed returns), then `T2-210`. Cheapest row moves: `T2-215` (one clause
 holds 4.17) and `T2-214` with `T2-199` (one clause holds 11.13). **v75 is the next free migration.** Evidence:
 `Apex-Review-Artifacts/w17land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-21 — WAVE 18 TRACK `nd` (builder): GSTR-9 4F / 5C, SEZ / DEEMED EXPORT / IMPORT OF GOODS, SCHEMA **v75**
+
+Branch `claude/apex-nd-gstr9-advances-sez` (worktree `C:/Users/dkpho/apexnd`), cut from `afd4727f`. Builder's record only;
+A12 grades. **T2-211:** GSTR-9 Table 4F = Σ GSTR-1 11A − 11B; 5C / 5H / 5I = GSTR-1 4B supplies / credit / debit notes; both
+in 5N; GSTR-9C gains 5C / 5I unadjusted advances (5P), and its books tax anchor nets the release of an advance's tax, so 5R
+and Table 11 read 0 on the test book (were 7,654.33 and −2,933.33). Annual computation: 4F and 5C sections; such vouchers
+are no longer *Uncertain*. **Measured, not changed:** GSTR-3B 3.1(a) carries no advance tax (`IV-572`). **T2-212 (1)-(3):**
+v75 adds `ledgers.party_gst_party_type` (SEZ / Deemed Export) and `vouchers.import_of_goods`; GSTR-9 4D / 4E / 5B / 6E as
+parts; annual-computation rows; INV-01 SEZWP / SEZWOP / DEXP; party-type picker; import check box on a GST purchase. A
+CGST / SGST-posted SEZ sale stays B2B (posting unchanged: `RoutingOf` is na's). **Still open on 6.12:** Rule 39, the Ctrl+J
+stored lists, the liability adjustment (`IV-577`); 5I is always 0 (GSTR-1 4B never carries an outward debit note).
+Docs: `IV-568..IV-577` (§2BE). Every downgrade chain in the tests re-baselined to start at `V75ToV74`. Report:
+`Apex-Review-Artifacts/w18-build-nd.json`.

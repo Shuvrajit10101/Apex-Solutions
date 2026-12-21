@@ -5661,6 +5661,104 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | `LedgerService.ConvertToRegular` refuses a marked memo as it refuses a cancelled one, because the voucher it posts is un-marked. The alteration screen, where the operator has cleared the mark with Ctrl+T (`IV-468`), says so explicitly (`postDatedMarkCleared`) and converts as before. |
 | **Tests** | `MemorandumPostDatedConvertTests` (engine) and the existing `MemorandumPostDatedConversionGuardTests` (the cleared-mark route by real keys). Mutations E1 (engine guard) and E2 (cleared mark not passed on) each redden. |
 
+## 2BE. ADDED 2026-12-21 — WAVE 18 TRACK `nd`: GSTR-9 ADVANCES (4F) AND OUTWARD REVERSE CHARGE (5C), SEZ / DEEMED EXPORTS / IMPORT OF GOODS (census 6.12; T2-211, T2-212; schema v75; IV-568..IV-577)
+
+> **This track's block is IV-568..IV-577; all ten are used.** Schema **v75** (`ledgers.party_gst_party_type`,
+> `vouchers.import_of_goods`, both DEFAULT 0, nothing back-filled).
+>
+> **Ground, opened BY CONTENT 2026-12-21.** Official form: CBIC, *CGST Rules 2017 Part B forms*
+> (`cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-B-Forms.pdf`), GSTR-9 rows 4D *"Supply to SEZs on payment of tax"*,
+> 4E *"Deemed Exports"*, 4F *"Advances on which tax has been paid but invoice has not been issued"*, 5B *"Supply to SEZs
+> without payment of tax"*, 5C *"Supplies on which tax is to be paid by the recipient on reverse charge basis"*, 5N
+> *"Total Turnover (including advances) (4N + 5M - 4G above)"*, 6E *"Import of goods (including supplies from SEZs)"*; the
+> 4F instruction *"Table 11A of FORM GSTR-1 may be used"*, the 5C instruction *"Table 4B of FORM GSTR-1 may be used"*;
+> GSTR-9C 5C / 5I *"Unadjusted advances at the end / beginning of the Financial Year"*. Vendor:
+> `help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/` (last updated April 15, 2026): the rows
+> *"Advances on which tax has been paid but invoice has not been issued"*, *"Outward supplies subject to reverse charge"*
+> (*"Displays the net values"*), *"SEZ supplies with payment of tax"*, *"SEZ supplies without payment of tax"*, *"Deemed
+> exports"*, *"Import of goods (including supplies from SEZs)"*, drawn for a registration type *"with party type set to
+> Deemed Export, Embassy/UN Body or SEZ"*. Statute: IGST Act s.7(5) (a supply to an SEZ is inter-State).
+
+### IV-568 · **GSTR-9 Table 4F is the year's GSTR-1 11A less 11B** (wave 18, track nd; T2-211)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed return omitted advances). Class: the row is cloned; how it is summed is ours. Area: GST.** |
+| **What we ship** | 4F taxable value and CGST / SGST / IGST = Σ over the year's GSTR-1s of Table 11A less Table 11B (an adjustment against an invoice or a Rule-51 refund), per registration by the receipt voucher. The 4F tax is inside the Table 4 total and Table 9 payable, because the form's 4N is *"Supplies and advances on which tax is to be paid"*. **Ours:** an advance received last year and adjusted this year makes 4F negative (the form's instruction speaks of advances "in the current year" only); 4F has no cess column because GSTR-1 11A carries none here. New JSON keys `tbl4f_*` are written only when non-zero, so a book with no advance emits the bytes it did before. |
+| **Tests** | `Gstr9AdvanceAndRcmOutwardReloadTests` (reloaded book, JSON bytes, keys). Mutations M1 (11A not summed), M10 (4F tax not in Table 4 total), M5 (key always written) redden it (`Apex-Review-Artifacts/w18/nd/mut/log.txt`). |
+
+### IV-569 · **Tables 5C / 5H / 5I are GSTR-1 Table 4B's documents** (wave 18, track nd; T2-211)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before. Class: cloned rows; the note split is partly ours. Area: GST.** |
+| **What we ship** | 5C = the year's outward supplies on which the recipient pays reverse charge; 5H = credit notes against them; 5I = debit notes against them; 5C − 5H + 5I = Σ GSTR-1 Table 4B, and that net enters 5N. **Ours / residual:** an outward §34 debit note is never on GSTR-1 Table 4B here (its base type sweeps as inward), so **5I is always 0** until GSTR-1 carries it; the exempt / nil / non-GST rows remain net of their own notes (the netting the form allowed only for FY 2017-20), so 5H / 5I hold the 5C notes only. |
+| **Tests** | `Table_5C_and_5H_are_GSTR1_4B_supplies_and_notes_and_foot_to_it`; mutations M2 (5C out of 5N) and M9 (5H folded into 5C) redden. |
+
+### IV-570 · **GSTR-9C 5C / 5I, 5P, and the books tax anchor nets an advance's released tax** (wave 18, track nd; T2-211)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (5R and Table 11 reported advances and reverse-charge supplies as unreconciled). Class: rows cloned; the register they read is ours. Area: GST.** |
+| **What we ship** | 5C / 5I = the taxed service advances outstanding at the year end / at the day before the year starts, read off the advance register (receipt counted, neither adjusted nor refunded by then), scoped by the receipt's registration. 5P = 5A + 5C − 5I; 5R = 5P − 5Q (books − return, the sign this product always used; the form writes Q − P). The other adjustment rows of Table 5 (unbilled revenue, deemed supply, discounts, …) have no source in the books and are **not built**. **Correction:** the Table 9 books anchor (Output CREDIT legs) kept an advance's receipt tax and dropped its release (Dr Output / Cr "Output Tax on Advances" on adjustment or refund), so Table 11 read the advance tax as unreconciled; a voucher crediting that suspense is now netted like a return note. Measured on the test book: 5R 7,654.33 → 0, Table 11 −2,933.33 → 0 (before 4F, −1,933.33 with 4F alone). |
+| **Tests** | `Gstr9c_reconciles_turnover_and_tax_with_advances_and_reverse_charge`, `A_prior_year_advance_adjusted_this_year_is_9C_5I_and_still_reconciles`; mutations M3, M4, M11 redden. |
+
+### IV-571 · **The annual computation's 4F and 5C sections** (wave 18, track nd; T2-211)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: rows cloned; levels and labels partly ours. Area: GST.** |
+| **What we ship** | Two sections under Liability, *"4F  Advances on which tax has been paid but invoice has not been issued"* (after 4) and *"5C  Outward supplies subject to reverse charge"* (after 5, net, as the vendor says), each drilling to months, a place-of-supply breakup, the month's register and the voucher. **Ours:** a month is that month's GSTR-1 (11A − 11B, or 4B), not GSTR-3B, and the register's total says so; an advance's place is its recorded place of supply, else the collecting registration's State when intra-State; the advance's reversal is shown on the invoice the record names (as 11B dates it), and the journal that releases the advance tax is *Not relevant* with the reason "Releases the tax on an advance: counted under 4F on the invoice it adjusts". Such receipts, refunds and reverse-charge documents are no longer *Uncertain*. **Residual (not ours to change):** a reverse-charge supply is *Incomplete HSN/SAC* because GSTR-1 Table 12 leaves it out. |
+| **Tests** | `The_4F_and_5C_sections_foot_at_every_level`, `No_advance_or_reverse_charge_document_is_left_uncertain`, `The_4F_and_5C_rows_are_reached_and_drilled_by_keys`; the mc test that pinned the old *Uncertain* status was updated. Mutations M6, M7, M8 redden. |
+
+### IV-572 · **GSTR-3B 3.1(a) does not carry advance tax — measured, NOT changed** (wave 18, track nd; T2-211)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (a filed monthly figure; reported for a decision, not fixed here). Class: ours. Area: GST.** |
+| **What we ship** | Measured on `Gstr9AdvanceRcmBook`: GSTR-1 11A records 2,933.33 of advance tax over the year; GSTR-3B 3.1(a) for the year is taxable 12,345.67, CGST 1,111.11, SGST 1,111.11, IGST 0 — **no advance tax**, because the receipt voucher carries no report direction. GSTR-9 Table 4 / 9 now carry 4F, so the annual tax payable exceeds Σ 3.1(a) by the net 4F tax. Left as is by instruction. |
+| **Tests** | Probe only (`Apex-Review-Artifacts/w18/nd/probe-3b.txt`). |
+
+### IV-573 · **The party type: SEZ / Deemed Export (schema v75)** (wave 18, track nd; T2-212 (1)(2))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (SEZ and deemed exports sat in B2B). Class: the field is cloned; its values and screen place are partly ours. Area: GST / masters.** |
+| **What we ship** | *Party type* on the party ledger's GST block: Not Applicable, SEZ, Deemed Export; stored, carried by canonical JSON / XML (`partyType`, omitted when Not Applicable), dropped by the v75 → v74 downgrade. Whether an SEZ supply is with or without payment is read off the voucher (IGST posted or no forward tax). **Ours / not modelled:** Embassy / UN Body. **🔴 Open:** posting is unchanged, so a same-State SEZ sale keyed on the screen still routes CGST / SGST (`RoutingOf` belongs to track na); the reports never state such a sale as 4D / SEZWP — it stays B2B where GSTR-1 filed it. |
+| **Tests** | `GstPartyTypeImportFlagV75SchemaTests` (real v74 book climbs, CreateV1 match, downgrade, fresh-store read-back), `CanonicalPartyTypeImportFlagRoundTripTests`, `The_party_type_is_picked_on_the_ledger_master_and_stored`. |
+
+### IV-574 · **The import-of-goods flag on a purchase (schema v75)** (wave 18, track nd; T2-212 (3))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours (the vendor's nature of transaction "Imports Taxable (Goods)" is a classification we do not have). Area: GST / vouchers.** |
+| **What we ship** | A check box *"Import of goods (IGST paid on the bill of entry)"* on a GST Purchase's GST summary band; it changes no posting and is carried on alteration. Its ITC is GSTR-9 **6E** and the annual computation's *"Import of goods (including supplies from SEZs)"* row. **Ours / residual:** GSTR-3B still files that ITC in 4(A)(5) (4(A)(1) stays zero); a purchase from a party typed SEZ is not flagged automatically; the box is reached on the realised control (a headless window grants no focus), not by a dedicated key. |
+| **Tests** | the v75 schema and canonical tests; `Gstr9SezDeemedImportReloadTests`. |
+
+### IV-575 · **e-Invoice supply type SEZWP / SEZWOP / DEXP** (wave 18, track nd; T2-212)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (an SEZ invoice filed as B2B). Class: cloned schema values; the rule is ours. Area: GST / e-invoice.** |
+| **What we ship** | `ResolveSupplyCategory`: party typed SEZ and IGST posted → SEZWP; no forward tax → SEZWOP; CGST / SGST posted → B2B (never SEZWP; IGST Act s.7(5)); party typed deemed export → DEXP. |
+| **Tests** | `The_INV01_supply_type_follows_the_party_type_and_the_posted_tax` (INV-01 bytes). |
+
+### IV-576 · **GSTR-9 4D / 4E / 5B / 6E are parts, net of their notes** (wave 18, track nd; T2-212)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: rows cloned; netting ours. Area: GST.** |
+| **What we ship** | The year's annual-computation category rows for SEZ with payment, deemed exports, SEZ without payment and import of goods, stated as parts of Tables 4 / 5 / 6 (never added to them), net of notes as the rest of our Table 4 is; computed only when a party is typed or a purchase flagged; JSON keys `tbl4d_*`, `tbl4e_*`, `tbl5b_*`, `tbl6e_*` written only when non-zero; the GSTR-9 screen shows "of which" lines. |
+| **Tests** | `Gstr9_states_4D_4E_5B_and_6E_and_never_files_CGST_SGST_as_4D`, `The_emitted_GSTR9_JSON_carries_4D_4E_5B_and_6E`, `The_GSTR9_form_and_annual_computation_show_the_rows_by_keys`. |
+
+### IV-577 · **Still open on row 6.12 after this track** (wave 18, track nd; T2-212 (4)-(6))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (vendor-attested, unbuilt). Class: not built. Area: GST.** |
+| **What we ship** | Nothing for: (4) the **Rule 39** ISD-credit-note row (always nil; nothing records one); (5) Ctrl+J's **stored lists** of vouchers accepted as valid / conflicts ignored, and including or excluding a voucher by hand (needs a stored per-voucher flag; v75 was spent on the party type and import flag); (6) an Alt+J **liability** adjustment. Row 6.12 therefore does not close this wave. |
+| **Tests** | n/a (record). |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where
