@@ -215,6 +215,76 @@ public sealed class Gstr9AdvanceAndRcmOutwardReloadTests : IDisposable
         Assert.Equal(5_555.55m, Gstr9c.Build(c, FyFrom, FyTo, GstRegistration.PrimaryId).Table5CUnadjustedAdvancesEnd.Amount);
     }
 
+    /// <summary>An advance received in the previous year and adjusted in this one: GSTR-1 11B of this year reverses it,
+    /// so 4F is negative, 9C 5I carries it as an unadjusted advance at the start of the year, and both 5R and Table 11
+    /// still reconcile to 0 on the reloaded book.</summary>
+    [Fact]
+    public void A_prior_year_advance_adjusted_this_year_is_9C_5I_and_still_reconciles()
+    {
+        const string name = "Prior Year Advance Co";
+        var c = CompanyFactory.CreateSeeded(name, new DateOnly(2024, 4, 1));
+        var gst = new GstService(c);
+        gst.EnableGst(new GstConfig
+        {
+            HomeStateCode = Maharashtra, Gstin = GstinFor(Maharashtra, "AAPFU0939F"),
+            RegistrationType = GstRegistrationType.Regular, ApplicableFrom = new DateOnly(2024, 4, 1),
+            Periodicity = GstReturnPeriodicity.Monthly,
+        });
+        Apex.Ledger.Domain.Ledger Add(string n, string group, bool dr)
+        {
+            var l = new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), n, c.FindGroupByName(group)!.Id, Money.Zero, dr);
+            c.AddLedger(l);
+            return l;
+        }
+        var consulting = Add("Consulting", "Sales Accounts", false);
+        consulting.SalesPurchaseGst = new StockItemGstDetails
+        { HsnSac = "998313", Taxability = GstTaxability.Taxable, RateBasisPoints = 1800, SupplyType = GstSupplyType.Services };
+        var pune = Add("Pune Buyer", "Sundry Debtors", true);
+        pune.PartyGst = new PartyGstDetails
+        { RegistrationType = GstRegistrationType.Regular, Gstin = GstinFor(Maharashtra, "AAACR5055K"), StateCode = Maharashtra };
+        var bank = Add("Bank", "Bank Accounts", true);
+        var ledgers = new LedgerService(c);
+        var advances = new AdvanceReceiptService(c);
+        Guid TypeOf(VoucherBaseType b) => c.VoucherTypes.First(t => t.BaseType == b).Id;
+
+        var receiptId = Guid.NewGuid();
+        var posting = advances.BuildAdvanceReceipt(receiptId, true, new Money(2_345.67m), 1800, false, Maharashtra);
+        var gross = 2_345.67m + posting.AdvanceTax.Amount;
+        ledgers.Post(new Voucher(receiptId, TypeOf(VoucherBaseType.Receipt), new DateOnly(2025, 3, 20),
+            new EntryLine[] { new(bank.Id, new Money(gross), DrCr.Debit), new(pune.Id, new Money(gross), DrCr.Credit) }
+                .Concat(posting.TaxLines).ToList(), number: 1, partyId: pune.Id));
+        var tax = gst.ComputeInvoiceTax([new GstService.TaxableLine(new Money(3_000.03m), 1800)], false, GstTaxDirection.Output);
+        var invoice = ledgers.Post(new Voucher(Guid.NewGuid(), TypeOf(VoucherBaseType.Sales), new DateOnly(2025, 5, 14),
+            new EntryLine[]
+            {
+                new(pune.Id, new Money(3_000.03m + tax.TotalTax.Amount), DrCr.Debit), new(consulting.Id, new Money(3_000.03m), DrCr.Credit),
+            }.Concat(tax.TaxLines).ToList(), number: 2, partyId: pune.Id));
+        ledgers.Post(new Voucher(Guid.NewGuid(), TypeOf(VoucherBaseType.Journal), new DateOnly(2025, 5, 14),
+            advances.AdjustAgainstInvoice(c.FindAdvanceReceipt(posting.Receipt.Id)!, invoice.Id).ToList(), number: 3));
+        new CompanyStorage(_dir).Save(c);
+
+        var book = Reload(name);
+        var g9 = Gstr9.Build(book, FyFrom, FyTo);
+        Assert.Equal(-2_345.67m, g9.Table4FAdvanceValue.Amount);
+        Assert.Equal(-211.11m, g9.Table4FCgst.Amount);
+        Assert.Equal(-211.11m, g9.Table4FSgst.Amount);
+        Assert.Equal(654.36m, g9.Table5NTurnover.Amount);
+
+        var s = Gstr9c.Build(book, FyFrom, FyTo);
+        Assert.Equal(3_000.03m, s.Table5ABooksTurnover.Amount);
+        Assert.Equal(0m, s.Table5CUnadjustedAdvancesEnd.Amount);
+        Assert.Equal(2_345.67m, s.Table5IUnadjustedAdvancesBeginning.Amount);
+        Assert.Equal(0m, s.Table5RUnreconciledTurnover.Amount);
+        Assert.Equal(117.79m, s.Table9TaxPerReturn.Amount);
+        Assert.Equal(0m, s.Table11UnreconciledTax.Amount);
+
+        // The previous year: the advance is received and unadjusted at its end, so its own 4F and 9C 5C carry it.
+        var prior = Gstr9c.Build(book, new DateOnly(2024, 4, 1), new DateOnly(2025, 3, 31));
+        Assert.Equal(2_345.67m, prior.Table5CUnadjustedAdvancesEnd.Amount);
+        Assert.Equal(0m, prior.Table5RUnreconciledTurnover.Amount);
+        Assert.Equal(0m, prior.Table11UnreconciledTax.Amount);
+    }
+
     // ======================================================================== annual computation engine
 
     /// <summary>Both new sections: year = Σ months (each month's GSTR-1) = Σ month registers = Σ contributions = Σ
