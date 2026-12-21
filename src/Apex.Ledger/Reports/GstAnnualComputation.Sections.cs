@@ -507,14 +507,22 @@ public static partial class GstAnnualComputation
     /// <summary>An overseas party is an export and a party with no GSTIN is B2C — the two tests the e-invoice and GSTR-1
     /// already use. Since v75 (T2-212) a party typed SEZ is 4D when IGST was posted, and one typed deemed export is 4E.
     /// 🔴 A supply to an SEZ is inter-State (IGST Act s.7(5)); CGST / SGST posted on one is never stated as 4D — it stays
-    /// in B2B, where GSTR-1 filed it.</summary>
+    /// in B2B, where GSTR-1 filed it.
+    /// 🔴 Verifier fix (wave 18 nd verify): the type counts only for a party registered <b>Regular</b>. The vendor page
+    /// (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, read by content 2026-12-21)
+    /// draws <i>SEZ supplies with payment of tax</i> from "Regular and Unknown (with or without GSTIN) with party type set
+    /// to SEZ", <i>Deemed exports</i> likewise, and <i>B2C supplies to unregistered persons</i> from "Unregistered or
+    /// Consumer or Unknown (without GSTIN)". We have no Unknown type, so an Unregistered / Consumer party typed SEZ or
+    /// deemed export is B2C, never 4D / 4E.</summary>
     private static GstAnnualCategory TaxableCategoryOf(Company company, Voucher v)
     {
         var party = PartyGstOf(company, v);
         if (GstReportSupport.IsOverseasStateCode(party?.StateCode)) return GstAnnualCategory.ExportWithPayment;
-        if (party is { PartyType: GstPartyType.Sez } && GstReportSupport.PostedForwardRouting(v) == true)
+        if (party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez }
+            && GstReportSupport.PostedForwardRouting(v) == true)
             return GstAnnualCategory.SezWithPayment;
-        if (party is { PartyType: GstPartyType.DeemedExport }) return GstAnnualCategory.DeemedExport;
+        if (party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.DeemedExport })
+            return GstAnnualCategory.DeemedExport;
         return party is { IsB2C: false } ? GstAnnualCategory.B2B : GstAnnualCategory.B2C;
     }
 
@@ -526,8 +534,9 @@ public static partial class GstAnnualComputation
         if (total == 0m) return [];
         if (GstReportSupport.IsOverseasStateCode(PartyGstOf(company, v)?.StateCode))
             return [(GstAnnualCategory.ExportWithoutPayment, total)];
-        // v75 (T2-212): an untaxed supply to a party typed SEZ is Table 5B, whatever its masters declare.
-        if (PartyGstOf(company, v) is { PartyType: GstPartyType.Sez })
+        // v75 (T2-212): an untaxed supply to a party typed SEZ is Table 5B, whatever its masters declare. Only a party
+        // registered Regular (vendor: "Registration type - Regular with party type set to SEZ"; verifier fix, wave 18 nd).
+        if (PartyGstOf(company, v) is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez })
             return [(GstAnnualCategory.SezWithoutPayment, total)];
 
         var parts = new SortedDictionary<GstAnnualCategory, decimal>();

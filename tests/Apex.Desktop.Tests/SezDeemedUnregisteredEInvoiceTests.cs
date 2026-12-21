@@ -79,6 +79,26 @@ public sealed class SezDeemedUnregisteredEInvoiceTests : IDisposable
         Post("C1", VoucherBaseType.CreditNote, new(2025, 6, 6), sez, 1_111.11m, true);
         Post("U1", VoucherBaseType.Sales, new(2025, 7, 7), unregSez, 2_222.22m, true);
         Post("D1", VoucherBaseType.Sales, new(2025, 8, 8), unregDexp, 3_333.33m, false);
+
+        // Verifier (wave 18 nd verify): one Widget each under LUT (no tax posted) — S2 to the Regular SEZ, U2 to the
+        // Unregistered one. GOODS, because a zero-tax SERVICE reaches no GSTR-3B bucket (IV-576).
+        var goodsSales = Add("Goods Sales", "Sales Accounts", false);
+        var inv = new InventoryService(c);
+        var widget = inv.CreateStockItem("Widget", inv.CreateStockGroup("Goods").Id,
+            inv.CreateSimpleUnit("Nos", "Numbers", unitQuantityCode: "NOS").Id);
+        widget.Gst = new StockItemGstDetails
+        { HsnSac = "847130", Taxability = GstTaxability.Taxable, RateBasisPoints = 1800, SupplyType = GstSupplyType.Goods };
+        inv.AddOpeningBalance(widget.Id, c.MainLocation!.Id, 100m, Money.FromRupees(5_000m));
+        void PostLut(string key, DateOnly d, DomainLedger party, decimal amt)
+        {
+            var v = new Voucher(Guid.NewGuid(), c.VoucherTypes.First(x => x.BaseType == VoucherBaseType.Sales).Id, d,
+                [new(party.Id, new Money(amt), DrCr.Debit), new(goodsSales.Id, new Money(amt), DrCr.Credit)],
+                number: ++n, partyId: party.Id,
+                inventoryLines: [new VoucherInventoryLine(widget.Id, c.MainLocation!.Id, 1m, new Money(amt))]);
+            _ids[key] = ledgers.Post(v).Id;
+        }
+        PostLut("S2", new(2025, 9, 9), sez, 1_234.57m);
+        PostLut("U2", new(2025, 10, 10), unregSez, 987.65m);
         new CompanyStorage(_dir).Save(c);
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     }
@@ -114,16 +134,27 @@ public sealed class SezDeemedUnregisteredEInvoiceTests : IDisposable
             Assert.Throws<InvalidOperationException>(() => EInvoiceJson.BuildInv01(c, c.FindVoucher(_ids[k])!));
     }
 
-    /// <summary>GSTR-9 still states the unregistered parties by type: 4D = 7,777.77 + 2,222.22 − 1,111.11 (the SEZ credit
-    /// note), 4E = 3,333.33, both parts of Table 4.</summary>
+    /// <summary>Verifier fix (wave 18 nd verify) — this test used to pin the OPPOSITE (U1 in 4D, D1 in 4E). The vendor page
+    /// (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, read by content 2026-12-21)
+    /// draws <i>B2C supplies to unregistered persons</i> from "Unregistered or Consumer or Unknown (without GSTIN)", and
+    /// 4D / 4E / 5B only from a party registered Regular (or Unknown, which we do not have). So: 4D = 7,777.77 − 1,111.11
+    /// (the SEZ credit note) = 6,666.66 with IGST 1,400.00 − 200.00; 4E = 0; 5B = the Regular SEZ's LUT Widget alone
+    /// (1,234.57, never U2's 987.65); U1 + D1 = 5,555.55 are B2C. Table 4's total is unchanged by the split.</summary>
     [Fact]
-    public void Gstr9_still_states_them_by_type_net_of_the_credit_note()
+    public void Gstr9_states_an_unregistered_party_typed_SEZ_or_deemed_export_as_B2C_not_4D_4E_or_5B()
     {
-        var g9 = Gstr9.Build(Reload(), FyFrom, FyTo);
-        Assert.Equal(8_888.88m, g9.Table4DSezValue.Amount);
-        Assert.Equal(1_600.00m, g9.Table4DSezIgst.Amount);
-        Assert.Equal(3_333.33m, g9.Table4EDeemedExportValue.Amount);
-        Assert.Equal(300.00m, g9.Table4EDeemedExportCgst.Amount);
+        var c = Reload();
+        var g9 = Gstr9.Build(c, FyFrom, FyTo);
+        Assert.Equal(6_666.66m, g9.Table4DSezValue.Amount);
+        Assert.Equal(1_200.00m, g9.Table4DSezIgst.Amount);
+        Assert.Equal(0m, g9.Table4EDeemedExportValue.Amount);
+        Assert.Equal(0m, g9.Table4EDeemedExportCgst.Amount);
+        Assert.Equal(1_234.57m, g9.Table5BSezValue.Amount);
         Assert.Equal(12_222.21m, g9.Table4TaxableValue.Amount);
+
+        var b2c = GstAnnualComputation.Contributions(c, FyFrom, FyTo, null, GstAnnualSection.OutwardTaxable)
+            .Where(x => x.Category == GstAnnualCategory.B2C).ToList();
+        Assert.Equal(new[] { _ids["U1"], _ids["D1"] }.OrderBy(g => g), b2c.Select(x => x.VoucherId).OrderBy(g => g));
+        Assert.Equal(5_555.55m, b2c.Sum(x => x.Figures.Taxable.Amount));
     }
 }
