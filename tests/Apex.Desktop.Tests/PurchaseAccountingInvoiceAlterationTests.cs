@@ -442,6 +442,18 @@ public sealed class PurchaseAccountingInvoiceAlterationTests
 
     // ================================================================ what stays refused
 
+    /// <summary>A withheld invoice a TDS challan record points at stays refused by name: opening the purchase accounting
+    /// invoice did not open that door.</summary>
+    [Fact]
+    public void A_withheld_invoice_linked_to_a_challan_is_still_refused()
+    {
+        using var k = new NcBook("challan");
+        var id = k.Post(k.ConsultantId, "ACM-1", 5, ("Professional Fees", "61234.57"));
+        Assert.Null(k.Book.ForAlter(id).Refusal);
+        k.Company.LinkChallanToVoucher(Guid.NewGuid(), id);
+        Assert.Contains("linked to a GST/TDS/TCS challan", k.Book.ForAlter(id).Refusal!, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_accounting_invoice_flag_on_a_journal_is_refused_by_name()
     {

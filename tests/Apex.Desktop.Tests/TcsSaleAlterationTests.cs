@@ -266,6 +266,35 @@ public sealed class TcsSaleAlterationTests
         Assert.Contains("does not agree with the leg it sits on", k.K.Book.ForAlter(id).Refusal!, StringComparison.Ordinal);
     }
 
+    /// <summary>Opening a sale carrying TCS does not open the doors that stay shut for every invoice: a live IRN, a
+    /// challan record pointing at the voucher, and an advance released against it are each still refused by name.</summary>
+    [Theory]
+    [InlineData("live IRN", "live IRN")]
+    [InlineData("challan", "linked to a GST/TDS/TCS challan")]
+    [InlineData("advance", "A GST advance was released against this invoice")]
+    public void A_sale_carrying_tcs_keeps_the_refusals_every_invoice_has(string why, string named)
+    {
+        using var k = new TcsBook("door" + why.Length);
+        var id = k.Post("S-1", (k.K.BoltId, "30", "4111.17"));
+        var c = k.Company;
+        Assert.Null(k.K.Book.ForAlter(id).Refusal);
+        switch (why)
+        {
+            case "live IRN":
+                c.AddEInvoiceRecord(EInvoiceRecord.Rehydrate(Guid.NewGuid(), id, "SL/1", EInvoiceStatus.Generated,
+                    irn: new string('a', 64), ackNo: "112010000011474", ackDate: k.K.Book.On(5),
+                    signedQr: null, signedJson: null, cancelledOn: null, cancelReasonCode: null));
+                break;
+            case "challan": c.LinkTcsChallanToVoucher(Guid.NewGuid(), id); break;
+            case "advance":
+                c.AddAdvanceReceipt(new GstAdvanceReceipt(Guid.NewGuid(), Guid.NewGuid(), isService: false,
+                    new Money(50000.50m), rateBasisPoints: 0, interState: false, placeOfSupplyStateCode: "27",
+                    advanceTax: Money.Zero, adjustedAgainstInvoiceVoucherId: id));
+                break;
+        }
+        Assert.Contains(named, k.K.Book.ForAlter(id).Refusal!, StringComparison.Ordinal);
+    }
+
     // ================================================================ the vendor's route, by real keys
 
     /// <summary>🔴 Alt+G &gt; Overdue Receivables, Enter on the bill, Enter on its transaction: the sale with TCS opens in
