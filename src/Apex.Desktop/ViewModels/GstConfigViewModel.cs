@@ -28,6 +28,13 @@ public sealed class GstRegistrationTypeOption
     public string Display { get; init; } = string.Empty;
 }
 
+/// <summary>A GST party-type picker option (label + the enum value) — wave 18 nd, T2-212.</summary>
+public sealed class GstPartyTypeOption
+{
+    public GstPartyType Value { get; init; }
+    public string Display { get; init; } = string.Empty;
+}
+
 /// <summary>A GST return-periodicity picker option (label + the enum value).</summary>
 public sealed class GstPeriodicityOption
 {

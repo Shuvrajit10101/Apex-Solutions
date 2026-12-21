@@ -119,11 +119,15 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                 "Credit notes issued to registered persons=-679.00|-82.22|-13.34|-13.33|0.00",
                 "Debit notes issued to registered persons=100.03|18.01|0.00|0.00|0.00",
                 "Exports with payment of tax including credit/debit note=2222.23|400.00|0.00|0.00|0.00",
+                // Wave 18 nd (T2-212, v75): the vendor's SEZ and deemed-export rows, nil on a book with no such party.
+                "SEZ supplies with payment of tax including credit/debit note=0.00|0.00|0.00|0.00|0.00",
+                "Deemed exports including credit/debit note=0.00|0.00|0.00|0.00|0.00",
             ],
             Rows(GstAnnualSection.OutwardTaxable));
         Assert.Equal(
             [
                 "Exports without payment of tax including credit/debit note=1000.10|0.00|0.00|0.00|0.00",
+                "SEZ supplies without payment of tax including credit/debit note=0.00|0.00|0.00|0.00|0.00",   // T2-212
                 "Exempted supplies including credit/debit note=217.28|0.00|0.00|0.00|0.00",
                 "Exempted supplies=271.60|0.00|0.00|0.00|0.00",
                 "Credit notes issued for exempted supplies=-54.32|0.00|0.00|0.00|0.00",
@@ -133,6 +137,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
             Rows(GstAnnualSection.OutwardNotTaxable));
         Assert.Equal(
             [
+                "Import of goods (including supplies from SEZs)=0.00|0.00|0.00|0.00|0.00",   // T2-212
                 "Import of services=0.00|0.00|0.00|0.00|0.00",
                 "Inward supplies liable to reverse charge=0.00|0.00|900.00|900.00|0.00",
                 "Inward supplies from ISD=0.00|0.00|1500.01|1500.01|50.05",

@@ -84,6 +84,28 @@ public sealed record Gstr9(
     /// <summary>Table 5I — debit notes issued against Table 5C supplies, as a positive amount the form adds.</summary>
     public Money Table5IDebitNotes { get; init; }
 
+    // ---- Tables 4D / 4E / 5B / 6E (wave 18 nd, T2-212, schema v75). Each is a PART of a figure above, never added to it:
+    // 4D and 4E are inside Table 4, 5B inside Table 5, 6E inside Table 6. They are the annual computation's category
+    // rows over the year (GstAnnualComputation.Contributions), which foot to the GSTR-3B figures by construction, and are
+    // net of their notes as the rest of Table 4 / 5 here is. Zero on a book with no SEZ / deemed-export party and no
+    // import-of-goods purchase, where they are not even computed.
+    /// <summary>Table 4D — supplies to SEZ on payment of tax: taxable value.</summary>
+    public Money Table4DSezValue { get; init; }
+    /// <summary>Table 4D — IGST.</summary>
+    public Money Table4DSezIgst { get; init; }
+    /// <summary>Table 4E — deemed exports: taxable value.</summary>
+    public Money Table4EDeemedExportValue { get; init; }
+    /// <summary>Table 4E — CGST.</summary>
+    public Money Table4EDeemedExportCgst { get; init; }
+    /// <summary>Table 4E — SGST/UTGST.</summary>
+    public Money Table4EDeemedExportSgst { get; init; }
+    /// <summary>Table 4E — IGST.</summary>
+    public Money Table4EDeemedExportIgst { get; init; }
+    /// <summary>Table 5B — supplies to SEZ without payment of tax.</summary>
+    public Money Table5BSezValue { get; init; }
+    /// <summary>Table 6E — ITC on import of goods, IGST.</summary>
+    public Money Table6EImportOfGoodsIgst { get; init; }
+
     // ---- Part III Table 6 — ITC availed during the FY (Σ 3B 4(A) forward + RCM ITC). Cess ring-fenced. ----
     /// <summary>Table 6 — ITC availed, CGST (forward 4(A)(5) + RCM 4(A)(3)).</summary>
     public Money Table6Cgst { get; init; }
@@ -322,8 +344,32 @@ public sealed record Gstr9(
                 h.MixedUnits ? h.BaseUnitId : h.DeclaredUnitId, h.BaseUnitId, h.MixedBases))
             .ToList();
 
+        // Tables 4D / 4E / 5B / 6E (T2-212): computed only when the book can hold one, so every other book is untouched.
+        decimal sezV = 0m, sezI = 0m, dexV = 0m, dexC = 0m, dexS = 0m, dexI = 0m, sezWop = 0m, impI = 0m;
+        if (company.Ledgers.Any(l => l.PartyGst is { PartyType: not GstPartyType.NotApplicable })
+            || company.Vouchers.Any(v => v.IsImportOfGoods))
+        {
+            foreach (var c in GstAnnualComputation.Contributions(company, fyFrom, fyTo, registrationId, GstAnnualSection.OutwardTaxable))
+            {
+                if (c.Category == GstAnnualCategory.SezWithPayment) { sezV += c.Figures.Taxable.Amount; sezI += c.Figures.Igst.Amount; }
+                else if (c.Category == GstAnnualCategory.DeemedExport)
+                {
+                    dexV += c.Figures.Taxable.Amount; dexC += c.Figures.Cgst.Amount;
+                    dexS += c.Figures.Sgst.Amount; dexI += c.Figures.Igst.Amount;
+                }
+            }
+            foreach (var c in GstAnnualComputation.Contributions(company, fyFrom, fyTo, registrationId, GstAnnualSection.OutwardNotTaxable))
+                if (c.Category == GstAnnualCategory.SezWithoutPayment) sezWop += c.Figures.Taxable.Amount;
+            foreach (var c in GstAnnualComputation.Contributions(company, fyFrom, fyTo, registrationId, GstAnnualSection.ItcAvailed))
+                if (c.Category == GstAnnualCategory.ImportOfGoods) impI += c.Figures.Igst.Amount;
+        }
+
         return new Gstr9(fyFrom, fyTo, true, GstinOf(company, registrationId), company.Name)
         {
+            Table4DSezValue = new Money(sezV), Table4DSezIgst = new Money(sezI),
+            Table4EDeemedExportValue = new Money(dexV), Table4EDeemedExportCgst = new Money(dexC),
+            Table4EDeemedExportSgst = new Money(dexS), Table4EDeemedExportIgst = new Money(dexI),
+            Table5BSezValue = new Money(sezWop), Table6EImportOfGoodsIgst = new Money(impI),
             Table4Cgst = new Money(outC), Table4Sgst = new Money(outS), Table4Igst = new Money(outI), Table4Cess = Money.Zero,
             Table4RcmCgst = new Money(rcmC), Table4RcmSgst = new Money(rcmS),
             Table4RcmIgst = new Money(rcmI), Table4RcmCess = new Money(rcmCess),

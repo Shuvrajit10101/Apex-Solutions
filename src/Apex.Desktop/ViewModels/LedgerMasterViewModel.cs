@@ -550,6 +550,19 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
     /// <summary>The State/UT options for the party place-of-supply picker (the GST state-code list).</summary>
     public IReadOnlyList<IndianStateOption> PartyStates { get; }
 
+    /// <summary>The party's GST party type (wave 18 nd, T2-212, schema v75): Not Applicable, SEZ or Deemed Export.
+    /// Vendor (gst-annual-computation-tally, 2026-04-15): rows drawn "with party type set to Deemed Export, Embassy/UN
+    /// Body or SEZ". Embassy / UN Body is not offered (not modelled).</summary>
+    [ObservableProperty] private GstPartyTypeOption? _partyType;
+
+    /// <summary>The party-type options (default Not Applicable — an ordinary party).</summary>
+    public IReadOnlyList<GstPartyTypeOption> PartyTypes { get; } = new[]
+    {
+        new GstPartyTypeOption { Value = GstPartyType.NotApplicable, Display = "Not Applicable" },
+        new GstPartyTypeOption { Value = GstPartyType.Sez, Display = "SEZ" },
+        new GstPartyTypeOption { Value = GstPartyType.DeemedExport, Display = "Deemed Export" },
+    };
+
     // --------------------------------------------------------------- default price level (Book pp.34–35; slice 5 RQ-30)
 
     /// <summary>
@@ -1116,6 +1129,7 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
 
         PartyStates = IndianState.All.Select(s => new IndianStateOption { State = s }).ToList();
         _partyRegistrationType = PartyRegistrationTypes[2]; // Unregistered (a plain B2C party) by default
+        _partyType = PartyTypes[0];                         // Not Applicable (an ordinary party) by default
 
         PriceLevelChoices = BuildPriceLevelChoices(company);
         _selectedPriceLevel = PriceLevelChoices[0]; // (none)
@@ -1448,6 +1462,7 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
         PartyGstin = gst?.Gstin ?? string.Empty;
         PartyRegistrationType = PartyRegistrationTypes.FirstOrDefault(
             t => t.Value == (gst?.RegistrationType ?? GstRegistrationType.Unregistered)) ?? PartyRegistrationTypes[2];
+        PartyType = PartyTypes.FirstOrDefault(t => t.Value == (gst?.PartyType ?? GstPartyType.NotApplicable)) ?? PartyTypes[0];
         PartyState = PartyStates.FirstOrDefault(s => s.Code == ledger.MailingStateCode);
 
         // Census 6.4 / IV-315 — the sales/purchase GST block. Loaded for EVERY ledger (the write is guarded by
@@ -1759,7 +1774,9 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
             // SHOW the RCM qualifiers, so a party that carries one must keep its block even when the three
             // visible fields are cleared back to their defaults — otherwise clearing the GSTIN would silently
             // drop a qualifier the operator never saw.
+            var partyType = (PartyType ?? PartyTypes[0]).Value;
             if (pGstinOrNull is not null || regType != GstRegistrationType.Unregistered || PartyState is not null
+                || partyType != GstPartyType.NotApplicable
                 || target.PartyGst is { IsPromoter: true } or { IsBodyCorporate: true })
             {
                 partyGst = new PartyGstDetails
@@ -1772,6 +1789,7 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
                     // asymmetric-mapping data loss this shared builder exists to prevent.
                     IsPromoter = target.PartyGst?.IsPromoter ?? false,
                     IsBodyCorporate = target.PartyGst?.IsBodyCorporate ?? false,
+                    PartyType = partyType,   // v75 (T2-212)
                 };
             }
         }
@@ -2119,6 +2137,7 @@ public sealed partial class LedgerMasterViewModel : ViewModelBase, IMasterListEx
         PartyVatDealerType = PartyVatDealerTypes[0];       // (not stated)
         PartyGstin = string.Empty;
         PartyRegistrationType = PartyRegistrationTypes[2]; // back to Unregistered
+        PartyType = PartyTypes[0];                         // back to Not Applicable
         PartyState = null;
         SelectedPriceLevel = PriceLevelChoices[0];         // reset to (none)
         TdsApplicable = false;

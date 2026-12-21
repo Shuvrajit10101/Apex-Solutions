@@ -353,7 +353,9 @@ public static partial class GstAnnualComputation
                 && !GstReportSupport.IsInwardLinkedCreditDebitNote(company, v)) continue;
             var sign = (decimal)GstReportSupport.SignOf(company, v, type.BaseType);
             if (sign == 0m) continue;
-            AddForwardHeads(v, sign, Itc(v, GstAnnualCategory.AllOtherItc), includeCess: false);
+            // v75 (T2-212): a purchase flagged as an import of goods is Table 6E; its posted heads are unchanged.
+            AddForwardHeads(v, sign, Itc(v, v.IsImportOfGoods ? GstAnnualCategory.ImportOfGoods : GstAnnualCategory.AllOtherItc),
+                includeCess: false);
         }
         foreach (var (note, type) in GstReportSupport.PostedGstVouchers(company, from, to, GstTaxDirection.Output, registrationId))
         {

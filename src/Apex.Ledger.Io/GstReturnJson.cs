@@ -147,6 +147,14 @@ public static class GstReturnJson
             Tbl5HCredit = MoneyCodec.ToPaisa(r.Table5HCreditNotes),
             Tbl5IDebit = MoneyCodec.ToPaisa(r.Table5IDebitNotes),
             Tbl5NTurnover = MoneyCodec.ToPaisa(r.Table5NTurnover),
+            Tbl4DValue = MoneyCodec.ToPaisa(r.Table4DSezValue),
+            Tbl4DIgst = MoneyCodec.ToPaisa(r.Table4DSezIgst),
+            Tbl4EValue = MoneyCodec.ToPaisa(r.Table4EDeemedExportValue),
+            Tbl4ECgst = MoneyCodec.ToPaisa(r.Table4EDeemedExportCgst),
+            Tbl4ESgst = MoneyCodec.ToPaisa(r.Table4EDeemedExportSgst),
+            Tbl4EIgst = MoneyCodec.ToPaisa(r.Table4EDeemedExportIgst),
+            Tbl5BValue = MoneyCodec.ToPaisa(r.Table5BSezValue),
+            Tbl6EIgst = MoneyCodec.ToPaisa(r.Table6EImportOfGoodsIgst),
             Tbl6Cgst = MoneyCodec.ToPaisa(r.Table6Cgst),
             Tbl6Sgst = MoneyCodec.ToPaisa(r.Table6Sgst),
             Tbl6Igst = MoneyCodec.ToPaisa(r.Table6Igst),
@@ -595,6 +603,24 @@ public static class GstReturnJson
         [JsonPropertyName("tbl5i_debit_notes_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public long Tbl5IDebit { get; init; }
         [JsonPropertyName("tbl5n_turnover_paisa")] public long Tbl5NTurnover { get; init; }
+        // Wave 18 nd (T2-212): the parts of Tables 4 / 5 / 6 a v75 party type or import flag names. Written only when
+        // non-zero, so a book with neither emits the bytes it did before (ER-13).
+        [JsonPropertyName("tbl4d_sez_value_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4DValue { get; init; }
+        [JsonPropertyName("tbl4d_sez_igst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4DIgst { get; init; }
+        [JsonPropertyName("tbl4e_dexp_value_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4EValue { get; init; }
+        [JsonPropertyName("tbl4e_dexp_cgst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4ECgst { get; init; }
+        [JsonPropertyName("tbl4e_dexp_sgst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4ESgst { get; init; }
+        [JsonPropertyName("tbl4e_dexp_igst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4EIgst { get; init; }
+        [JsonPropertyName("tbl5b_sez_value_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl5BValue { get; init; }
+        [JsonPropertyName("tbl6e_impg_igst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl6EIgst { get; init; }
         [JsonPropertyName("tbl6_itc_cgst_paisa")] public long Tbl6Cgst { get; init; }
         [JsonPropertyName("tbl6_itc_sgst_paisa")] public long Tbl6Sgst { get; init; }
         [JsonPropertyName("tbl6_itc_igst_paisa")] public long Tbl6Igst { get; init; }

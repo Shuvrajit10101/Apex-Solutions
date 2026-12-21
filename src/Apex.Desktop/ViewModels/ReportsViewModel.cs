@@ -9893,6 +9893,18 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Line("4F  Advances, invoice not issued — SGST/UTGST", ret.Table4FSgst);
             Line("4F  Advances, invoice not issued — IGST", ret.Table4FIgst);
         }
+        // Wave 18 nd (T2-212): the parts of Table 4 a party typed SEZ or deemed export names (already in the figures above).
+        if (ret.Table4DSezValue.Amount != 0m || ret.Table4DSezIgst.Amount != 0m)
+        {
+            Line("4D  of which supplies to SEZ on payment of tax — taxable value", ret.Table4DSezValue);
+            Line("4D  of which supplies to SEZ on payment of tax — IGST", ret.Table4DSezIgst);
+        }
+        if (ret.Table4EDeemedExportValue.Amount != 0m)
+        {
+            Line("4E  of which deemed exports — taxable value", ret.Table4EDeemedExportValue);
+            Line("4E  of which deemed exports — tax",
+                new Money(ret.Table4EDeemedExportCgst.Amount + ret.Table4EDeemedExportSgst.Amount + ret.Table4EDeemedExportIgst.Amount));
+        }
         Line("4  Total tax payable", ret.Table4TotalTax, total: true);
 
         // Part II Table 5 — outward on which tax is NOT payable.
@@ -9904,6 +9916,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Line("5H  Credit notes on those supplies (−)", ret.Table5HCreditNotes);
             Line("5I  Debit notes on those supplies (+)", ret.Table5IDebitNotes);
         }
+        if (ret.Table5BSezValue.Amount != 0m)
+            Line("5B  of which supplies to SEZ without payment of tax", ret.Table5BSezValue);
         Line("5  Total turnover", ret.Table5NTurnover, total: true);
 
         // Part III Table 6 — ITC availed.
@@ -9912,6 +9926,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Line("6  ITC availed — IGST", ret.Table6Igst);
         Line("6  ITC availed — Cess", ret.Table6Cess);
         Line("6  ITC reclaimed", ret.Table6HReclaimed);
+        if (ret.Table6EImportOfGoodsIgst.Amount != 0m)
+            Line("6E  of which import of goods — IGST", ret.Table6EImportOfGoodsIgst);
         Line("6  Total ITC availed", ret.Table6ItcAvailed, total: true);
 
         // Part III Table 7 — ITC reversed, by rule.

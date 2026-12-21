@@ -196,6 +196,7 @@ public sealed class Gstr9AdvanceAndRcmOutwardReloadTests : IDisposable
             Assert.DoesNotContain("tbl5c_", json);
             Assert.DoesNotContain("tbl5h_", json);
             Assert.DoesNotContain("tbl5i_", json);
+            foreach (var key in new[] { "tbl4d_", "tbl4e_", "tbl5b_", "tbl6e_" }) Assert.DoesNotContain(key, json);   // T2-212
         }
     }
 

@@ -15,12 +15,18 @@ public enum GstAnnualCategory
     B2B,
     /// <summary>Supplies to an overseas party on which tax was charged.</summary>
     ExportWithPayment,
+    /// <summary>Table 4D — supplies to a party typed SEZ on which IGST was charged (wave 18 nd, T2-212).</summary>
+    SezWithPayment,
+    /// <summary>Table 4E — supplies to a party typed deemed export (T2-212).</summary>
+    DeemedExport,
     // ---- Table 4G
     /// <summary>Inward supplies on which this registration pays the tax on reverse charge.</summary>
     InwardReverseCharge,
     // ---- Table 5 — outward supplies on which tax is not payable
     /// <summary>Supplies to an overseas party on which no tax was charged.</summary>
     ExportWithoutPayment,
+    /// <summary>Table 5B — supplies to a party typed SEZ on which no tax was charged (T2-212).</summary>
+    SezWithoutPayment,
     /// <summary>Exempt supplies.</summary>
     Exempted,
     /// <summary>Nil-rated supplies, including a supply rated at an explicit 0%.</summary>
@@ -30,6 +36,8 @@ public enum GstAnnualCategory
     /// <summary>OURS: Table 5 value whose masters do not declare it exempt, nil-rated or non-GST — no tax was posted on it.</summary>
     UntaxedRateNotResolved,
     // ---- Table 6 — ITC availed
+    /// <summary>Table 6E — ITC on a purchase flagged as an import of goods (T2-212).</summary>
+    ImportOfGoods,
     /// <summary>ITC on an import of services.</summary>
     ImportOfServices,
     /// <summary>ITC on any other inward supply liable to reverse charge.</summary>
@@ -282,14 +290,16 @@ public static partial class GstAnnualComputation
     public static IReadOnlyList<GstAnnualCategory> CategoriesOf(GstAnnualSection section) => section switch
     {
         GstAnnualSection.OutwardTaxable =>
-            [GstAnnualCategory.B2C, GstAnnualCategory.B2B, GstAnnualCategory.ExportWithPayment],
+            [GstAnnualCategory.B2C, GstAnnualCategory.B2B, GstAnnualCategory.ExportWithPayment,
+             GstAnnualCategory.SezWithPayment, GstAnnualCategory.DeemedExport],
         GstAnnualSection.InwardReverseCharge => [GstAnnualCategory.InwardReverseCharge],
         GstAnnualSection.OutwardNotTaxable =>
-            [GstAnnualCategory.ExportWithoutPayment, GstAnnualCategory.Exempted, GstAnnualCategory.NilRated,
+            [GstAnnualCategory.ExportWithoutPayment, GstAnnualCategory.SezWithoutPayment, GstAnnualCategory.Exempted,
+             GstAnnualCategory.NilRated,
              GstAnnualCategory.NonGst, GstAnnualCategory.UntaxedRateNotResolved],
         GstAnnualSection.ItcAvailed =>
-            [GstAnnualCategory.ImportOfServices, GstAnnualCategory.ReverseChargeItc, GstAnnualCategory.IsdItc,
-             GstAnnualCategory.AllOtherItc],
+            [GstAnnualCategory.ImportOfGoods, GstAnnualCategory.ImportOfServices, GstAnnualCategory.ReverseChargeItc,
+             GstAnnualCategory.IsdItc, GstAnnualCategory.AllOtherItc],
         GstAnnualSection.ItcReclaimed => [GstAnnualCategory.ReclaimedItc],
         GstAnnualSection.ItcReversed =>
             [GstAnnualCategory.ReversalRule37, GstAnnualCategory.ReversalRule39, GstAnnualCategory.ReversalRule42,
@@ -309,6 +319,11 @@ public static partial class GstAnnualComputation
             GstAnnualCategory.B2B => ("B2B supplies to registered persons", "to registered persons"),
             GstAnnualCategory.ExportWithPayment => ("Exports with payment of tax", "for export on payment of tax"),
             GstAnnualCategory.ExportWithoutPayment => ("Exports without payment of tax", "for export without payment of tax"),
+            GstAnnualCategory.SezWithPayment => ("SEZ supplies with payment of tax", "for SEZ supplies with payment of tax"),
+            GstAnnualCategory.DeemedExport => ("Deemed exports", "for deemed exports"),
+            GstAnnualCategory.SezWithoutPayment =>
+                ("SEZ supplies without payment of tax", "for SEZ supplies without payment of tax"),
+            GstAnnualCategory.ImportOfGoods => ("Import of goods (including supplies from SEZs)", string.Empty),
             GstAnnualCategory.Exempted => ("Exempted supplies", "for exempted supplies"),
             GstAnnualCategory.NilRated => ("Nil rated supplies", "for nil rated supplies"),
             GstAnnualCategory.NonGst => ("Non-GST supplies", "for non-GST supplies"),
@@ -490,11 +505,16 @@ public static partial class GstAnnualComputation
         v.PartyId is Guid pid ? company.FindLedger(pid)?.PartyGst : null;
 
     /// <summary>An overseas party is an export and a party with no GSTIN is B2C — the two tests the e-invoice and GSTR-1
-    /// already use. SEZ and deemed-export supplies are not told apart from B2B: the party master has no such flag.</summary>
+    /// already use. Since v75 (T2-212) a party typed SEZ is 4D when IGST was posted, and one typed deemed export is 4E.
+    /// 🔴 A supply to an SEZ is inter-State (IGST Act s.7(5)); CGST / SGST posted on one is never stated as 4D — it stays
+    /// in B2B, where GSTR-1 filed it.</summary>
     private static GstAnnualCategory TaxableCategoryOf(Company company, Voucher v)
     {
         var party = PartyGstOf(company, v);
         if (GstReportSupport.IsOverseasStateCode(party?.StateCode)) return GstAnnualCategory.ExportWithPayment;
+        if (party is { PartyType: GstPartyType.Sez } && GstReportSupport.PostedForwardRouting(v) == true)
+            return GstAnnualCategory.SezWithPayment;
+        if (party is { PartyType: GstPartyType.DeemedExport }) return GstAnnualCategory.DeemedExport;
         return party is { IsB2C: false } ? GstAnnualCategory.B2B : GstAnnualCategory.B2C;
     }
 
@@ -506,6 +526,9 @@ public static partial class GstAnnualComputation
         if (total == 0m) return [];
         if (GstReportSupport.IsOverseasStateCode(PartyGstOf(company, v)?.StateCode))
             return [(GstAnnualCategory.ExportWithoutPayment, total)];
+        // v75 (T2-212): an untaxed supply to a party typed SEZ is Table 5B, whatever its masters declare.
+        if (PartyGstOf(company, v) is { PartyType: GstPartyType.Sez })
+            return [(GstAnnualCategory.SezWithoutPayment, total)];
 
         var parts = new SortedDictionary<GstAnnualCategory, decimal>();
         void Add(GstAnnualCategory category, decimal value)
