@@ -86,7 +86,7 @@ public sealed class InventoryOptionalV69SchemaTests
             Assert.True(allocations >= 2);
             var closingBefore = new InventoryLedger(s.Company).OnHand(s.ItemId, s.GodownId, new DateOnly(2024, 5, 31));
 
-            using (var conn = Open(path)) { SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(68L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.DoesNotContain("optional", ColumnNames(path, "inventory_vouchers"));
 
@@ -123,7 +123,7 @@ public sealed class InventoryOptionalV69SchemaTests
             using (var store = new SqliteCompanyStore(migratedPath))
                 store.Save(CompanyFactory.CreateSeeded("Migrated Stock Optional Co", FyStart));
 
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SqliteConnection.ClearPool(conn); }
             Assert.DoesNotContain("optional", ColumnNames(migratedPath, "inventory_vouchers"));
 
             using (new SqliteCompanyStore(migratedPath)) { }
@@ -131,7 +131,7 @@ public sealed class InventoryOptionalV69SchemaTests
             Assert.Equal(Schema.V69InventoryVoucherColumns, new[] { "optional" });
             Assert.DoesNotContain("UPDATE ", Schema.MigrateV68ToV69);
             // Re-baselined 69 -> 70 (census 2.9, wave 12): v70 re-points only budgets.under_id at budgets(id).
-            Assert.Equal(74, Schema.CurrentVersion);   // re-baselined 73 -> 74 (T2-11, wave 17: keyed list rate and discount)
+            Assert.Equal(75, Schema.CurrentVersion);   // re-baselined 74 -> 75 (T2-212, wave 18: GST party type and import of goods)
         }
         finally
         {
@@ -156,7 +156,7 @@ public sealed class InventoryOptionalV69SchemaTests
             using (var store = new SqliteCompanyStore(path)) store.Save(s.Company);
             var indexesBefore = IndexNames(path, "inventory_vouchers").OrderBy(n => n).ToList();
 
-            using (var conn = Open(path)) { SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SqliteConnection.ClearPool(conn); }
 
             Assert.Equal(new List<string> { "id" }, PrimaryKeyColumns(path, "inventory_vouchers"));
             Assert.Equal(indexesBefore, IndexNames(path, "inventory_vouchers").OrderBy(n => n).ToList());

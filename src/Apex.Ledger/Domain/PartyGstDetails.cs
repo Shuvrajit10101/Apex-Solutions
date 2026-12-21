@@ -32,6 +32,10 @@ public sealed class PartyGstDetails
     /// security / renting-of-motor-vehicle RCM shifts to a body-corporate recipient). Default false.</summary>
     public bool IsBodyCorporate { get; set; }
 
+    /// <summary>The party type (SEZ / deemed export / not applicable) — wave 18 nd, T2-212, schema v75. Default
+    /// <see cref="GstPartyType.NotApplicable"/>, so every pre-v75 party reads exactly as before (ER-13).</summary>
+    public GstPartyType PartyType { get; set; } = GstPartyType.NotApplicable;
+
     /// <summary>
     /// True iff this is a B2C party — no GSTIN, or a registration type of Unregistered/Consumer. B2C supplies
     /// go to the B2C section of GSTR-1 (DP-8) but pay CGST+SGST/IGST normally by place of supply.

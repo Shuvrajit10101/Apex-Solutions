@@ -1552,7 +1552,7 @@ internal sealed class ImportPlan
                 pt.ChangePaisa is { } ch ? MoneyCodec.FromPaisa(ch) : null,
                 pt.CardNo, pt.BankName, pt.ChequeNo)).ToList();
 
-        return new Voucher(
+        var built = new Voucher(
             Guid.NewGuid(), ResolveVoucherTypeId(v.TypeId, voucherTypeId, t),
             CompanyImportService.ParseDate(v.Date), lines, v.Number, v.Narration,
             v.PartyId is { } pid ? ResolveLedgerId(pid, ledgerId, t) : null,
@@ -1563,6 +1563,8 @@ internal sealed class ImportPlan
             // v49: the accounting-invoice (service-invoice) flag carries across too, so an imported service invoice
             // still prints as the tax invoice it was issued as. false for every other voucher (ER-13).
             isAccountingInvoice: v.IsAccountingInvoice);
+        built.IsImportOfGoods = v.IsImportOfGoods;   // v75 (T2-212): the import-of-goods flag carries across too
+        return built;
     }
 
     private static BillAllocation BuildBillAllocation(BillAllocationDto a) => new(
@@ -1745,6 +1747,8 @@ internal sealed class ImportPlan
         // Phase 9 slice 2: reverse-charge qualifiers.
         IsPromoter = p.IsPromoter,
         IsBodyCorporate = p.IsBodyCorporate,
+        // v75 (T2-212): the party type carries across; absent ⇒ an ordinary party.
+        PartyType = p.PartyType is null ? GstPartyType.NotApplicable : ParseEnum<GstPartyType>(p.PartyType),
     };
 
     /// <summary>Builds the narrow v51 <see cref="MasterGstDetails"/> block a Stock Group / Group / company default

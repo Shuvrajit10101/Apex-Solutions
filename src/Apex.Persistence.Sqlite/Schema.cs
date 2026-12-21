@@ -286,7 +286,7 @@ public static class Schema
     /// straight to this version via <see cref="CreateV1"/>, while an older database is migrated up to it one version at a
     /// time. Keep this in lock-step with <see cref="CreateV1"/>: any table/column/index added to a migration must also
     /// appear in <see cref="CreateV1"/> (the migration-equivalence test enforces this).</summary>
-    public const int CurrentVersion = 74;
+    public const int CurrentVersion = 75;
 
     /// <summary>The scale forex amounts and rates are stored at (× 1,000,000 = "micros"), as INTEGER.</summary>
     public const long ForexScale = 1_000_000L;
@@ -1244,7 +1244,10 @@ public static class Schema
             party_cst_number         TEXT        NULL,            -- vendor "CST No." on a party ledger
             party_vat_dealer_type    INTEGER     NULL,            -- VatDealerType ordinal, vendor "Type of Dealer"
             -- v73 (T2-188): the party is a declared transporter (s194C(6)). Declaration byte-identical to MigrateV72ToV73.
-            is_transporter           INTEGER NOT NULL DEFAULT 0
+            is_transporter           INTEGER NOT NULL DEFAULT 0,
+            -- v75 (T2-212): the party's GST party type (GstPartyType ordinal: 0 not applicable, 1 SEZ, 2 deemed export).
+            -- Declaration byte-identical to MigrateV74ToV75.
+            party_gst_party_type     INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE currencies (
@@ -1444,7 +1447,10 @@ public static class Schema
             -- (Company/Tax Registration) selection. Declaration byte-identical to MigrateV60ToV61.
             -- 🔴 NULL ⇒ the company's OWN (first) registration, which is what every pre-v61 voucher reads and
             -- why no book needed a back-fill. A non-NULL value names a row in gst_registrations.
-            gst_registration_id TEXT        NULL REFERENCES gst_registrations(id)
+            gst_registration_id TEXT        NULL REFERENCES gst_registrations(id),
+            -- v75 (T2-212): a purchase recording an import of goods (GSTR-9 Table 6E). 0 on every other voucher.
+            -- Declaration byte-identical to MigrateV74ToV75.
+            import_of_goods     INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE entry_lines (
@@ -5720,6 +5726,36 @@ public static class Schema
         DROP TABLE budgets_v69_scratch;
         CREATE INDEX ix_budgets_company         ON budgets(company_id);
         """;
+
+    // ────────────────────────────────────────
+    // v75 — THE GST PARTY TYPE AND THE IMPORT-OF-GOODS FLAG (T2-212, wave 18 track nd). Object names are published
+    // here ONCE so the migration, CreateV1, the downgrade and the tests all speak about the SAME set.
+    // ────────────────────────────────────────
+
+    /// <summary>The <c>ledgers</c> column v75 adds.</summary>
+    public static readonly IReadOnlyList<string> V75LedgerColumns = new[] { "party_gst_party_type" };
+
+    /// <summary>The <c>vouchers</c> column v75 adds.</summary>
+    public static readonly IReadOnlyList<string> V75VoucherColumns = new[] { "import_of_goods" };
+
+    /// <summary>
+    /// v74 → v75 (T2-212): a party ledger's GST party type — SEZ or deemed export — and a purchase's import-of-goods
+    /// flag, which GSTR-9 Tables 4D / 4E / 5B / 6E and the annual computation's rows of those names read.
+    ///
+    /// <para>🔴 <b>NOTHING IS BACK-FILLED.</b> Both columns default to 0, which reads "an ordinary party" and "not an
+    /// import": every pre-v75 row reads exactly as it did at v74 (ER-13). There is no <c>UPDATE</c>.</para>
+    ///
+    /// <para>Keyed by its table so the store can skip it for a MINIMAL legacy fixture that never built it, the guard
+    /// the v73 and v74 rungs use. Run inside a transaction that bumps <c>schema_version</c> to 75.</para>
+    /// </summary>
+    public static readonly IReadOnlyList<(string Table, string Sql)> MigrateV74ToV75Steps = new[]
+    {
+        ("ledgers", "ALTER TABLE ledgers ADD COLUMN party_gst_party_type     INTEGER NOT NULL DEFAULT 0;"),
+        ("vouchers", "ALTER TABLE vouchers ADD COLUMN import_of_goods     INTEGER NOT NULL DEFAULT 0;"),
+    };
+
+    /// <summary>The whole v75 rung as one script — for a caller that knows both tables exist.</summary>
+    public static string MigrateV74ToV75 => string.Join(Environment.NewLine, MigrateV74ToV75Steps.Select(st => st.Sql));
 
     // ────────────────────────────────────────
     // v74 — THE KEYED TERMS OF A DISCOUNTED ITEM-INVOICE LINE (T2-11, wave 17 track ma). Object names are published
