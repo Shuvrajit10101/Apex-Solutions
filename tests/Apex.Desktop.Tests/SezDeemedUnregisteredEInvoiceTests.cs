@@ -18,7 +18,7 @@ namespace Apex.Desktop.Tests;
 /// Wave 18 nd REVIEW (census 6.12, T2-212, schema v75): the party type decides the e-invoice supply type only for a
 /// REGISTERED recipient. An SEZ / deemed-export party with no GSTIN cannot be named in INV-01 <c>BuyerDtls.Gstin</c>
 /// (schema-required; <c>URP</c> is for an export only), so its supply stays outside e-invoicing as it was before v75,
-/// while GSTR-9 4D / 4E still state it by type. Every figure is read off the book RELOADED through a fresh store.
+/// and (verifier fix, wave 18 nd verify) GSTR-9 states an Unregistered one as B2C, never 4D / 4E / 5B. Every figure is read off the book RELOADED through a fresh store.
 /// </summary>
 public sealed class SezDeemedUnregisteredEInvoiceTests : IDisposable
 {

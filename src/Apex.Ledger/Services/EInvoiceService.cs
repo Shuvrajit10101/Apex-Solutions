@@ -108,7 +108,8 @@ public sealed class EInvoiceService
         // 🔴 Review fix (wave 18 nd review): only for a REGISTERED recipient. A party typed SEZ / deemed export with no
         // GSTIN cannot be named in BuyerDtls.Gstin (schema-required, pattern GSTIN or URP for an export only), so
         // minting SEZWP / SEZWOP / DEXP for it emitted "Gstin": null — a payload the IRP rejects. Such a party falls
-        // through to the B2C exclusion exactly as it did before v75; the annual computation still lists it by type.
+        // through to the B2C exclusion exactly as it did before v75; the annual computation states an Unregistered / Consumer one as B2C too (verifier fix,
+        // wave 18 nd verify: the vendor draws 4D / 4E only from a party registered Regular or Unknown).
         if (partyGst is { IsB2C: false, PartyType: GstPartyType.Sez })
         {
             switch (GstReportSupport.PostedForwardRouting(voucher))
