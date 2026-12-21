@@ -135,6 +135,24 @@ public sealed class AccountingInvoiceTdsCountedOnceTests
             k.ConsultantId, c.FindNatureOfPaymentByCode("194J(b)")!.Id, k.Book.On(20)).Amount);
     }
 
+    /// <summary>The deductee has no PAN, so §206AA's 20% applies: 12,247 on 61,234.57. Stamped on both legs by an earlier
+    /// build, the Ledgers without PAN report still shows that tax once.</summary>
+    [Fact]
+    public void A_no_pan_deduction_stamped_on_both_legs_is_one_figure_on_ledgers_without_pan()
+    {
+        using var k = new NcBook("nopan");
+        k.Company.FindLedger(k.ConsultantId)!.PartyPan = null;
+        k.K.Save();
+        var id = k.Post(k.ConsultantId, "ACM-1", 5, ("Professional Fees", "61234.57"));
+        StampPartyLegToo(k, id);
+        var c = k.Reload();
+        Assert.Equal(2, NcBook.TdsStamps(c, id).Length);
+        Assert.Contains("TDS Payable Credit 12247", NcBook.Legs(c, id));
+
+        var row = LedgersWithoutPanReport.Build(c, k.Book.On(80)).Rows.Single(r => r.LedgerId == k.ConsultantId);
+        Assert.Equal(12_247m, row.TaxAtNoPanRate.Amount);
+    }
+
     /// <summary>Puts the shape the earlier build posted back into the book: the same detail on the party leg as well.</summary>
     internal static void StampPartyLegToo(NcBook k, Guid id)
     {
