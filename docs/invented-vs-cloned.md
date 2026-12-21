@@ -5740,7 +5740,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM before (an SEZ invoice filed as B2B). Class: cloned schema values; the rule is ours. Area: GST / e-invoice.** |
-| **What we ship** | `ResolveSupplyCategory`: party typed SEZ and IGST posted → SEZWP; no forward tax → SEZWOP; CGST / SGST posted → B2B (never SEZWP; IGST Act s.7(5)); party typed deemed export → DEXP. |
+| **What we ship** | `ResolveSupplyCategory`: party typed SEZ and IGST posted → SEZWP; no forward tax → SEZWOP; CGST / SGST posted → B2B (never SEZWP; IGST Act s.7(5)); party typed deemed export → DEXP. **Registered recipients only (review fix, wave 18 nd review):** a party typed SEZ / deemed export with no GSTIN is not e-invoiced (no category, as before v75), because INV-01 `BuyerDtls.Gstin` is schema-required and `URP` is for an export only; the branch as built emitted `"Gstin": null` for it. GSTR-9 4D / 4E still state such a party by type (the vendor draws those rows "with or without GSTIN"). Test: `SezDeemedUnregisteredEInvoiceTests`. |
 | **Tests** | `The_INV01_supply_type_follows_the_party_type_and_the_posted_tax` (INV-01 bytes). |
 
 ### IV-576 · **GSTR-9 4D / 4E / 5B / 6E are parts, net of their notes** (wave 18, track nd; T2-212)
