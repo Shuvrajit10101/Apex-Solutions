@@ -119,11 +119,15 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
                 "Credit notes issued to registered persons=-679.00|-82.22|-13.34|-13.33|0.00",
                 "Debit notes issued to registered persons=100.03|18.01|0.00|0.00|0.00",
                 "Exports with payment of tax including credit/debit note=2222.23|400.00|0.00|0.00|0.00",
+                // Wave 18 nd (T2-212, v75): the vendor's SEZ and deemed-export rows, nil on a book with no such party.
+                "SEZ supplies with payment of tax including credit/debit note=0.00|0.00|0.00|0.00|0.00",
+                "Deemed exports including credit/debit note=0.00|0.00|0.00|0.00|0.00",
             ],
             Rows(GstAnnualSection.OutwardTaxable));
         Assert.Equal(
             [
                 "Exports without payment of tax including credit/debit note=1000.10|0.00|0.00|0.00|0.00",
+                "SEZ supplies without payment of tax including credit/debit note=0.00|0.00|0.00|0.00|0.00",   // T2-212
                 "Exempted supplies including credit/debit note=217.28|0.00|0.00|0.00|0.00",
                 "Exempted supplies=271.60|0.00|0.00|0.00|0.00",
                 "Credit notes issued for exempted supplies=-54.32|0.00|0.00|0.00|0.00",
@@ -133,6 +137,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
             Rows(GstAnnualSection.OutwardNotTaxable));
         Assert.Equal(
             [
+                "Import of goods (including supplies from SEZs)=0.00|0.00|0.00|0.00|0.00",   // T2-212
                 "Import of services=0.00|0.00|0.00|0.00|0.00",
                 "Inward supplies liable to reverse charge=0.00|0.00|900.00|900.00|0.00",
                 "Inward supplies from ISD=0.00|0.00|1500.01|1500.01|50.05",
@@ -226,7 +231,11 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
 
     /// <summary>The shapes the main book does not hold, on their own reloaded book: an import of services and an inter-State
     /// reverse charge (the two ITC rows and the Inter-State supply type), an outward reverse-charge supply and a taxed
-    /// advance (uncertain, each with its reason), and an invoice whose freight ledger declares no SAC (incomplete).</summary>
+    /// advance, and an invoice whose freight ledger declares no SAC (incomplete).
+    /// <para>🟡 Wave 18 nd (T2-211): the outward reverse-charge supply and the taxed advance were listed here as
+    /// UNCERTAIN, because GSTR-9 carried neither. They are now read by Tables 5C and 4F, so both are INCLUDED. The
+    /// reverse-charge supply is still not on the GSTR-1 HSN/SAC summary, which is Table 12's own scope (reported, not
+    /// changed here); the advance receipt supplies nothing, so it has no HSN/SAC standing.</para></summary>
     [Fact]
     public void Import_of_services_inter_state_reverse_charge_advance_and_part_taxed_hsn_stand_where_they_should()
     {
@@ -294,8 +303,8 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
         Assert.Equal(
             [
                 "01-Nov Included Included ", "02-Nov Included Included ",
-                "03-Nov Uncertain NotApplicable Reverse-charge supply: not carried to this return",
-                "04-Nov Uncertain NotApplicable Tax on this voucher type is not carried to this return",
+                "03-Nov Included Incomplete Not on the HSN/SAC summary",
+                "04-Nov Included NotApplicable ",
                 "05-Nov Included Incomplete Part of the tax is not on the HSN/SAC summary",
             ],
             GstAnnualComputation.Vouchers(c, new DateOnly(2025, 11, 1), new DateOnly(2025, 11, 30), GstRegistration.PrimaryId)

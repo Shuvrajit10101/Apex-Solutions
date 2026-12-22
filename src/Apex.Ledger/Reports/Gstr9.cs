@@ -13,6 +13,8 @@ namespace Apex.Ledger.Reports;
 /// to the paisa.
 /// <list type="bullet">
 ///   <item><b>Part II Table 4</b> — outward + inward-RCM supplies on which tax IS payable (Σ 3B 3.1 + 3.1(d), net of §34).</item>
+///   <item><b>Part II Table 4F</b> — advances taxed but not yet invoiced (Σ GSTR-1 11A − 11B; wave 18 nd, T2-211).
+///     <b>Tables 5C / 5H / 5I</b> — supplies on which the recipient pays reverse charge and their notes (Σ GSTR-1 4B).</item>
 ///   <item><b>Part II Table 5</b> — outward supplies on which tax is NOT payable (Σ 3B exempt/nil/non-GST). 5N turnover
 ///     is the anchor <see cref="Gstr9c"/> reconciles to the audited books.</item>
 ///   <item><b>Part III Table 6</b> — ITC availed (Σ 3B 4(A) forward + RCM ITC); Table 7 — ITC reversed, sub-bucketed by
@@ -52,9 +54,57 @@ public sealed record Gstr9(
     /// <summary>Table 4N — the taxable value of outward supplies on which tax is payable (Σ 3B taxable outward value).</summary>
     public Money Table4TaxableValue { get; init; }
 
+    // ---- Part II Table 4F — advances on which tax has been paid but invoice has not been issued (wave 18 nd, T2-211).
+    // Official form (CBIC, CGST Rules Part B forms, 01-06-2021), instruction 4F: "Details of all unadjusted advances i.e.
+    // advance has been received and tax has been paid but invoice has not been issued in the current year shall be
+    // declared here. Table 11A of FORM GSTR-1 may be used for filling up these details." Σ over the year's GSTR-1s of
+    // Table 11A less Table 11B (an adjustment or a Rule-51 refund), so the figure is the year's net unadjusted advance.
+    /// <summary>Table 4F — taxable value of the year's advances not yet invoiced (Σ GSTR-1 11A − 11B).</summary>
+    public Money Table4FAdvanceValue { get; init; }
+    /// <summary>Table 4F — CGST on those advances.</summary>
+    public Money Table4FCgst { get; init; }
+    /// <summary>Table 4F — SGST/UTGST on those advances.</summary>
+    public Money Table4FSgst { get; init; }
+    /// <summary>Table 4F — IGST on those advances.</summary>
+    public Money Table4FIgst { get; init; }
+
     // ---- Part II Table 5 — outward on which tax is NOT payable (exempt / nil / non-GST). ----
     /// <summary>Table 5 — exempt / nil-rated / non-GST outward value (Σ 3B exempt bucket).</summary>
     public Money Table5ExemptNilNonGst { get; init; }
+
+    // ---- Part II Tables 5C / 5H / 5I — outward supplies on which the recipient pays reverse charge (wave 18 nd, T2-211).
+    // Official form, instruction 5C: "Aggregate value of supplies made to registered persons on which tax is payable by
+    // the recipient on reverse charge basis. Details of debit and credit notes are to be mentioned separately. Table 4B
+    // of FORM GSTR-1 may be used for filling up these details." The notes go to 5H (credit, −) and 5I (debit, +).
+    /// <summary>Table 5C — the year's outward supplies on which the recipient pays reverse charge (GSTR-1 Table 4B
+    /// supplies, before notes).</summary>
+    public Money Table5CRcmOutwardValue { get; init; }
+    /// <summary>Table 5H — credit notes issued against Table 5C supplies, as a positive amount the form subtracts.</summary>
+    public Money Table5HCreditNotes { get; init; }
+    /// <summary>Table 5I — debit notes issued against Table 5C supplies, as a positive amount the form adds.</summary>
+    public Money Table5IDebitNotes { get; init; }
+
+    // ---- Tables 4D / 4E / 5B / 6E (wave 18 nd, T2-212, schema v75). Each is a PART of a figure above, never added to it:
+    // 4D and 4E are inside Table 4, 5B inside Table 5, 6E inside Table 6. They are the annual computation's category
+    // rows over the year (GstAnnualComputation.Contributions), which foot to the GSTR-3B figures by construction, and are
+    // net of their notes as the rest of Table 4 / 5 here is. Zero on a book with no SEZ / deemed-export party and no
+    // import-of-goods purchase, where they are not even computed.
+    /// <summary>Table 4D — supplies to SEZ on payment of tax: taxable value.</summary>
+    public Money Table4DSezValue { get; init; }
+    /// <summary>Table 4D — IGST.</summary>
+    public Money Table4DSezIgst { get; init; }
+    /// <summary>Table 4E — deemed exports: taxable value.</summary>
+    public Money Table4EDeemedExportValue { get; init; }
+    /// <summary>Table 4E — CGST.</summary>
+    public Money Table4EDeemedExportCgst { get; init; }
+    /// <summary>Table 4E — SGST/UTGST.</summary>
+    public Money Table4EDeemedExportSgst { get; init; }
+    /// <summary>Table 4E — IGST.</summary>
+    public Money Table4EDeemedExportIgst { get; init; }
+    /// <summary>Table 5B — supplies to SEZ without payment of tax.</summary>
+    public Money Table5BSezValue { get; init; }
+    /// <summary>Table 6E — ITC on import of goods, IGST.</summary>
+    public Money Table6EImportOfGoodsIgst { get; init; }
 
     // ---- Part III Table 6 — ITC availed during the FY (Σ 3B 4(A) forward + RCM ITC). Cess ring-fenced. ----
     /// <summary>Table 6 — ITC availed, CGST (forward 4(A)(5) + RCM 4(A)(3)).</summary>
@@ -121,13 +171,24 @@ public sealed record Gstr9(
 
     // ---- Computed foot-checks / derived figures ----
 
-    /// <summary>Table 4 total tax payable (forward outward + inward-RCM, GST heads; cess ring-fenced, ER-2).</summary>
+    /// <summary>Table 4 total tax payable (forward outward + 4F advances + inward-RCM, GST heads; cess ring-fenced, ER-2).
+    /// The form's 4N is "Supplies and advances on which tax is to be paid", so the 4F tax is part of it.</summary>
     public Money Table4TotalTax => new(
         Table4Cgst.Amount + Table4Sgst.Amount + Table4Igst.Amount +
+        Table4FCgst.Amount + Table4FSgst.Amount + Table4FIgst.Amount +
         Table4RcmCgst.Amount + Table4RcmSgst.Amount + Table4RcmIgst.Amount);
 
-    /// <summary>Table 5N — total outward turnover (taxable + exempt/nil/non-GST); the anchor GSTR-9C reconciles to.</summary>
-    public Money Table5NTurnover => new(Table4TaxableValue.Amount + Table5ExemptNilNonGst.Amount);
+    /// <summary>Table 4F — Σ the tax on the year's unadjusted advances.</summary>
+    public Money Table4FTotalTax => new(Table4FCgst.Amount + Table4FSgst.Amount + Table4FIgst.Amount);
+
+    /// <summary>Table 5C net of its notes (5C − 5H + 5I): the year's GSTR-1 Table 4B.</summary>
+    public Money Table5CNetOfNotes =>
+        new(Table5CRcmOutwardValue.Amount - Table5HCreditNotes.Amount + Table5IDebitNotes.Amount);
+
+    /// <summary>Table 5N — "Total Turnover (including advances) (4N + 5M − 4G)": taxable outward value, 4F advances,
+    /// exempt/nil/non-GST and the 5C reverse-charge supplies net of their notes. The anchor GSTR-9C 5Q reconciles to.</summary>
+    public Money Table5NTurnover => new(Table4TaxableValue.Amount + Table4FAdvanceValue.Amount
+                                        + Table5ExemptNilNonGst.Amount + Table5CNetOfNotes.Amount);
 
     /// <summary>Table 6 — total ITC availed across the GST heads (excl cess, ER-2).</summary>
     public Money Table6ItcAvailed => new(Table6Cgst.Amount + Table6Sgst.Amount + Table6Igst.Amount);
@@ -178,6 +239,8 @@ public sealed record Gstr9(
         decimal taxableVal = 0m, exempt = 0m;
         decimal itcC = 0m, itcS = 0m, itcI = 0m, itcCess = 0m, reclaimed = 0m;
         decimal reclC = 0m, reclS = 0m, reclI = 0m, reclCess = 0m;
+        decimal advValue = 0m, advC = 0m, advS = 0m, advI = 0m;
+        decimal rcmSupply = 0m, rcmCredit = 0m, rcmDebit = 0m;
         var hsn = new Dictionary<string, HsnAcc>();
 
         // Σ-of-already-rounded-periods (fact 1): each month's (or quarter's) GSTR-3B / GSTR-1 is rounded once, then
@@ -207,7 +270,29 @@ public sealed record Gstr9(
             reclC += b.ItcReclaimed4D1Cgst.Amount; reclS += b.ItcReclaimed4D1Sgst.Amount;
             reclI += b.ItcReclaimed4D1Igst.Amount; reclCess += b.ItcReclaimed4D1Cess.Amount;
 
-            foreach (var h in Gstr1.Build(company, from, to, registrationId).HsnSummary)
+            var g1 = Gstr1.Build(company, from, to, registrationId);
+
+            // Table 4F (T2-211): the period's GSTR-1 11A less 11B, head by head, each already a filed figure.
+            foreach (var a in g1.Table11A)
+            {
+                advValue += a.AdvanceReceived.Amount;
+                advC += a.Cgst.Amount; advS += a.Sgst.Amount; advI += a.Igst.Amount;
+            }
+            foreach (var a in g1.Table11B)
+            {
+                advValue -= a.AdvanceAdjusted.Amount;
+                advC -= a.Cgst.Amount; advS -= a.Sgst.Amount; advI -= a.Igst.Amount;
+            }
+
+            // Tables 5C / 5H / 5I (T2-211): the period's GSTR-1 Table 4B documents, the supplies apart from their notes.
+            foreach (var d in Gstr1.Rcm4BOutwardDocuments(company, from, to, registrationId))
+            {
+                if (d.SignedValue < 0m) rcmCredit -= d.SignedValue;
+                else if (d.BaseType == VoucherBaseType.DebitNote) rcmDebit += d.SignedValue;
+                else rcmSupply += d.SignedValue;
+            }
+
+            foreach (var h in g1.HsnSummary)
             {
                 if (!hsn.TryGetValue(h.HsnSac, out var acc))
                     hsn[h.HsnSac] = acc = new HsnAcc
@@ -259,13 +344,41 @@ public sealed record Gstr9(
                 h.MixedUnits ? h.BaseUnitId : h.DeclaredUnitId, h.BaseUnitId, h.MixedBases))
             .ToList();
 
+        // Tables 4D / 4E / 5B / 6E (T2-212): computed only when the book can hold one, so every other book is untouched.
+        decimal sezV = 0m, sezI = 0m, dexV = 0m, dexC = 0m, dexS = 0m, dexI = 0m, sezWop = 0m, impI = 0m;
+        if (company.Ledgers.Any(l => l.PartyGst is { PartyType: not GstPartyType.NotApplicable })
+            || company.Vouchers.Any(v => v.IsImportOfGoods))
+        {
+            foreach (var c in GstAnnualComputation.Contributions(company, fyFrom, fyTo, registrationId, GstAnnualSection.OutwardTaxable))
+            {
+                if (c.Category == GstAnnualCategory.SezWithPayment) { sezV += c.Figures.Taxable.Amount; sezI += c.Figures.Igst.Amount; }
+                else if (c.Category == GstAnnualCategory.DeemedExport)
+                {
+                    dexV += c.Figures.Taxable.Amount; dexC += c.Figures.Cgst.Amount;
+                    dexS += c.Figures.Sgst.Amount; dexI += c.Figures.Igst.Amount;
+                }
+            }
+            foreach (var c in GstAnnualComputation.Contributions(company, fyFrom, fyTo, registrationId, GstAnnualSection.OutwardNotTaxable))
+                if (c.Category == GstAnnualCategory.SezWithoutPayment) sezWop += c.Figures.Taxable.Amount;
+            foreach (var c in GstAnnualComputation.Contributions(company, fyFrom, fyTo, registrationId, GstAnnualSection.ItcAvailed))
+                if (c.Category == GstAnnualCategory.ImportOfGoods) impI += c.Figures.Igst.Amount;
+        }
+
         return new Gstr9(fyFrom, fyTo, true, GstinOf(company, registrationId), company.Name)
         {
+            Table4DSezValue = new Money(sezV), Table4DSezIgst = new Money(sezI),
+            Table4EDeemedExportValue = new Money(dexV), Table4EDeemedExportCgst = new Money(dexC),
+            Table4EDeemedExportSgst = new Money(dexS), Table4EDeemedExportIgst = new Money(dexI),
+            Table5BSezValue = new Money(sezWop), Table6EImportOfGoodsIgst = new Money(impI),
             Table4Cgst = new Money(outC), Table4Sgst = new Money(outS), Table4Igst = new Money(outI), Table4Cess = Money.Zero,
             Table4RcmCgst = new Money(rcmC), Table4RcmSgst = new Money(rcmS),
             Table4RcmIgst = new Money(rcmI), Table4RcmCess = new Money(rcmCess),
             Table4TaxableValue = new Money(taxableVal),
+            Table4FAdvanceValue = new Money(advValue),
+            Table4FCgst = new Money(advC), Table4FSgst = new Money(advS), Table4FIgst = new Money(advI),
             Table5ExemptNilNonGst = new Money(exempt),
+            Table5CRcmOutwardValue = new Money(rcmSupply),
+            Table5HCreditNotes = new Money(rcmCredit), Table5IDebitNotes = new Money(rcmDebit),
             Table6Cgst = new Money(itcC), Table6Sgst = new Money(itcS), Table6Igst = new Money(itcI), Table6Cess = new Money(itcCess),
             Table6HReclaimed = new Money(reclaimed),
             Table6HCgst = new Money(reclC), Table6HSgst = new Money(reclS),

@@ -76,7 +76,7 @@ public sealed class KeyedListRateV74SchemaTests
             using (var store = new SqliteCompanyStore(path)) store.Save(s.Company);
             var before = Rows(path, LineRows);
             Assert.Equal(3, before.Count);
-            using (var conn = Open(path)) { SchemaDowngrade.V74ToV73(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(73L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.DoesNotContain("list_rate_paisa", ColumnNames(path, "voucher_inventory_lines"));
             Assert.DoesNotContain("discount_percent_millis", ColumnNames(path, "voucher_inventory_lines"));
@@ -84,7 +84,7 @@ public sealed class KeyedListRateV74SchemaTests
             Company reloaded;
             using (var store = new SqliteCompanyStore(path)) reloaded = store.Load(s.Company.Id)!;
 
-            Assert.Equal(74L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
+            Assert.Equal((long)Schema.CurrentVersion, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.Equal(before, Rows(path, LineRows));
             Assert.Equal(0L, ReadScalar(path, "SELECT COUNT(*) FROM voucher_inventory_lines "
                 + "WHERE list_rate_paisa IS NOT NULL OR discount_percent_millis IS NOT NULL;"));
@@ -107,7 +107,7 @@ public sealed class KeyedListRateV74SchemaTests
         {
             using (var store = new SqliteCompanyStore(freshPath)) store.Save(Seed("Fresh Discount Co").Company);
             using (var store = new SqliteCompanyStore(migratedPath)) store.Save(Seed("Migrated Discount Co").Company);
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V74ToV73(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SqliteConnection.ClearPool(conn); }
             using (new SqliteCompanyStore(migratedPath)) { }
 
             Assert.Equal(TableInfo(freshPath, "voucher_inventory_lines"), TableInfo(migratedPath, "voucher_inventory_lines"));
@@ -124,7 +124,7 @@ public sealed class KeyedListRateV74SchemaTests
             }
             Assert.Equal(new[] { "list_rate_paisa", "discount_percent_millis" }, Schema.V74VoucherInventoryLineColumns);
             Assert.DoesNotContain("UPDATE", Schema.MigrateV73ToV74, StringComparison.Ordinal);
-            Assert.Equal(74, Schema.CurrentVersion);
+            Assert.Equal(75, Schema.CurrentVersion);   // re-baselined 74 -> 75 (T2-212, wave 18: GST party type and import of goods)
         }
         finally
         {
@@ -147,7 +147,7 @@ public sealed class KeyedListRateV74SchemaTests
             var before = Rows(path, LineRows);
             var columns = ColumnNames(path, "voucher_inventory_lines");
 
-            using (var conn = Open(path)) { SchemaDowngrade.V74ToV73(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(columns.Except(Schema.V74VoucherInventoryLineColumns), ColumnNames(path, "voucher_inventory_lines"));
             Assert.Equal(before, Rows(path, LineRows));
             Assert.Contains("AUTOINCREMENT", Rows(path,

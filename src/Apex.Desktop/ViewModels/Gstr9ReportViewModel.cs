@@ -294,6 +294,47 @@ public sealed partial class Gstr9ReportViewModel : ViewModelBase, IMasterListExp
             new[] { "9  Paid in cash", Table9PaidInCashText },
         };
 
+        // Wave 18 nd (T2-211): Table 4F and Tables 5C / 5H / 5I, inserted where BuildGstr9AnnualReturn draws them and
+        // under the same condition, so the re-home comparison still reads the two surfaces line for line.
+        if (Return is { Applicable: true } ret)
+        {
+            if (ret.Table4FAdvanceValue.Amount != 0m || ret.Table4FTotalTax.Amount != 0m)
+                rows.InsertRange(rows.FindIndex(r => r[0] == "4  Total tax payable"), new[]
+                {
+                    new[] { "4F  Advances, invoice not issued — taxable value", A(ret.Table4FAdvanceValue) },
+                    new[] { "4F  Advances, invoice not issued — CGST", A(ret.Table4FCgst) },
+                    new[] { "4F  Advances, invoice not issued — SGST/UTGST", A(ret.Table4FSgst) },
+                    new[] { "4F  Advances, invoice not issued — IGST", A(ret.Table4FIgst) },
+                });
+            if (ret.Table5CRcmOutwardValue.Amount != 0m || ret.Table5HCreditNotes.Amount != 0m || ret.Table5IDebitNotes.Amount != 0m)
+                rows.InsertRange(rows.FindIndex(r => r[0] == "5  Total turnover"), new[]
+                {
+                    new[] { "5C  Supplies on which the recipient pays reverse charge", A(ret.Table5CRcmOutwardValue) },
+                    new[] { "5H  Credit notes on those supplies (−)", A(ret.Table5HCreditNotes) },
+                    new[] { "5I  Debit notes on those supplies (+)", A(ret.Table5IDebitNotes) },
+                });
+            // T2-212: the parts of Tables 4 / 5 / 6 a v75 party type or import flag names.
+            if (ret.Table4DSezValue.Amount != 0m || ret.Table4DSezIgst.Amount != 0m)
+                rows.InsertRange(rows.FindIndex(r => r[0] == "4  Total tax payable"), new[]
+                {
+                    new[] { "4D  of which supplies to SEZ on payment of tax — taxable value", A(ret.Table4DSezValue) },
+                    new[] { "4D  of which supplies to SEZ on payment of tax — IGST", A(ret.Table4DSezIgst) },
+                });
+            if (ret.Table4EDeemedExportValue.Amount != 0m)
+                rows.InsertRange(rows.FindIndex(r => r[0] == "4  Total tax payable"), new[]
+                {
+                    new[] { "4E  of which deemed exports — taxable value", A(ret.Table4EDeemedExportValue) },
+                    new[] { "4E  of which deemed exports — tax", A(new Money(ret.Table4EDeemedExportCgst.Amount
+                        + ret.Table4EDeemedExportSgst.Amount + ret.Table4EDeemedExportIgst.Amount)) },
+                });
+            if (ret.Table5BSezValue.Amount != 0m)
+                rows.Insert(rows.FindIndex(r => r[0] == "5  Total turnover"),
+                    new[] { "5B  of which supplies to SEZ without payment of tax", A(ret.Table5BSezValue) });
+            if (ret.Table6EImportOfGoodsIgst.Amount != 0m)
+                rows.Insert(rows.FindIndex(r => r[0] == "6  Total ITC availed"),
+                    new[] { "6E  of which import of goods — IGST", A(ret.Table6EImportOfGoodsIgst) });
+        }
+
         // Part VI Table 17 — outward HSN summary. Identity in the label, money in the numeric column.
         foreach (var h in HsnRows)
         {

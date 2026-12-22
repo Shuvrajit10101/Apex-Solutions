@@ -84,8 +84,8 @@ public sealed class EInvoiceService
     /// <see cref="EInvoiceSupplyCategory.RcmSupplierLiable"/>; an overseas place of supply — <b>the ONE statement of
     /// that rule is <see cref="GstReportSupport.IsOverseasStateCode"/></b>, never a code list repeated here ⇒
     /// <see cref="EInvoiceSupplyCategory.Export"/>; a registered (GSTIN-bearing) recipient ⇒
-    /// <see cref="EInvoiceSupplyCategory.Regular"/>; else a domestic consumer ⇒ <c>null</c> (B2C, excluded). SEZ /
-    /// deemed-export are modelled on the enum for the INV-01 writer but not minted here until a party SEZ flag exists.
+    /// <see cref="EInvoiceSupplyCategory.Regular"/>; else a domestic consumer ⇒ <c>null</c> (B2C, excluded). A party
+    /// typed SEZ gives SEZWP (IGST posted) or SEZWOP (no forward tax), and one typed deemed export DEXP (v75, T2-212).
     /// </summary>
     public EInvoiceSupplyCategory? ResolveSupplyCategory(Voucher voucher)
     {
@@ -100,6 +100,26 @@ public sealed class EInvoiceService
         // the shared predicate so the e-invoice, e-Way and B2C-QR paths can never disagree about what is overseas.
         if (GstReportSupport.IsOverseasStateCode(partyGst?.StateCode))
             return EInvoiceSupplyCategory.Export;
+
+        // Wave 18 nd (T2-212, schema v75): the party master's SEZ / deemed-export type. An SEZ supply is with payment
+        // when IGST was posted and without (LUT / bond) when no forward tax was. 🔴 A supply to an SEZ is inter-State
+        // (IGST Act s.7(5)), so CGST / SGST posted on one is NOT an SEZ-with-payment document: it falls through to the
+        // ordinary B2B category it was filed under, and is never stated as SEZWP. Deemed exports are DEXP.
+        // 🔴 Review fix (wave 18 nd review): only for a REGISTERED recipient. A party typed SEZ / deemed export with no
+        // GSTIN cannot be named in BuyerDtls.Gstin (schema-required, pattern GSTIN or URP for an export only), so
+        // minting SEZWP / SEZWOP / DEXP for it emitted "Gstin": null — a payload the IRP rejects. Such a party falls
+        // through to the B2C exclusion exactly as it did before v75; the annual computation states an Unregistered / Consumer one as B2C too (verifier fix,
+        // wave 18 nd verify: the vendor draws 4D / 4E only from a party registered Regular or Unknown).
+        if (partyGst is { IsB2C: false, PartyType: GstPartyType.Sez })
+        {
+            switch (GstReportSupport.PostedForwardRouting(voucher))
+            {
+                case true: return EInvoiceSupplyCategory.SezWithPayment;
+                case null: return EInvoiceSupplyCategory.SezWithoutPayment;
+            }
+        }
+        else if (partyGst is { IsB2C: false, PartyType: GstPartyType.DeemedExport })
+            return EInvoiceSupplyCategory.DeemedExport;
 
         // A registered recipient (a real GSTIN) ⇒ ordinary B2B.
         if (partyGst is { IsB2C: false })

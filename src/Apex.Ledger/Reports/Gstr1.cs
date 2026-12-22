@@ -696,19 +696,8 @@ public sealed record Gstr1(
     {
         if (company.AdvanceReceipts.Count == 0) return ([], []);
 
-        // Normalised exactly as PostedDirectionalVouchers and BuildTable9B do it.
-        var scope = registrationId is { } req ? (Guid?)(req == Guid.Empty ? GstRegistration.PrimaryId : req) : null;
-
         var received = new Dictionary<(int Rate, bool Inter), (decimal Adv, decimal Cgst, decimal Sgst, decimal Igst)>();
         var adjusted = new Dictionary<(int Rate, bool Inter), (decimal Adv, decimal Cgst, decimal Sgst, decimal Igst)>();
-
-        bool InWindow(Guid? voucherId)
-        {
-            if (voucherId is not { } vid || company.FindVoucher(vid) is not { } v) return false;
-            if (v.Date < from) return false;
-            var type = company.FindVoucherType(v.TypeId);
-            return type is not null && LedgerBalances.CountsAsOf(v, to, type.BaseType);
-        }
 
         void Accumulate(
             Dictionary<(int, bool), (decimal, decimal, decimal, decimal)> acc, GstAdvanceReceipt a)
@@ -719,21 +708,8 @@ public sealed record Gstr1(
             acc[key] = (adv + a.AdvanceAmount.Amount, cg + split.Cgst.Amount, sg + split.Sgst.Amount, ig + split.Igst.Amount);
         }
 
-        foreach (var a in company.AdvanceReceipts)
-        {
-            if (!a.IsService || a.AdvanceTax.Amount == 0m) continue; // goods advances are de-taxed — no 11A/11B
-            // 🔴 A11 review (census 6.23): the advance belongs to the registration whose receipt voucher collected
-            // it — another registration's advance must not appear in, or add tax to, this return's 11A/11B.
-            if (scope is { } s
-                && (company.FindVoucher(a.ReceiptVoucherId) is not { } rv || GstReportSupport.RegistrationOf(rv) != s))
-                continue;
-            if (InWindow(a.ReceiptVoucherId)) Accumulate(received, a);
-            if (InWindow(a.AdjustedAgainstInvoiceVoucherId)) Accumulate(adjusted, a);
-            // A Rule-51 REFUND reverses the advance: net it back out in the refund period exactly like an adjustment
-            // (11B), so a refunded advance's 11A − 11B collapses to 0 and reconciles with the zero ledger balance
-            // (finding #1). Without this the 11A liability stays reported forever though the books say 0.
-            if (InWindow(a.RefundVoucherId)) Accumulate(adjusted, a);
-        }
+        foreach (var e in AdvanceEvents(company, from, to, registrationId))
+            Accumulate(e.Received ? received : adjusted, e.Advance);
 
         var t11a = received
             .OrderBy(kv => kv.Key.Rate).ThenBy(kv => kv.Key.Inter)
@@ -750,16 +726,74 @@ public sealed record Gstr1(
         return (t11a, t11b);
     }
 
+    /// <summary>One event of a taxed service advance inside a return window: its receipt (Table 11A,
+    /// <paramref name="Received"/> true) or its adjustment against an invoice or Rule-51 refund (Table 11B), with the
+    /// voucher the event is dated by (the receipt, the ADJUSTING INVOICE, or the refund voucher).</summary>
+    public readonly record struct AdvanceEvent(GstAdvanceReceipt Advance, Guid VoucherId, bool Received);
+
+    /// <summary>
+    /// The advance events <see cref="BuildAdvanceTables"/> groups into Tables 11A / 11B, one by one. Wave 18 track nd
+    /// (census 6.12, T2-211): GSTR-9 Table 4F and the annual computation's advance section read the SAME events, so the
+    /// annual figure and its voucher drill cannot drift from the year's GSTR-1. Goods advances (de-taxed) never appear;
+    /// the registration filter follows the RECEIPT voucher, as the A11 review below settled.
+    /// </summary>
+    public static IEnumerable<AdvanceEvent> AdvanceEvents(Company company, DateOnly from, DateOnly to, Guid? registrationId)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        if (company.AdvanceReceipts.Count == 0) yield break;
+
+        // Normalised exactly as PostedDirectionalVouchers and BuildTable9B do it.
+        var scope = registrationId is { } req ? (Guid?)(req == Guid.Empty ? GstRegistration.PrimaryId : req) : null;
+
+        bool InWindow(Guid? voucherId)
+        {
+            if (voucherId is not { } vid || company.FindVoucher(vid) is not { } v) return false;
+            if (v.Date < from) return false;
+            var type = company.FindVoucherType(v.TypeId);
+            return type is not null && LedgerBalances.CountsAsOf(v, to, type.BaseType);
+        }
+
+        foreach (var a in company.AdvanceReceipts.ToList())
+        {
+            if (!a.IsService || a.AdvanceTax.Amount == 0m) continue; // goods advances are de-taxed — no 11A/11B
+            // 🔴 A11 review (census 6.23): the advance belongs to the registration whose receipt voucher collected
+            // it — another registration's advance must not appear in, or add tax to, this return's 11A/11B.
+            if (scope is { } s
+                && (company.FindVoucher(a.ReceiptVoucherId) is not { } rv || GstReportSupport.RegistrationOf(rv) != s))
+                continue;
+            if (InWindow(a.ReceiptVoucherId)) yield return new AdvanceEvent(a, a.ReceiptVoucherId, true);
+            if (InWindow(a.AdjustedAgainstInvoiceVoucherId))
+                yield return new AdvanceEvent(a, a.AdjustedAgainstInvoiceVoucherId!.Value, false);
+            // A Rule-51 REFUND reverses the advance: net it back out in the refund period exactly like an adjustment
+            // (11B), so a refunded advance's 11A − 11B collapses to 0 and reconciles with the zero ledger balance
+            // (finding #1). Without this the 11A liability stays reported forever though the books say 0.
+            if (InWindow(a.RefundVoucherId)) yield return new AdvanceEvent(a, a.RefundVoucherId!.Value, false);
+        }
+    }
+
     /// <summary>
     /// The Table-4B outward-RCM-supply value (Phase 9 slice 2; RQ-7) — Σ the outward supply value of vouchers whose
     /// sales/expense ledger carries an <b>outward</b> reverse-charge flag (the recipient pays the tax, so the invoice bears
     /// none). Reads posted amounts only. A company with no such supply yields <c>Money.Zero</c> (byte-identical, ER-13).
     /// </summary>
     private static Money ComputeRcm4BOutwardValue(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId = null) =>
+        new(Rcm4BOutwardDocuments(company, from, to, registrationId).Sum(d => d.SignedValue));
+
+    /// <summary>One document of GSTR-1 Table 4B: an outward supply on which the recipient pays reverse charge, or a
+    /// note against one, with its signed value (a credit note negative).</summary>
+    public readonly record struct Rcm4BDocument(Voucher Voucher, VoucherBaseType BaseType, decimal SignedValue);
+
+    /// <summary>
+    /// The documents <see cref="Rcm4BOutwardValue"/> sums, one by one (wave 18 track nd, census 6.12, T2-211). GSTR-9
+    /// Table 5C reads the supplies and Tables 5H / 5I the credit and debit notes off this same list, so the annual
+    /// return foots to the year's GSTR-1 Table 4B by construction. A document whose value nets to zero is left out.
+    /// </summary>
+    public static IEnumerable<Rcm4BDocument> Rcm4BOutwardDocuments(
         Company company, DateOnly from, DateOnly to, Guid? registrationId = null)
     {
-        if (!company.GstEnabled) return Money.Zero;
-        var total = 0m;
+        ArgumentNullException.ThrowIfNull(company);
+        if (!company.GstEnabled) yield break;
         foreach (var (voucher, type) in GstReportSupport.PostedDirectionalVouchers(company, from, to, GstTaxDirection.Output, registrationId))
         {
             // A Credit Note against an outward RCM supply REDUCES the 4B value (it nets the original supply down),
@@ -768,11 +802,12 @@ public sealed record Gstr1(
             // Routed through the one helper, for the reason in GstReportSupport.SignOf: this expression is right here
             // and was copied onto inward sweeps where it silently did nothing.
             var sign = (decimal)GstReportSupport.SignOf(company, voucher, type.BaseType);
+            var total = 0m;
             foreach (var line in voucher.Lines)
                 if (company.FindLedger(line.LedgerId)?.SalesPurchaseGst is { ReverseChargeApplicable: true })
                     total += sign * line.Amount.Amount;
+            if (total != 0m) yield return new Rcm4BDocument(voucher, type.BaseType, total);
         }
-        return new Money(total);
     }
 
     /// <summary>Projects the HSN accumulators to filed rows, ordered by HSN (shared by Table 12 and the inward

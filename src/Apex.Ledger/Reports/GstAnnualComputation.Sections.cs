@@ -15,12 +15,18 @@ public enum GstAnnualCategory
     B2B,
     /// <summary>Supplies to an overseas party on which tax was charged.</summary>
     ExportWithPayment,
+    /// <summary>Table 4D — supplies to a party typed SEZ on which IGST was charged (wave 18 nd, T2-212).</summary>
+    SezWithPayment,
+    /// <summary>Table 4E — supplies to a party typed deemed export (T2-212).</summary>
+    DeemedExport,
     // ---- Table 4G
     /// <summary>Inward supplies on which this registration pays the tax on reverse charge.</summary>
     InwardReverseCharge,
     // ---- Table 5 — outward supplies on which tax is not payable
     /// <summary>Supplies to an overseas party on which no tax was charged.</summary>
     ExportWithoutPayment,
+    /// <summary>Table 5B — supplies to a party typed SEZ on which no tax was charged (T2-212).</summary>
+    SezWithoutPayment,
     /// <summary>Exempt supplies.</summary>
     Exempted,
     /// <summary>Nil-rated supplies, including a supply rated at an explicit 0%.</summary>
@@ -30,6 +36,8 @@ public enum GstAnnualCategory
     /// <summary>OURS: Table 5 value whose masters do not declare it exempt, nil-rated or non-GST — no tax was posted on it.</summary>
     UntaxedRateNotResolved,
     // ---- Table 6 — ITC availed
+    /// <summary>Table 6E — ITC on a purchase flagged as an import of goods (T2-212).</summary>
+    ImportOfGoods,
     /// <summary>ITC on an import of services.</summary>
     ImportOfServices,
     /// <summary>ITC on any other inward supply liable to reverse charge.</summary>
@@ -54,6 +62,11 @@ public enum GstAnnualCategory
     ReversalSection17_5,
     /// <summary>Every other reversal.</summary>
     ReversalOther,
+    // ---- Table 4F and Table 5C (wave 18 nd, T2-211)
+    /// <summary>Advances on which tax has been paid but invoice has not been issued (net of adjustments and refunds).</summary>
+    AdvancesTaxPaid,
+    /// <summary>Outward supplies on which the recipient pays reverse charge, with their credit and debit notes.</summary>
+    OutwardReverseCharge,
 }
 
 /// <summary>The document behind a contribution: the supply itself, or the credit / debit note against it.</summary>
@@ -181,11 +194,14 @@ public static partial class GstAnnualComputation
             case GstAnnualSection.ItcReversed:
                 ReadAdjustments(company, from, to, registrationId, section, Sink);
                 break;
+            case GstAnnualSection.Advances: ReadAdvances(company, from, to, registrationId, Sink); break;
+            case GstAnnualSection.OutwardReverseCharge: ReadOutwardReverseCharge(company, from, to, registrationId, Sink); break;
         }
 
         return acc
             .Select(kv => new GstAnnualContribution(kv.Value.Voucher.Id, kv.Value.Voucher.Date, kv.Key.Item2, kv.Key.Item3,
-                BreakupKeyOf(company, kv.Value.Voucher, section, kv.Value.Acc.Figures), kv.Value.Acc.Figures))
+                kv.Value.Acc.BreakupKey ?? BreakupKeyOf(company, kv.Value.Voucher, section, kv.Value.Acc.Figures),
+                kv.Value.Acc.Figures))
             .Where(c => !c.Figures.IsZero)
             .ToList();
     }
@@ -254,7 +270,7 @@ public static partial class GstAnnualComputation
     /// <summary>True for the three Liability sections.</summary>
     public static bool HasBreakup(GstAnnualSection section) =>
         section is GstAnnualSection.OutwardTaxable or GstAnnualSection.InwardReverseCharge
-            or GstAnnualSection.OutwardNotTaxable;
+            or GstAnnualSection.OutwardNotTaxable or GstAnnualSection.Advances or GstAnnualSection.OutwardReverseCharge;
 
     /// <summary>The heading of a section's breakup.</summary>
     public static string BreakupHeadingOf(GstAnnualSection section) =>
@@ -274,18 +290,22 @@ public static partial class GstAnnualComputation
     public static IReadOnlyList<GstAnnualCategory> CategoriesOf(GstAnnualSection section) => section switch
     {
         GstAnnualSection.OutwardTaxable =>
-            [GstAnnualCategory.B2C, GstAnnualCategory.B2B, GstAnnualCategory.ExportWithPayment],
+            [GstAnnualCategory.B2C, GstAnnualCategory.B2B, GstAnnualCategory.ExportWithPayment,
+             GstAnnualCategory.SezWithPayment, GstAnnualCategory.DeemedExport],
         GstAnnualSection.InwardReverseCharge => [GstAnnualCategory.InwardReverseCharge],
         GstAnnualSection.OutwardNotTaxable =>
-            [GstAnnualCategory.ExportWithoutPayment, GstAnnualCategory.Exempted, GstAnnualCategory.NilRated,
+            [GstAnnualCategory.ExportWithoutPayment, GstAnnualCategory.SezWithoutPayment, GstAnnualCategory.Exempted,
+             GstAnnualCategory.NilRated,
              GstAnnualCategory.NonGst, GstAnnualCategory.UntaxedRateNotResolved],
         GstAnnualSection.ItcAvailed =>
-            [GstAnnualCategory.ImportOfServices, GstAnnualCategory.ReverseChargeItc, GstAnnualCategory.IsdItc,
-             GstAnnualCategory.AllOtherItc],
+            [GstAnnualCategory.ImportOfGoods, GstAnnualCategory.ImportOfServices, GstAnnualCategory.ReverseChargeItc,
+             GstAnnualCategory.IsdItc, GstAnnualCategory.AllOtherItc],
         GstAnnualSection.ItcReclaimed => [GstAnnualCategory.ReclaimedItc],
         GstAnnualSection.ItcReversed =>
             [GstAnnualCategory.ReversalRule37, GstAnnualCategory.ReversalRule39, GstAnnualCategory.ReversalRule42,
              GstAnnualCategory.ReversalRule43, GstAnnualCategory.ReversalSection17_5, GstAnnualCategory.ReversalOther],
+        GstAnnualSection.Advances => [GstAnnualCategory.AdvancesTaxPaid],
+        GstAnnualSection.OutwardReverseCharge => [GstAnnualCategory.OutwardReverseCharge],
         _ => [],
     };
 
@@ -299,6 +319,11 @@ public static partial class GstAnnualComputation
             GstAnnualCategory.B2B => ("B2B supplies to registered persons", "to registered persons"),
             GstAnnualCategory.ExportWithPayment => ("Exports with payment of tax", "for export on payment of tax"),
             GstAnnualCategory.ExportWithoutPayment => ("Exports without payment of tax", "for export without payment of tax"),
+            GstAnnualCategory.SezWithPayment => ("SEZ supplies with payment of tax", "for SEZ supplies with payment of tax"),
+            GstAnnualCategory.DeemedExport => ("Deemed exports", "for deemed exports"),
+            GstAnnualCategory.SezWithoutPayment =>
+                ("SEZ supplies without payment of tax", "for SEZ supplies without payment of tax"),
+            GstAnnualCategory.ImportOfGoods => ("Import of goods (including supplies from SEZs)", string.Empty),
             GstAnnualCategory.Exempted => ("Exempted supplies", "for exempted supplies"),
             GstAnnualCategory.NilRated => ("Nil rated supplies", "for nil rated supplies"),
             GstAnnualCategory.NonGst => ("Non-GST supplies", "for non-GST supplies"),
@@ -316,6 +341,10 @@ public static partial class GstAnnualComputation
             GstAnnualCategory.ReversalRule43 => ("Capital goods being used for exempted supplies (Rule 43)", string.Empty),
             GstAnnualCategory.ReversalSection17_5 => ("Ineligible credit (Section 17(5))", string.Empty),
             GstAnnualCategory.ReversalOther => ("Other reversals", string.Empty),
+            GstAnnualCategory.AdvancesTaxPaid =>
+                ("Advances on which tax has been paid but invoice has not been issued", string.Empty),
+            GstAnnualCategory.OutwardReverseCharge =>
+                ("Outward supplies subject to reverse charge", "for outward supplies subject to reverse charge"),
             _ => (category.ToString(), string.Empty),
         };
         return kind switch
@@ -458,6 +487,12 @@ public static partial class GstAnnualComputation
             return (GstAnnualVoucherStatus.NotRelevant, "GST set-off or payment");
         if (v.Lines.Any(l => l.Gst is not null))
             return (GstAnnualVoucherStatus.Uncertain, "Tax on this voucher type is not carried to this return");
+        // OURS (wave 18 nd, T2-211): the journal that releases an advance's tax when the advance is adjusted. GSTR-1
+        // Table 11B, and so Table 4F, counts that adjustment on the INVOICE the advance record names, where this
+        // computation lists it; the release journal itself moves no figure of the return.
+        if (company.FindLedgerByName(GstService.AdvanceTaxSuspenseLedgerName) is { } suspense
+            && v.Lines.Any(l => l.LedgerId == suspense.Id && l.Side == DrCr.Credit))
+            return (GstAnnualVoucherStatus.NotRelevant, "Releases the tax on an advance: counted under 4F on the invoice it adjusts");
         if (v.Lines.Any(l => company.FindLedger(l.LedgerId)?.GstClassification is not null))
             return (GstAnnualVoucherStatus.Uncertain, "Posts to a GST ledger without GST details");
         return (GstAnnualVoucherStatus.NotRelevant, "No GST in this voucher");
@@ -475,11 +510,24 @@ public static partial class GstAnnualComputation
         v.PartyId is Guid pid ? company.FindLedger(pid)?.PartyGst : null;
 
     /// <summary>An overseas party is an export and a party with no GSTIN is B2C — the two tests the e-invoice and GSTR-1
-    /// already use. SEZ and deemed-export supplies are not told apart from B2B: the party master has no such flag.</summary>
+    /// already use. Since v75 (T2-212) a party typed SEZ is 4D when IGST was posted, and one typed deemed export is 4E.
+    /// 🔴 A supply to an SEZ is inter-State (IGST Act s.7(5)); CGST / SGST posted on one is never stated as 4D — it stays
+    /// in B2B, where GSTR-1 filed it.
+    /// 🔴 Verifier fix (wave 18 nd verify): the type counts only for a party registered <b>Regular</b>. The vendor page
+    /// (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, read by content 2026-12-21)
+    /// draws <i>SEZ supplies with payment of tax</i> from "Regular and Unknown (with or without GSTIN) with party type set
+    /// to SEZ", <i>Deemed exports</i> likewise, and <i>B2C supplies to unregistered persons</i> from "Unregistered or
+    /// Consumer or Unknown (without GSTIN)". We have no Unknown type, so an Unregistered / Consumer party typed SEZ or
+    /// deemed export is B2C, never 4D / 4E.</summary>
     private static GstAnnualCategory TaxableCategoryOf(Company company, Voucher v)
     {
         var party = PartyGstOf(company, v);
         if (GstReportSupport.IsOverseasStateCode(party?.StateCode)) return GstAnnualCategory.ExportWithPayment;
+        if (party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez }
+            && GstReportSupport.PostedForwardRouting(v) == true)
+            return GstAnnualCategory.SezWithPayment;
+        if (party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.DeemedExport })
+            return GstAnnualCategory.DeemedExport;
         return party is { IsB2C: false } ? GstAnnualCategory.B2B : GstAnnualCategory.B2C;
     }
 
@@ -491,6 +539,10 @@ public static partial class GstAnnualComputation
         if (total == 0m) return [];
         if (GstReportSupport.IsOverseasStateCode(PartyGstOf(company, v)?.StateCode))
             return [(GstAnnualCategory.ExportWithoutPayment, total)];
+        // v75 (T2-212): an untaxed supply to a party typed SEZ is Table 5B, whatever its masters declare. Only a party
+        // registered Regular (vendor: "Registration type - Regular with party type set to SEZ"; verifier fix, wave 18 nd).
+        if (PartyGstOf(company, v) is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez })
+            return [(GstAnnualCategory.SezWithoutPayment, total)];
 
         var parts = new SortedDictionary<GstAnnualCategory, decimal>();
         void Add(GstAnnualCategory category, decimal value)
@@ -571,7 +623,8 @@ public static partial class GstAnnualComputation
     private static string BreakupKeyOf(Company company, Voucher v, GstAnnualSection section, GstAnnualFigures figures) =>
         section switch
         {
-            GstAnnualSection.OutwardTaxable or GstAnnualSection.OutwardNotTaxable => PlaceOfSupplyOf(company, v),
+            GstAnnualSection.OutwardTaxable or GstAnnualSection.OutwardNotTaxable or GstAnnualSection.OutwardReverseCharge
+                => PlaceOfSupplyOf(company, v),
             GstAnnualSection.InwardReverseCharge => figures.Igst.Amount != 0m ? InterStateKey : IntraStateKey,
             _ => string.Empty,
         };

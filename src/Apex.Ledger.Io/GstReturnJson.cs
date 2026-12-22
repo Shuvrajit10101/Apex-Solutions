@@ -138,8 +138,23 @@ public static class GstReturnJson
             Tbl4RcmCess = MoneyCodec.ToPaisa(r.Table4RcmCess),
             Tbl4TaxableValue = MoneyCodec.ToPaisa(r.Table4TaxableValue),
             Tbl4TotalTax = MoneyCodec.ToPaisa(r.Table4TotalTax),
+            Tbl4FValue = MoneyCodec.ToPaisa(r.Table4FAdvanceValue),
+            Tbl4FCgst = MoneyCodec.ToPaisa(r.Table4FCgst),
+            Tbl4FSgst = MoneyCodec.ToPaisa(r.Table4FSgst),
+            Tbl4FIgst = MoneyCodec.ToPaisa(r.Table4FIgst),
             Tbl5Exempt = MoneyCodec.ToPaisa(r.Table5ExemptNilNonGst),
+            Tbl5CRcm = MoneyCodec.ToPaisa(r.Table5CRcmOutwardValue),
+            Tbl5HCredit = MoneyCodec.ToPaisa(r.Table5HCreditNotes),
+            Tbl5IDebit = MoneyCodec.ToPaisa(r.Table5IDebitNotes),
             Tbl5NTurnover = MoneyCodec.ToPaisa(r.Table5NTurnover),
+            Tbl4DValue = MoneyCodec.ToPaisa(r.Table4DSezValue),
+            Tbl4DIgst = MoneyCodec.ToPaisa(r.Table4DSezIgst),
+            Tbl4EValue = MoneyCodec.ToPaisa(r.Table4EDeemedExportValue),
+            Tbl4ECgst = MoneyCodec.ToPaisa(r.Table4EDeemedExportCgst),
+            Tbl4ESgst = MoneyCodec.ToPaisa(r.Table4EDeemedExportSgst),
+            Tbl4EIgst = MoneyCodec.ToPaisa(r.Table4EDeemedExportIgst),
+            Tbl5BValue = MoneyCodec.ToPaisa(r.Table5BSezValue),
+            Tbl6EIgst = MoneyCodec.ToPaisa(r.Table6EImportOfGoodsIgst),
             Tbl6Cgst = MoneyCodec.ToPaisa(r.Table6Cgst),
             Tbl6Sgst = MoneyCodec.ToPaisa(r.Table6Sgst),
             Tbl6Igst = MoneyCodec.ToPaisa(r.Table6Igst),
@@ -219,6 +234,8 @@ public static class GstReturnJson
             Applicable = r.Applicable,
             Tbl5ABooksTurnoverPaisa = MoneyCodec.ToPaisa(r.Table5ABooksTurnover),
             Tbl5QReturnTurnoverPaisa = MoneyCodec.ToPaisa(r.Table5QReturnTurnover),
+            Tbl5CAdvancesEndPaisa = MoneyCodec.ToPaisa(r.Table5CUnadjustedAdvancesEnd),
+            Tbl5IAdvancesBeginningPaisa = MoneyCodec.ToPaisa(r.Table5IUnadjustedAdvancesBeginning),
             Tbl5RUnreconciledTurnoverPaisa = MoneyCodec.ToPaisa(r.Table5RUnreconciledTurnover),
             Tbl9TaxPerReturnPaisa = MoneyCodec.ToPaisa(r.Table9TaxPerReturn),
             Tbl9TaxPerBooksPaisa = MoneyCodec.ToPaisa(r.Table9TaxPerBooks),
@@ -569,8 +586,42 @@ public static class GstReturnJson
         [JsonPropertyName("tbl4g_rcm_cess_paisa")] public long Tbl4RcmCess { get; init; }
         [JsonPropertyName("tbl4n_taxable_value_paisa")] public long Tbl4TaxableValue { get; init; }
         [JsonPropertyName("tbl4_total_tax_paisa")] public long Tbl4TotalTax { get; init; }
+        // Wave 18 nd (T2-211): Table 4F and Tables 5C / 5H / 5I. Each key is written only when non-zero, so a book with
+        // neither an advance nor an outward reverse-charge supply emits the same bytes it did before these rows existed.
+        [JsonPropertyName("tbl4f_adv_value_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4FValue { get; init; }
+        [JsonPropertyName("tbl4f_adv_cgst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4FCgst { get; init; }
+        [JsonPropertyName("tbl4f_adv_sgst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4FSgst { get; init; }
+        [JsonPropertyName("tbl4f_adv_igst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4FIgst { get; init; }
         [JsonPropertyName("tbl5_exempt_paisa")] public long Tbl5Exempt { get; init; }
+        [JsonPropertyName("tbl5c_rcm_outward_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl5CRcm { get; init; }
+        [JsonPropertyName("tbl5h_credit_notes_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl5HCredit { get; init; }
+        [JsonPropertyName("tbl5i_debit_notes_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl5IDebit { get; init; }
         [JsonPropertyName("tbl5n_turnover_paisa")] public long Tbl5NTurnover { get; init; }
+        // Wave 18 nd (T2-212): the parts of Tables 4 / 5 / 6 a v75 party type or import flag names. Written only when
+        // non-zero, so a book with neither emits the bytes it did before (ER-13).
+        [JsonPropertyName("tbl4d_sez_value_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4DValue { get; init; }
+        [JsonPropertyName("tbl4d_sez_igst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4DIgst { get; init; }
+        [JsonPropertyName("tbl4e_dexp_value_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4EValue { get; init; }
+        [JsonPropertyName("tbl4e_dexp_cgst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4ECgst { get; init; }
+        [JsonPropertyName("tbl4e_dexp_sgst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4ESgst { get; init; }
+        [JsonPropertyName("tbl4e_dexp_igst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4EIgst { get; init; }
+        [JsonPropertyName("tbl5b_sez_value_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl5BValue { get; init; }
+        [JsonPropertyName("tbl6e_impg_igst_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl6EIgst { get; init; }
         [JsonPropertyName("tbl6_itc_cgst_paisa")] public long Tbl6Cgst { get; init; }
         [JsonPropertyName("tbl6_itc_sgst_paisa")] public long Tbl6Sgst { get; init; }
         [JsonPropertyName("tbl6_itc_igst_paisa")] public long Tbl6Igst { get; init; }
@@ -808,6 +859,11 @@ public static class GstReturnJson
         [JsonPropertyName("applicable")] public bool Applicable { get; init; }
         [JsonPropertyName("tbl5a_books_turnover_paisa")] public long Tbl5ABooksTurnoverPaisa { get; init; }
         [JsonPropertyName("tbl5q_return_turnover_paisa")] public long Tbl5QReturnTurnoverPaisa { get; init; }
+        // Wave 18 nd (T2-211): written only when non-zero, so a book with no advance is byte-identical.
+        [JsonPropertyName("tbl5c_unadjusted_advances_end_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl5CAdvancesEndPaisa { get; init; }
+        [JsonPropertyName("tbl5i_unadjusted_advances_beginning_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl5IAdvancesBeginningPaisa { get; init; }
         [JsonPropertyName("tbl5r_unreconciled_turnover_paisa")] public long Tbl5RUnreconciledTurnoverPaisa { get; init; }
         [JsonPropertyName("tbl9_tax_per_return_paisa")] public long Tbl9TaxPerReturnPaisa { get; init; }
         [JsonPropertyName("tbl9_tax_per_books_paisa")] public long Tbl9TaxPerBooksPaisa { get; init; }

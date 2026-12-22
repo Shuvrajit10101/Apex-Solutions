@@ -909,3 +909,22 @@ public enum GstDetailSource
     /// </summary>
     StockItemFirst = 1,
 }
+
+/// <summary>
+/// The kind of party a GST party ledger is, beyond its registration type (wave 18 nd, census 6.12, T2-212; schema v75).
+/// Vendor (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, last updated 2026-04-15,
+/// opened by content 2026-12-21): the annual computation's rows are drawn for a registration type "with party type set to
+/// Deemed Export, Embassy/UN Body or SEZ". Whether an SEZ supply is with or without payment of tax is read off the
+/// voucher (IGST posted or not), not stored here. Embassy / UN Body is not modelled. Stored as its integer value.
+/// </summary>
+public enum GstPartyType
+{
+    /// <summary>An ordinary party (the default; every pre-v75 party).</summary>
+    NotApplicable = 0,
+
+    /// <summary>A Special Economic Zone unit or developer. A supply to it is inter-State (IGST Act s.7(5)).</summary>
+    Sez = 1,
+
+    /// <summary>A recipient of deemed exports (CGST Act s.147).</summary>
+    DeemedExport = 2,
+}

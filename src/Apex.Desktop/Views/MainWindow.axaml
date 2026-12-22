@@ -4346,6 +4346,10 @@
                                 <StackPanel Spacing="4">
                                   <TextBlock Text="GST Summary" FontWeight="Bold" FontSize="12"
                                              Foreground="{StaticResource BrandNavy}"/>
+                                  <!-- Wave 18 nd (T2-212, v75): a Purchase recording an import of goods (GSTR-9 6E). -->
+                                  <CheckBox Name="ImportOfGoodsBox" IsVisible="{Binding ShowImportOfGoods}"
+                                            IsChecked="{Binding IsImportOfGoods, Mode=TwoWay}"
+                                            Content="Import of goods (IGST paid on the bill of entry)" FontSize="12"/>
                                   <Grid ColumnDefinitions="*,Auto,24,*,Auto">
                                     <!-- Left column: Taxable + CGST -->
                                     <TextBlock Grid.Column="0" Text="Taxable Value ₹" VerticalAlignment="Center"/>
@@ -6471,6 +6475,25 @@
                                                 SelectedItem="{Binding PartyRegistrationType, Mode=TwoWay}">
                                         <ComboBox.ItemTemplate>
                                           <DataTemplate x:DataType="vm:GstRegistrationTypeOption">
+                                            <TextBlock Text="{Binding Display}"/>
+                                          </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                      </ComboBox>
+                                    </Grid>
+                                    <!-- Wave 18 nd (T2-212, v75): the party type, SEZ / Deemed Export. -->
+                                    <Grid>
+                                      <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="LedGstL"/>
+                                        <ColumnDefinition Width="*"/>
+                                      </Grid.ColumnDefinitions>
+                                      <TextBlock Grid.Column="0" Text="Party type" FontWeight="SemiBold" Margin="0,0,10,0" TextTrimming="CharacterEllipsis"
+                                                 VerticalAlignment="Center" FontSize="12.5"
+                                                 Foreground="{StaticResource BrandNavy}"/>
+                                      <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" Name="PartyGstPartyTypeBox"
+                                                ItemsSource="{Binding PartyTypes}"
+                                                SelectedItem="{Binding PartyType, Mode=TwoWay}">
+                                        <ComboBox.ItemTemplate>
+                                          <DataTemplate x:DataType="vm:GstPartyTypeOption">
                                             <TextBlock Text="{Binding Display}"/>
                                           </DataTemplate>
                                         </ComboBox.ItemTemplate>

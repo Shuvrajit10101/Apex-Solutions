@@ -1571,6 +1571,11 @@ public sealed record PartyGstDto
     // Phase 9 slice 2 (RQ-3): reverse-charge qualifiers. Default false ⇒ byte-identical to a v38 party (ER-13).
     public bool IsPromoter { get; init; }
     public bool IsBodyCorporate { get; init; }
+    /// <summary>v75 (T2-212): the GST party type name (<c>Sez</c> / <c>DeemedExport</c>); <c>null</c> for an ordinary
+    /// party, and then no key is written, so every existing export is byte-identical (ER-13).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? PartyType { get; init; }
 }
 
 public sealed record StockItemGstDto
@@ -1767,6 +1772,12 @@ public sealed record VoucherDto
     [System.Text.Json.Serialization.JsonIgnore(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsAccountingInvoice { get; init; }
+
+    /// <summary>v75 (T2-212): the purchase records an import of goods (GSTR-9 Table 6E). Written only when true, for
+    /// the reason <see cref="IsAccountingInvoice"/> gives (ER-13).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsImportOfGoods { get; init; }
 
     public IReadOnlyList<EntryLineDto> Lines { get; init; } = [];
     public IReadOnlyList<VoucherInventoryLineDto> InventoryLines { get; init; } = [];

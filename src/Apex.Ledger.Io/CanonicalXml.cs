@@ -718,7 +718,8 @@ public static class CanonicalXml
     private static XElement BuildPartyGst(PartyGstDto p) => new("partyGst",
         Attr("registrationType", p.RegistrationType), Opt("gstin", p.Gstin), Opt("stateCode", p.StateCode),
         // Phase 9 slice 2: reverse-charge qualifiers (emitted only when true so an off party is byte-identical, ER-13).
-        OptTrue("isPromoter", p.IsPromoter), OptTrue("isBodyCorporate", p.IsBodyCorporate));
+        OptTrue("isPromoter", p.IsPromoter), OptTrue("isBodyCorporate", p.IsBodyCorporate),
+        Opt("partyType", p.PartyType));   // v75 (T2-212): omitted for an ordinary party (ER-13)
 
     private static XElement BuildStockItemGst(string name, StockItemGstDto s) => new(name,
         Opt("hsnSac", s.HsnSac), Attr("taxability", s.Taxability),
@@ -809,7 +810,8 @@ public static class CanonicalXml
             // v48 (numbering S5): counterparty reference — omitted when null so an unset voucher is byte-identical.
             Opt("referenceNo", v.ReferenceNo), Opt("referenceDate", v.ReferenceDate),
             // v49: the accounting-invoice (service-invoice) flag — omitted when false (ER-13).
-            OptTrue("isAccountingInvoice", v.IsAccountingInvoice));
+            OptTrue("isAccountingInvoice", v.IsAccountingInvoice),
+            OptTrue("isImportOfGoods", v.IsImportOfGoods));   // v75 (T2-212) — omitted when false (ER-13)
         var lines = new XElement("lines");
         foreach (var l in v.Lines) lines.Add(BuildEntryLine(l));
         el.Add(lines);
@@ -1809,6 +1811,7 @@ public static class CanonicalXml
         RegistrationType = Str(e, "registrationType")!, Gstin = Str(e, "gstin"), StateCode = Str(e, "stateCode"),
         // Phase 9 slice 2: reverse-charge qualifiers (absent ⇒ false, ER-13).
         IsPromoter = Bool(e, "isPromoter"), IsBodyCorporate = Bool(e, "isBodyCorporate"),
+        PartyType = Str(e, "partyType"),   // v75 (T2-212): absent ⇒ an ordinary party
     };
 
     private static StockItemGstDto ReadStockItemGst(XElement e) => new()
@@ -1901,6 +1904,7 @@ public static class CanonicalXml
         ApplicableUpto = Str(e, "applicableUpto"),
         ReferenceNo = Str(e, "referenceNo"), ReferenceDate = Str(e, "referenceDate"),
         IsAccountingInvoice = Bool(e, "isAccountingInvoice"),
+        IsImportOfGoods = Bool(e, "isImportOfGoods"),
         Lines = (e.Element("lines")?.Elements("line") ?? Enumerable.Empty<XElement>()).Select(ReadEntryLine).ToList(),
         InventoryLines = (e.Element("inventoryLines")?.Elements("inventoryLine") ?? Enumerable.Empty<XElement>())
             .Select(ReadVoucherInventoryLine).ToList(),

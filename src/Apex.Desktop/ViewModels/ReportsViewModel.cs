@@ -9887,10 +9887,39 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Line("4  Inward reverse charge — SGST/UTGST", ret.Table4RcmSgst);
         Line("4  Inward reverse charge — IGST", ret.Table4RcmIgst);
         Line("4  Inward reverse charge — Cess", ret.Table4RcmCess);
+        // Wave 18 nd (T2-211): Table 4F, shown when the year has an unadjusted advance (Gstr9ReportViewModel mirrors it).
+        if (ret.Table4FAdvanceValue.Amount != 0m || ret.Table4FTotalTax.Amount != 0m)
+        {
+            Line("4F  Advances, invoice not issued — taxable value", ret.Table4FAdvanceValue);
+            Line("4F  Advances, invoice not issued — CGST", ret.Table4FCgst);
+            Line("4F  Advances, invoice not issued — SGST/UTGST", ret.Table4FSgst);
+            Line("4F  Advances, invoice not issued — IGST", ret.Table4FIgst);
+        }
+        // Wave 18 nd (T2-212): the parts of Table 4 a party typed SEZ or deemed export names (already in the figures above).
+        if (ret.Table4DSezValue.Amount != 0m || ret.Table4DSezIgst.Amount != 0m)
+        {
+            Line("4D  of which supplies to SEZ on payment of tax — taxable value", ret.Table4DSezValue);
+            Line("4D  of which supplies to SEZ on payment of tax — IGST", ret.Table4DSezIgst);
+        }
+        if (ret.Table4EDeemedExportValue.Amount != 0m)
+        {
+            Line("4E  of which deemed exports — taxable value", ret.Table4EDeemedExportValue);
+            Line("4E  of which deemed exports — tax",
+                new Money(ret.Table4EDeemedExportCgst.Amount + ret.Table4EDeemedExportSgst.Amount + ret.Table4EDeemedExportIgst.Amount));
+        }
         Line("4  Total tax payable", ret.Table4TotalTax, total: true);
 
         // Part II Table 5 — outward on which tax is NOT payable.
         Line("5  Exempt / nil-rated / non-GST outward", ret.Table5ExemptNilNonGst);
+        // Wave 18 nd (T2-211): Tables 5C / 5H / 5I, shown when the year has an outward reverse-charge supply.
+        if (ret.Table5CRcmOutwardValue.Amount != 0m || ret.Table5HCreditNotes.Amount != 0m || ret.Table5IDebitNotes.Amount != 0m)
+        {
+            Line("5C  Supplies on which the recipient pays reverse charge", ret.Table5CRcmOutwardValue);
+            Line("5H  Credit notes on those supplies (−)", ret.Table5HCreditNotes);
+            Line("5I  Debit notes on those supplies (+)", ret.Table5IDebitNotes);
+        }
+        if (ret.Table5BSezValue.Amount != 0m)
+            Line("5B  of which supplies to SEZ without payment of tax", ret.Table5BSezValue);
         Line("5  Total turnover", ret.Table5NTurnover, total: true);
 
         // Part III Table 6 — ITC availed.
@@ -9899,6 +9928,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Line("6  ITC availed — IGST", ret.Table6Igst);
         Line("6  ITC availed — Cess", ret.Table6Cess);
         Line("6  ITC reclaimed", ret.Table6HReclaimed);
+        if (ret.Table6EImportOfGoodsIgst.Amount != 0m)
+            Line("6E  of which import of goods — IGST", ret.Table6EImportOfGoodsIgst);
         Line("6  Total ITC availed", ret.Table6ItcAvailed, total: true);
 
         // Part III Table 7 — ITC reversed, by rule.
@@ -10053,6 +10084,13 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
         // Part A Table 5 — gross-turnover reconciliation.
         Line("5  Turnover as per books", stmt.Table5ABooksTurnover);
+        // Wave 18 nd (T2-211): the two advance adjustments of Table 5, shown when the books hold an advance.
+        if (stmt.Table5CUnadjustedAdvancesEnd.Amount != 0m || stmt.Table5IUnadjustedAdvancesBeginning.Amount != 0m)
+        {
+            Line("5C  Unadjusted advances at the end of the year (+)", stmt.Table5CUnadjustedAdvancesEnd);
+            Line("5I  Unadjusted advances at the beginning of the year (−)", stmt.Table5IUnadjustedAdvancesBeginning);
+            Line("5P  Turnover after adjustments", stmt.Table5PAdjustedTurnover);
+        }
         Line("5  Turnover as per returns", stmt.Table5QReturnTurnover);
         Line("5  Unreconciled turnover", stmt.Table5RUnreconciledTurnover, total: true);
 

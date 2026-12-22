@@ -36,6 +36,18 @@ public sealed record Gstr9c(
     public Money Table5ABooksTurnover { get; init; }
     /// <summary>5Q — turnover as declared in the annual return (GSTR-9 Table 5N total turnover).</summary>
     public Money Table5QReturnTurnover { get; init; }
+    /// <summary>5C — "Unadjusted advances at the end of the Financial Year (+)" (official form, CBIC CGST Rules Part B
+    /// forms, 01-06-2021): the taxed service advances received on or before the year end and neither adjusted nor
+    /// refunded by it (wave 18 nd, T2-211). Read off the advance register, not off GSTR-9.</summary>
+    public Money Table5CUnadjustedAdvancesEnd { get; init; }
+    /// <summary>5I — "Unadjusted Advances at the beginning of the Financial Year (-)": the same register as of the day
+    /// before the year starts.</summary>
+    public Money Table5IUnadjustedAdvancesBeginning { get; init; }
+
+    /// <summary>5P — annual turnover after the adjustments this product can state (5A + 5C − 5I). The other adjustment
+    /// rows of the form (unbilled revenue, deemed supply, discounts, …) have no source in the books and are not built.</summary>
+    public Money Table5PAdjustedTurnover => new(Table5ABooksTurnover.Amount
+        + Table5CUnadjustedAdvancesEnd.Amount - Table5IUnadjustedAdvancesBeginning.Amount);
 
     // ---- Part III Tables 9–11 — reconciliation of rate-wise tax liability. ----
     /// <summary>Tax payable as per GSTR-9 (Table 9 payable = Table 4 total tax).</summary>
@@ -53,8 +65,9 @@ public sealed record Gstr9c(
 
     // ---- The unreconciled-difference lines — COMPUTED AND SHOWN, never forced to zero. ----
 
-    /// <summary>5R — the unreconciled gross-turnover difference (5A books − 5Q return). Reported, never forced to zero.</summary>
-    public Money Table5RUnreconciledTurnover => new(Table5ABooksTurnover.Amount - Table5QReturnTurnover.Amount);
+    /// <summary>5R — the unreconciled gross-turnover difference (5P books after adjustments − 5Q return; 5P is 5A on a
+    /// book with no advances). Reported, never forced to zero.</summary>
+    public Money Table5RUnreconciledTurnover => new(Table5PAdjustedTurnover.Amount - Table5QReturnTurnover.Amount);
 
     /// <summary>Table 11 — the unreconciled tax difference (return − books). Reported, never forced to zero.</summary>
     public Money Table11UnreconciledTax => new(Table9TaxPerReturn.Amount - Table9TaxPerBooks.Amount);
@@ -104,6 +117,15 @@ public sealed record Gstr9c(
         // Table 11 / 12F reported the return itself as an unreconciled difference. So an opposite-side leg is
         // SUBTRACTED when — and only when — the voucher posting it is a return note; the Rule-88A set-off (Journal)
         // and the PMT-06 cash discharge (Payment) are not return notes and stay excluded exactly as before.
+        //
+        // 🔴 WAVE 18 nd (T2-211) — THE RELEASE OF AN ADVANCE'S TAX IS AN ACCRUAL REVERSAL TOO. A taxed advance posts
+        // Cr Output on its receipt (AdvanceReceiptService.BuildAdvanceReceipt); when the advance is adjusted against an
+        // invoice or refunded, the release pair posts Dr Output / Cr "Output Tax on Advances". The pure directional sum
+        // kept the receipt's Cr and dropped the release's Dr, so the books anchor counted an adjusted advance's tax AND
+        // the invoice's own tax, and Table 11 reported the advance tax as unreconciled (measured −1,933.33 on
+        // Gstr9AdvanceAndRcmOutwardReloadTests' book, whose true answer is 0). A voucher that CREDITS the suspense is
+        // that release, so its opposite-side Output leg is subtracted exactly as a return note's is.
+        var advanceSuspense = company.FindLedgerByName(GstService.AdvanceTaxSuspenseLedgerName);
         decimal LegSum(Domain.Ledger ledger, DrCr side)
         {
             var sum = 0m;
@@ -112,7 +134,9 @@ public sealed record Gstr9c(
                 if (v.Date < fyFrom) continue;
                 var type = company.FindVoucherType(v.TypeId);
                 if (type is null || !LedgerBalances.CountsAsOf(v, fyTo, type.BaseType)) continue;
-                var isReturnNote = VoucherEffects.IsReturnNote(type.BaseType);
+                var isReturnNote = VoucherEffects.IsReturnNote(type.BaseType)
+                    || (advanceSuspense is not null
+                        && v.Lines.Any(l => l.LedgerId == advanceSuspense.Id && l.Side == DrCr.Credit));
                 foreach (var line in v.Lines)
                 {
                     if (line.LedgerId != ledger.Id) continue;
@@ -146,11 +170,40 @@ public sealed record Gstr9c(
         {
             Table5ABooksTurnover = books.TotalIncome,      // 5A — audited P&L revenue (the books anchor)
             Table5QReturnTurnover = g9.Table5NTurnover,    // 5Q — GSTR-9 total turnover
+            Table5CUnadjustedAdvancesEnd = new Money(UnadjustedAdvancesAsOf(company, fyTo, registrationId)),
+            Table5IUnadjustedAdvancesBeginning = new Money(UnadjustedAdvancesAsOf(company, fyFrom.AddDays(-1), registrationId)),
             Table9TaxPerReturn = g9.Table4TotalTax,        // tax per GSTR-9 (Table 9 payable)
             Table9TaxPerBooks = new Money(booksTax),       // tax per books (Output-ledger postings)
             Table12ABooksItc = new Money(booksItc),        // 12A — ITC per books (Input-ledger closings)
             Table12EReturnItc = g9.NetItc,                 // 12E — net ITC per GSTR-9 (6 − 7)
         };
+    }
+
+    /// <summary>
+    /// The taxed service advances outstanding at the close of <paramref name="asOf"/>: received by then (the receipt
+    /// voucher counts as of that day) and neither adjusted against an invoice nor refunded by then. Taxed advances only,
+    /// because those are the advances GSTR-9 Table 4F (and so 5N) carries; a de-taxed goods advance is in neither side.
+    /// Scoped by the RECEIPT voucher's registration, as GSTR-1 Table 11A is.
+    /// </summary>
+    internal static decimal UnadjustedAdvancesAsOf(Company company, DateOnly asOf, Guid? registrationId)
+    {
+        if (company.AdvanceReceipts.Count == 0) return 0m;
+        var scope = registrationId is { } req ? (Guid?)(req == Guid.Empty ? GstRegistration.PrimaryId : req) : null;
+        bool CountsBy(Guid? voucherId) =>
+            voucherId is { } id && company.FindVoucher(id) is { } v && v.Date <= asOf
+            && company.FindVoucherType(v.TypeId) is { } t && LedgerBalances.CountsAsOf(v, asOf, t.BaseType);
+
+        var sum = 0m;
+        foreach (var a in company.AdvanceReceipts)
+        {
+            if (!a.IsService || a.AdvanceTax.Amount == 0m) continue;
+            if (scope is { } s && (company.FindVoucher(a.ReceiptVoucherId) is not { } rv
+                                   || GstReportSupport.RegistrationOf(rv) != s)) continue;
+            if (!CountsBy(a.ReceiptVoucherId)) continue;
+            if (CountsBy(a.AdjustedAgainstInvoiceVoucherId) || CountsBy(a.RefundVoucherId)) continue;
+            sum += a.AdvanceAmount.Amount;
+        }
+        return sum;
     }
 
     /// <summary>The not-applicable 9C, named for the registration it was asked for — see

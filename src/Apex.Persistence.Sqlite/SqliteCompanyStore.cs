@@ -1946,6 +1946,34 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             version = 74;
         }
 
+        // v74 → v75 (T2-212, wave 18 track nd): the GST party type on ledgers and the import-of-goods flag on vouchers.
+        // Additive, DEFAULT 0, and it back-fills NOTHING (ER-13). See Schema.MigrateV74ToV75Steps.
+        if (version == 74)
+        {
+            using var tx = _connection.BeginTransaction();
+            foreach (var (table, sql) in Schema.MigrateV74ToV75Steps)
+            {
+                using var probe = _connection.CreateCommand();
+                probe.Transaction = tx;
+                probe.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $t;";
+                probe.Parameters.AddWithValue("$t", table);
+                if (Convert.ToInt64(probe.ExecuteScalar()) == 0) continue;
+                using var mig = _connection.CreateCommand();
+                mig.Transaction = tx;
+                mig.CommandText = sql;
+                mig.ExecuteNonQuery();
+            }
+            using (var bump = _connection.CreateCommand())
+            {
+                bump.Transaction = tx;
+                bump.CommandText = "UPDATE schema_version SET version = $v;";
+                bump.Parameters.AddWithValue("$v", 75);
+                bump.ExecuteNonQuery();
+            }
+            tx.Commit();
+            version = 75;
+        }
+
         if (version != Schema.CurrentVersion)
             throw new InvalidOperationException(
                 $"Database schema version {version} is not supported by this adapter (expected {Schema.CurrentVersion}). " +
@@ -2857,7 +2885,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                    bank_account_number, bank_branch, bank_ifsc,
                    cheque_adjust_top_tmm, cheque_adjust_left_tmm, print_company_name_on_cheque,
                    vat_applicable, vat_tax_rate_bp, party_vat_tin, party_cst_number, party_vat_dealer_type,
-                   is_transporter
+                   is_transporter, party_gst_party_type
             FROM ledgers WHERE company_id = $cid ORDER BY rowid;
             """;
         cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
@@ -3024,8 +3052,10 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
     {
         var promoter = r.GetInt64(52) != 0;
         var bodyCorporate = r.GetInt64(53) != 0;
-        // Present iff any of reg-type / gstin / state / v39 RCM qualifier is set.
-        if (r.IsDBNull(22) && r.IsDBNull(23) && r.IsDBNull(24) && !promoter && !bodyCorporate) return null;
+        var partyType = (GstPartyType)(int)r.GetInt64(76);   // v75 (T2-212); 0 on every pre-v75 ledger (ER-13)
+        // Present iff any of reg-type / gstin / state / v39 RCM qualifier / v75 party type is set.
+        if (r.IsDBNull(22) && r.IsDBNull(23) && r.IsDBNull(24) && !promoter && !bodyCorporate
+            && partyType == GstPartyType.NotApplicable) return null;
         return new PartyGstDetails
         {
             RegistrationType = r.IsDBNull(22) ? GstRegistrationType.Unregistered : (GstRegistrationType)(int)r.GetInt64(22),
@@ -3034,6 +3064,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             // v39 (Phase 9 slice 2): reverse-charge qualifiers (default off).
             IsPromoter = promoter,
             IsBodyCorporate = bodyCorporate,
+            PartyType = partyType,
         };
     }
 
@@ -5416,7 +5447,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             Guid? PartyId, bool Cancelled, bool Optional, bool PostDated, DateOnly? ApplicableUpto,
             string? ReferenceNo, DateOnly? ReferenceDate, bool IsAccountingInvoice,
             CstDeclarationForm? CstFormType, string? CstFormSeriesNumber, string? CstFormNumber,
-            DateOnly? CstFormDate, Guid? GstRegistrationId)>();
+            DateOnly? CstFormDate, Guid? GstRegistrationId, bool IsImportOfGoods)>();
 
         using (var cmd = _connection.CreateCommand())
         {
@@ -5424,7 +5455,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 SELECT id, type_id, number, date, narration, party_id, cancelled, optional, post_dated,
                        applicable_upto, reference_no, reference_date, is_accounting_invoice,
                        cst_form_type, cst_form_series_no, cst_form_number, cst_form_date,
-                       gst_registration_id
+                       gst_registration_id, import_of_goods
                 FROM vouchers WHERE company_id = $cid ORDER BY rowid;
                 """;
             cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
@@ -5456,7 +5487,9 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                     // v61 (census 6.23): the registration the voucher was recorded under (column 17). NULL on
                     // every pre-v61 voucher, which MEANS the company's own first registration — see
                     // Voucher.GstRegistrationId. Read verbatim; nothing is defaulted to a registration here.
-                    r.IsDBNull(17) ? (Guid?)null : Guid.Parse(r.GetString(17))));
+                    r.IsDBNull(17) ? (Guid?)null : Guid.Parse(r.GetString(17)),
+                    // v75 (T2-212): the import-of-goods flag; 0 on every pre-v75 voucher (ER-13).
+                    r.GetInt64(18) != 0));
             }
         }
 
@@ -5487,6 +5520,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             voucher.CstFormSeriesNumber = h.CstFormSeriesNumber;
             voucher.CstFormNumber = h.CstFormNumber;
             voucher.CstFormDate = h.CstFormDate;
+            voucher.IsImportOfGoods = h.IsImportOfGoods;   // v75 (T2-212)
             // v61 (census 6.23): the GST registration this voucher was recorded under. Set after construction for
             // the same reason as the CST block — it selects which return the voucher folds into, not whether the
             // posting is valid.
@@ -6928,7 +6962,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                      bank_account_number, bank_branch, bank_ifsc,
                      cheque_adjust_top_tmm, cheque_adjust_left_tmm, print_company_name_on_cheque,
                      vat_applicable, vat_tax_rate_bp, party_vat_tin, party_cst_number, party_vat_dealer_type,
-                     is_transporter)
+                     is_transporter, party_gst_party_type)
                 VALUES ($id, $cid, $name, $gid, $ob, $od, $alias, $pre, $bbb, $dcp, $cca, $ecp, $cbn,
                         $ien, $irate, $iper, $ion, $iapp, $icf, $istyle, $irm, $ird, $curid,
                         $pgreg, $pgstin, $pgstate, $sphsn, $sptax, $sprate, $spsup, $gthead, $gtdir, $moa, $dpl,
@@ -6940,7 +6974,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                         $climit, $ccheckdays, $coverridepd,
                         $bankacct, $bankbranch, $bankifsc, $chqadjtop, $chqadjleft, $chqprintcoy,
                         $vatap, $vatrate, $pvattin, $pcstno, $pvatdealer,
-                        $istransporter);
+                        $istransporter, $pgptype);
                 """;
             cmd.Parameters.AddWithValue("$id", l.Id.ToString("D"));
             cmd.Parameters.AddWithValue("$cid", c.Id.ToString("D"));
@@ -7063,6 +7097,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             cmd.Parameters.AddWithValue("$pvatdealer",
                 l.PartyVatDealerType is { } pvd ? (int)pvd : (object)DBNull.Value);
             cmd.Parameters.AddWithValue("$istransporter", l.IsTransporter ? 1 : 0);   // v73 (T2-188)
+            cmd.Parameters.AddWithValue("$pgptype", (int)(l.PartyGst?.PartyType ?? GstPartyType.NotApplicable));   // v75 (T2-212)
             cmd.ExecuteNonQuery();
         }
 
@@ -9005,9 +9040,9 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                     (id, company_id, type_id, number, date, narration, party_id, cancelled, optional, post_dated,
                      applicable_upto, reference_no, reference_date, is_accounting_invoice,
                      cst_form_type, cst_form_series_no, cst_form_number, cst_form_date,
-                     gst_registration_id)
+                     gst_registration_id, import_of_goods)
                 VALUES ($id, $cid, $tid, $num, $date, $narr, $party, $cancel, $opt, $pd, $au, $refno, $refdate, $acctinv,
-                        $cstform, $cstseries, $cstnum, $cstdate, $gstreg);
+                        $cstform, $cstseries, $cstnum, $cstdate, $gstreg, $impgoods);
                 """;
             cmd.Parameters.AddWithValue("$id", v.Id.ToString("D"));
             cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
@@ -9042,6 +9077,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 v.GstRegistrationId is { } vreg && vreg != GstRegistration.PrimaryId
                     ? vreg.ToString("D")
                     : (object)DBNull.Value);
+            cmd.Parameters.AddWithValue("$impgoods", v.IsImportOfGoods ? 1 : 0);   // v75 (T2-212)
             cmd.ExecuteNonQuery();
         }
 

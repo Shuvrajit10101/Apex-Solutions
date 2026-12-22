@@ -3841,8 +3841,21 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         voucher.GstRegistrationId = carryFrom is not null
             ? carryFrom.GstRegistrationId
             : _gstRegistrationId == GstRegistration.PrimaryId ? null : _gstRegistrationId;
+        // Wave 18 nd (T2-212, v75): the import-of-goods flag rides the same one stamping point, so every posting path
+        // (and every alteration, which re-opens the flag from the posted voucher) carries it. A Purchase only.
+        voucher.IsImportOfGoods = IsPurchaseInvoice && IsImportOfGoods;
         return voucher;
     }
+
+    /// <summary>
+    /// Wave 18 nd (census 6.12, T2-212; schema v75): this purchase records an <b>import of goods</b> — GSTR-9 Table 6E
+    /// "Import of goods (including supplies from SEZs)"; the vendor's nature of transaction "Imports Taxable (Goods)".
+    /// Shown on a GST Purchase; changes no posting, only where the ITC is reported.
+    /// </summary>
+    [ObservableProperty] private bool _isImportOfGoods;
+
+    /// <summary>True where <see cref="IsImportOfGoods"/> is offered: a Purchase on a GST company.</summary>
+    public bool ShowImportOfGoods => IsPurchaseInvoice && _company.GstEnabled;
 
     /// <summary>
     /// 🔴 <b>True while this screen holds keying that discarding it would DESTROY</b> — the predicate the shell's
@@ -4146,6 +4159,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 ReferenceNo = voucher.ReferenceNo ?? string.Empty;
                 ReferenceDateText = voucher.ReferenceDate is { } refDate ? ApexDate.Format(refDate) : string.Empty;
             }
+
+            // Wave 18 nd (T2-212, v75): the import-of-goods flag re-opens as it was posted.
+            IsImportOfGoods = voucher.IsImportOfGoods;
 
             if (_alteringPostedAsItemInvoice)
             {

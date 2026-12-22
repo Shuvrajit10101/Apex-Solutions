@@ -778,10 +778,32 @@ public static class SchemaDowngrade
     }
 
     /// <summary>
+    /// Reverses <see cref="Schema.MigrateV74ToV75Steps"/> (T2-212): removes <see cref="Schema.V75LedgerColumns"/> and
+    /// <see cref="Schema.V75VoucherColumns"/> and stamps <c>schema_version</c> back to <b>74</b>.
+    /// ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
+    /// <see cref="V74ToV73"/>.
+    ///
+    /// <para>Both tables go through <see cref="RebuildPreservingShape"/> (primary key, NOT NULLs, DEFAULTs, foreign keys
+    /// and indexes kept); neither has an <c>AUTOINCREMENT</c> key, which is the one shape that helper loses.</para>
+    ///
+    /// <para><b>WHAT IS LOST:</b> every party's SEZ / deemed-export type and every purchase's import-of-goods flag. No
+    /// posted figure moves: both only label a supply. A v74 reader files such a supply under B2B / all other ITC, which
+    /// is what v74 could express.</para>
+    /// </summary>
+    public static void V75ToV74(SqliteConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        RebuildPreservingShape(connection, "ledgers", Schema.V75LedgerColumns, "ledgers_v74");
+        RebuildPreservingShape(connection, "vouchers", Schema.V75VoucherColumns, "vouchers_v74");
+
+        Exec(connection, "UPDATE schema_version SET version = 74;");
+    }
+
+    /// <summary>
     /// Reverses <see cref="Schema.MigrateV73ToV74Steps"/> (T2-11): removes
     /// <see cref="Schema.V74VoucherInventoryLineColumns"/> and stamps <c>schema_version</c> back to <b>73</b>.
-    /// ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
-    /// <see cref="V73ToV72"/>.
+    /// ⚠️ Since v75 this is no longer the top rung — run <see cref="V75ToV74"/> first.
     ///
     /// <para>The v73 DDL is restated rather than rebuilt by <see cref="RebuildPreservingShape"/>, which would lose the
     /// table's <c>AUTOINCREMENT</c> (the trap <see cref="V46ToV45"/> documents); rows are copied with their ids.</para>

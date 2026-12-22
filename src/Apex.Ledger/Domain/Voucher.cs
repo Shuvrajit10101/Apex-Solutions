@@ -76,6 +76,14 @@ public sealed class Voucher
     /// </summary>
     public Guid? GstRegistrationId { get; set; }
 
+    /// <summary>
+    /// Wave 18 nd (census 6.12, T2-212; schema v75): this purchase records an <b>import of goods</b>, whose IGST was paid
+    /// at customs on the bill of entry. GSTR-9 Table 6E <i>"Import of goods (including supplies from SEZs)"</i> and the
+    /// annual computation's row of that name read it; nothing posts differently. Default false (ER-13). Settable like
+    /// <see cref="GstRegistrationId"/>, so the screens that rebuild a voucher on alteration carry it across.
+    /// </summary>
+    public bool IsImportOfGoods { get; set; }
+
     /// <summary>Vendor field <i>"Form Series Number"</i>
     /// (<c>help.tallysolutions.com/tally-prime/reports/forms-receivables-tally/</c>). <c>null</c> ⇒ the form is
     /// still pending — which is the whole point of the two reports.</summary>
