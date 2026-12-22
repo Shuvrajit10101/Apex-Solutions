@@ -62,7 +62,7 @@ public sealed class LoadBearingCitationContentTests
         new("plan.md",
             "GST one** — `src/Apex.Desktop/Services/VoucherPrintProjector",
             "VoucherPrintProjector.cs",
-            "StateText(company.Gst?.HomeStateCode)"),
+            "StateText(GstReportSupport.SupplierStateCodeOf(company, voucher))"),
 
         // ---- the correction that overturned "Company.State goes nowhere": the canonical round-trip carries it ----
         new("plan.md",
@@ -95,7 +95,7 @@ public sealed class LoadBearingCitationContentTests
         new("docs/w0-2-company-screen-grounding.md",
             "**unchanged; still never `company.State`.**",
             "VoucherPrintProjector.cs",
-            "StateText(company.Gst?.HomeStateCode)"),
+            "StateText(GstReportSupport.SupplierStateCodeOf(company, voucher))"),
         new("docs/w0-2-company-screen-grounding.md",
             "the party State rides on",
             "CanonicalXml.cs",
@@ -284,7 +284,7 @@ public sealed class LoadBearingCitationContentTests
         new("docs/w0-2-company-screen-grounding.md",
             "`SellerBlock`:",
             "VoucherPrintProjector.cs",
-            "private static InvoicePartyBlock SellerBlock(Company company)"),
+            "private static InvoicePartyBlock SellerBlock(Company company, Voucher voucher)"),
         new("docs/w0-2-company-screen-grounding.md",
             "MailingName falling back to Name",
             "VoucherPrintProjector.cs",
@@ -300,7 +300,7 @@ public sealed class LoadBearingCitationContentTests
         new("docs/w0-2-company-screen-grounding.md",
             "on the item pass,",
             "VoucherPrintProjector.cs",
-            "var ourBlock = SellerBlock(company);"),
+            "var ourBlock = SellerBlock(company, voucher);"),
         // T0-11 slice S3 — the CLAIM is unchanged ("SellerBlock is called on the service pass") and so is the
         // citation's job; only the calling EXPRESSION moved. The service pass used to stamp `Seller` from it
         // unconditionally, which is exactly the assumption S3 had to break: on a purchase accounting-invoice RECORD
@@ -310,7 +310,7 @@ public sealed class LoadBearingCitationContentTests
         new("docs/w0-2-company-screen-grounding.md",
             "on the service pass.",
             "VoucherPrintProjector.cs",
-            "var ourBlock = SellerBlock(company);"),
+            "var ourBlock = SellerBlock(company, voucher);"),
         new("docs/w0-2-company-screen-grounding.md",
             "returns `Array.Empty` on null/whitespace.",
             "VoucherPrintProjector.cs",
@@ -358,7 +358,7 @@ public sealed class LoadBearingCitationContentTests
         new("docs/w0-2-company-screen-grounding.md",
             "**not** from `company.State`.",
             "VoucherPrintProjector.cs",
-            "StateText(company.Gst?.HomeStateCode)"),
+            "StateText(GstReportSupport.SupplierStateCodeOf(company, voucher))"),
         new("docs/w0-2-company-screen-grounding.md",
             "routes through the shared `PostalAddressText`",
             "VoucherPrintProjector.cs",
