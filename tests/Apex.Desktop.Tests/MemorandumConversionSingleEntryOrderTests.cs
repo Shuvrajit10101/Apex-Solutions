@@ -199,4 +199,57 @@ public sealed class MemorandumConversionSingleEntryOrderTests
         }
         finally { Cleanup(w, dir); }
     }
+
+    /// <summary>
+    /// Wave 19 pc verify V1 — a type key pressed while the conversion screen is IN Single Entry. The canonical memo
+    /// (Dr Travel 2,000.01 / Cr Petty Cash 2,000.01): F4 makes it a Contra, Ctrl+H puts it in Single Entry (Account side
+    /// Dr, so Travel is the Account and nothing moves), then F5 makes it a Payment WITHOUT a mode change. The Payment's
+    /// Account side is Cr, so the Account must become Petty Cash and Travel must stay a debit. Y posts a Payment
+    /// crediting Petty Cash, read back off a fresh store.
+    /// <para>Before the fix the order was prepared only on a mode change, so the stamp re-sided Travel (line 0) to Cr
+    /// and Petty Cash to Dr, and Y posted the reversed Payment review R1 measured.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void A_type_key_pressed_in_Single_Entry_never_reverses_a_memo_line()
+    {
+        const string name = "Pc Verify SE Type Key Co";
+        var dir = NewDir();
+        MainWindow? w = null;
+        try
+        {
+            var memoId = Seed(dir, name, c => new List<EntryLine>
+            {
+                new(Id(c, "Travel Expenses"), new Money(2000.01m), DrCr.Debit),
+                new(Id(c, "Petty Cash"), new Money(2000.01m), DrCr.Credit),
+            });
+            (w, var vm) = OpenMemoAlteration(dir, name, memoId);
+            var e = vm.VoucherEntry!;
+            Key(w, PhysicalKey.F4);
+            Assert.Equal("Contra", e.Type.Name);
+            Key(w, PhysicalKey.H, RawInputModifiers.Control);
+            Assert.True(e.IsSingleEntry);
+            Key(w, PhysicalKey.F5);
+            Assert.Equal("Payment", e.Type.Name);
+            Assert.True(e.IsSingleEntry);
+            Assert.Equal("Petty Cash", e.SingleEntryAccount?.Name);
+            Assert.Equal(DrCr.Debit, e.Lines.Single(l => l.SelectedLedger?.Name == "Travel Expenses").Side);
+
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Key(w, PhysicalKey.Y);
+            Assert.Contains("converted to Payment", vm.Notice);
+            w.Close();
+            w = null;
+
+            var book = Reload(dir, name);
+            Assert.Null(book.FindVoucher(memoId));
+            var v = Assert.Single(book.Vouchers);
+            Assert.Equal("Payment", book.FindVoucherType(v.TypeId)!.Name);
+            EntryLine L(string ledger) => v.Lines.Single(l => l.LedgerId == Id(book, ledger));
+            Assert.Equal((DrCr.Credit, 2000.01m), (L("Petty Cash").Side, L("Petty Cash").Amount.Amount));
+            Assert.Equal((DrCr.Debit, 2000.01m), (L("Travel Expenses").Side, L("Travel Expenses").Amount.Amount));
+            Assert.Single(book.VoucherEditLog);
+        }
+        finally { Cleanup(w, dir); }
+    }
 }

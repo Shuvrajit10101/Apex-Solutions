@@ -3608,6 +3608,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // (AcceptMemorandumConversion). Nothing is posted here.
         _type = target;
         _memorandumConvertTarget = target;
+        // Wave 19 pc verify V1: Single Entry sits inside IsAsVoucherMode, so this key is taken IN Single Entry and the
+        // Account's side can flip (Contra Dr -> Payment Cr) with no mode change. Re-prepare the order for the NEW type
+        // before anything below can stamp, or line 0 keeps the old type's Account and every line is reversed.
+        PrepareConversionSingleEntry();
         VoucherNumber = _service.NextNumber(target.Id);   // the target series' next number, not the memo's
         Title = $"{target.Name} Voucher";
         BuildVoucherClassOptions();
