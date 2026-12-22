@@ -309,6 +309,8 @@ public enum Screen
     RunSetOff,
     PostItcReversal,
     RecordIsdCredit,
+    /// <summary>Wave 19 pd (T2-212 (6)): the GST liability adjustment Alt+J opens beside the GST Annual Computation.</summary>
+    RecordLiabilityAdjustment,
     Drc03Payment,
     ImportGstr2b,
     GenerateEInvoice,
@@ -720,6 +722,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Record-ISD-Credit action screen (census row 6.24), non-null only while that page is open.</summary>
     [ObservableProperty] private RecordIsdCreditViewModel? _recordIsdCredit;
 
+    /// <summary>Wave 19 pd (T2-212 (6)) — the GST liability adjustment screen, non-null only while it is open.</summary>
+    [ObservableProperty] private RecordLiabilityAdjustmentViewModel? _recordLiabilityAdjustment;
+
     /// <summary>The DRC-03 voluntary-payment action screen (census row 6.20), non-null only while that page is open.</summary>
     [ObservableProperty] private Drc03PaymentViewModel? _drc03Payment;
 
@@ -1036,7 +1041,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         && ItcGateReport is null && QrmpReport is null && GstAmendmentsReport is null
         && EInvoiceEWayStatusReport is null
         && ImsActions is null && RunSetOff is null && PostItcReversal is null && Drc03Payment is null
-        && RecordIsdCredit is null
+        && RecordIsdCredit is null && RecordLiabilityAdjustment is null
         && ImportGstr2b is null
         && GenerateEInvoice is null && GenerateEWayBill is null
         && NatureOfPaymentMaster is null && NatureOfGoodsMaster is null
@@ -1116,6 +1121,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     partial void OnRunSetOffChanged(RunSetOffViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnPostItcReversalChanged(PostItcReversalViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnRecordIsdCreditChanged(RecordIsdCreditViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
+    partial void OnRecordLiabilityAdjustmentChanged(RecordLiabilityAdjustmentViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnDrc03PaymentChanged(Drc03PaymentViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnImportGstr2bChanged(ImportGstr2bViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnGenerateEInvoiceChanged(GenerateEInvoiceViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
@@ -3935,7 +3941,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             if (page is null) continue;
             if (ReferenceEquals(page, Reports)) return false;
             // Wave 17 mc: the two posting screens Alt+J opens over the GST Annual Computation.
-            if (page is PostItcReversalViewModel or RecordIsdCreditViewModel) return true;
+            if (page is PostItcReversalViewModel or RecordIsdCreditViewModel or RecordLiabilityAdjustmentViewModel) return true;
             if (page is VoucherDetailViewModel or InventoryVoucherDetailViewModel or LedgerVouchersViewModel
                 or VoucherEntryViewModel or InventoryVoucherEntryViewModel or PosBillingViewModel)
                 return true;
@@ -8763,8 +8769,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>
     /// <b>Alt+J (Stat Adjustment) on the GST Annual Computation</b> (wave 17 mc, T2-200 (5), IV-523). Vendor, same page:
     /// <i>"You can press Alt+J (Stat Adjustment) from the report to record adjustment entries for GST liability or input
-    /// tax credit."</i> Offers the two adjustment screens this product has, each opened beside the report; what they post
-    /// is on the report when Esc returns to it. There is no screen for a LIABILITY adjustment.
+    /// tax credit."</i> Offers the adjustment screens, each opened beside the report; what they post is on the report when
+    /// Esc returns to it. Wave 19 pd (T2-212 (6)) adds the GST liability adjustment.
     /// </summary>
     public void OpenGstAnnualComputationStatAdjustment()
     {
@@ -8787,6 +8793,15 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             if (page.Registrations.FirstOrDefault(r => r.Id == registrationId) is { } own) page.SelectedRegistration = own;
             OpenDrillColumn(new GatewayColumn("Record ISD Credit", page), Screen.RecordIsdCredit,
                 "Record ISD Credit", () => RecordIsdCredit = page);
+        }, string.Empty, kind: MenuItemKind.Action));
+        // Wave 19 pd (T2-212 (6)): the GST liability adjustment, on the registration the report shows.
+        column.Add(new MenuItemViewModel("GST Liability Adjustment", () =>
+        {
+            PopMenuColumn(Screen.GstAnnualComputationMenu);
+            var page = new RecordLiabilityAdjustmentViewModel(Company, _storage, onChanged: RefreshGstAnnualComputationColumns)
+            { RegistrationId = registrationId };
+            OpenDrillColumn(new GatewayColumn("GST Liability Adjustment", page), Screen.RecordLiabilityAdjustment,
+                "GST Liability Adjustment", () => RecordLiabilityAdjustment = page);
         }, string.Empty, kind: MenuItemKind.Action));
         PushMenuColumn(column, Screen.GstAnnualComputationMenu);
     }
@@ -10497,6 +10512,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         RunSetOff = null;
         PostItcReversal = null;
         RecordIsdCredit = null;
+        RecordLiabilityAdjustment = null;
         Drc03Payment = null;
         ImportGstr2b = null;
         GenerateEInvoice = null;
@@ -14844,6 +14860,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case Screen.RecordIsdCredit:
                 RecordIsdCredit?.Record(); // Ctrl+A = record the form's ISD credit receipt
                 return;
+            case Screen.RecordLiabilityAdjustment:
+                RecordLiabilityAdjustment?.Record(); // Ctrl+A = post the GST liability adjustment (T2-212 (6))
+                return;
             case Screen.Drc03Payment:
                 Drc03Payment?.Post();      // Ctrl+A = file the form's DRC-03 (Rule 142(2)/142(3))
                 return;
@@ -15852,6 +15871,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case RecordIsdCreditViewModel ric:
                 RecordIsdCredit = ric;
                 return Screen.RecordIsdCredit;
+            case RecordLiabilityAdjustmentViewModel rla:
+                RecordLiabilityAdjustment = rla;
+                return Screen.RecordLiabilityAdjustment;
             // Census 4.9–4.16 — the pure-stock drill column, on the same rule as the accounting one beside it.
             // Without this arm ClearSubScreens would null the property on a pop and the surviving column would
             // render EMPTY while its GatewayColumn was still in the cascade.
