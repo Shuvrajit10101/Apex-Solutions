@@ -3390,3 +3390,35 @@ CGST / SGST-posted SEZ sale stays B2B (posting unchanged: `RoutingOf` is na's). 
 stored lists, the liability adjustment (`IV-577`); 5I is always 0 (GSTR-1 4B never carries an outward debit note).
 Docs: `IV-568..IV-577` (§2BE). Every downgrade chain in the tests re-baselined to start at `V75ToV74`. Report:
 `Apex-Review-Artifacts/w18-build-nd.json`.
+
+## 2026-12-22 — WAVE 18 LANDED AND GRADED (A12): ALL FOUR MERGED, **11.13 PROMOTED**, `C=89`
+
+**▶ LAND.** All four wave-18 PRs are merged into `main` (the first land run died 12-21 22:40 before merging; the relaunch
+finished it): `na` #241 (merge `c69ca80`), `nc` #243 (`3a6ead6`), `nb` #242 (`1f5f64c`), `nd` #244 (`024a9357`).
+**Schema v75** (`nd`: `ledgers.party_gst_party_type`, `vouchers.import_of_goods`). Gate on `main` `024a9357`, local and on
+ubuntu / windows / macOS, 0 failed, 0 skipped: **Io 910 / Ledger 3304 / Sqlite 512 / Desktop 5990**. Land records:
+`Apex-Review-Artifacts/w18land/land-*.md`.
+
+**▶ CENSUS (`docs/full-clone-census.md`, wave-18 block).** `awk` before `TOTAL rows=219 C=88 P=126 A=5 U=0 sum=219`,
+after `TOTAL rows=219 C=89 P=125 A=5 U=0 sum=219`. **11.13 PARTIAL -> COMPLETE**: its last clause (Enter on a purchase
+accounting invoice or TCS-bearing sale detail opens it in alteration) is built by `nc`; what still refuses is import-only
+or a moved master refused by name (`T2-229`). **Held PARTIAL:** 4.17 (builder proposed COMPLETE; refused: the conversion
+screen refuses the invoice views, Single Entry and F3, `IV-549` (a), `IV-550`, and the vendor says "make the necessary
+changes"), 5.1 (service GST advance receipt, a user ruling), 6.12 (`T2-212` (4)-(6)), 11.9 (*Send Outstanding Statements
+and Reminders* not compared). Notes only on 6.5, 6.8, 6.21, 6.23, 14.4. **6.5 is COMPLETE but `T2-223` and `T2-226` touch
+it; neither was measured, so no demotion, and the row says a confirming measurement demotes it.**
+
+**▶ T2 REGISTER.** **Closed:** `T2-199`, `T2-208`, `T2-209`, `T2-210`, `T2-211`, `T2-213`, `T2-214`, `T2-216`, `T2-220`;
+part (1) of `T2-217`. **Narrowed, open:** `T2-212` (Rule 39, Ctrl+J lists, liability adjustment), `T2-215` (with `T2-228`).
+**Filed:** `T2-222` **HIGH, pre-existing, filed figure** (a 0% item's value beside a taxed one is in no GSTR-3B box, so not
+in GSTR-9 Table 4 or 5); `T2-223` **HIGH, pre-existing** (item-invoice screen charges no GST on an additional ledger that
+declares a rate; vendor TCS page says it does; also the invoice print of that shape); `T2-224` MEDIUM (GSTR-3B 3.1(a) has
+no advance tax; GSTR-9 Table 9 exceeds 3B); `T2-225` MEDIUM (zero-tax SEZ service sale under LUT in no 3B bucket);
+`T2-226` MEDIUM (same-State SEZ sale posts CGST/SGST; read the law first); `T2-227` MEDIUM (old IGST-posted branch sales
+refused on alteration, no exception list, refusal does not name the registration); `T2-228` MEDIUM (memo conversion
+refuses invoice views, Single Entry, F3; holds 4.17); `T2-229` LOW (`IV-560` TCS moved-master asymmetry); `T2-230` LOW
+(import-of-goods ITC in 4(A)(5), party-country source, SEZ residuals); `T2-231` LOW (test gaps); `T2-232` LOW (other).
+
+**▶ NEXT.** Wave 19: `T2-222` and `T2-223` first (HIGH), then `T2-224`..`T2-226` (filed GST figures; read the law for
+`T2-226` before building). Cheapest row move: `T2-228` with `T2-215` (one clause holds 4.17). **v76 is the next free
+migration.** Evidence: `Apex-Review-Artifacts/w18land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
