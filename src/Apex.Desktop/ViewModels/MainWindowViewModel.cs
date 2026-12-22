@@ -7599,7 +7599,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // An ALTERATION cannot move between registrations (the attribution belongs to a filed return). Say so
         // instead of opening a picker whose every row would then be refused one keystroke later.
-        if (entry.IsAltering)
+        // Wave 19 pc (T2-228): a memorandum CONVERSION is not locked — it posts a fresh voucher of the target type.
+        if (entry.IsGstRegistrationLocked)
         {
             RaiseLifecycleNotice(VoucherEntryViewModel.RegistrationLockedOnAlterationRefusal);
             return;
