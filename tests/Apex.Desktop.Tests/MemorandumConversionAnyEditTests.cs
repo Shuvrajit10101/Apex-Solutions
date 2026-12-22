@@ -418,11 +418,13 @@ public sealed class MemorandumConversionAnyEditTests
     // ===================================================================== (4) the shape this conversion cannot take
 
     /// <summary>
-    /// F8 makes the memo a Sales; Ctrl+H moves the screen to the Item Invoice view. Ctrl+A is refused BY NAME (the item
-    /// invoice is named) and no question rises; the memo is untouched on a fresh store (IV-550).
+    /// F8 makes the memo a Sales; Ctrl+H moves the screen to the Item Invoice view. With nothing keyed on it, Ctrl+A is
+    /// refused BY NAME (the item invoice is named) and no question rises; the memo is untouched on a fresh store.
+    /// 🔴 Wave 19 pc (T2-228): the view itself is no longer refused (IV-550 superseded, IV-598) — an invoice keyed on it
+    /// converts (<c>MemorandumConversionViewsTests</c>); what is refused here is an EMPTY invoice, before the question.
     /// </summary>
     [AvaloniaFact]
-    public void An_item_invoice_view_is_refused_by_name_and_the_memo_survives()
+    public void An_empty_item_invoice_view_is_refused_by_name_and_the_memo_survives()
     {
         const string name = "Nb Item Shape Co";
         var dir = NewDir();

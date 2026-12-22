@@ -3702,11 +3702,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return null;
         }
 
-        // Wave 19 pc (T2-228): the whole-book guard. Each view's own accept unwinds what it did on its refusal exits;
-        // this snapshot is the backstop that holds the promise "a failure leaves the book unchanged" for every exit,
-        // including a tax or reverse-charge ledger an engine created on the way (as AcceptAlteration's own window).
+        // Wave 19 pc (T2-228): the whole-book guard. Each view's own accept removes its posted voucher on its refusal
+        // exits; this window holds the rest of "a failure leaves the book unchanged" for every view in ONE place: the
+        // retired memorandum and its log line go back, and a tax or reverse-charge ledger an engine created on the way
+        // is removed (as AcceptAlteration's own window does).
         var ledgersBefore = _company.Ledgers.Select(l => l.Id).ToHashSet();
-        var vouchersBefore = _company.Vouchers.Select(v => v.Id).ToHashSet();
         var undo = new Stack<Action>();
         var committed = false;
         _convertingMemorandumId = memoId;
@@ -3755,10 +3755,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             {
                 while (undo.Count > 0) undo.Pop().Invoke();
                 // Wave 19 pc backstop (T2-228): whatever exit was taken, the book goes back to what it was — the
-                // memorandum on it, no new voucher, no ledger an engine created on the way.
+                // memorandum and its log line on it, no ledger an engine created on the way.
                 RestoreRetiredMemorandum();
-                foreach (var stray in _company.Vouchers.Where(v => !vouchersBefore.Contains(v.Id)).ToList())
-                    _company.RemoveVoucher(stray);
                 UnwindLedgersCreatedSince(ledgersBefore);
             }
             _retiredMemorandum = null;
@@ -6426,13 +6424,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         // Wave 18 nb (census 4.17, T2-215) — a memorandum converted on its alteration screen leaves the book HERE, in
         // the same guarded window as the post and before the one save: the ConvertMemorandum log line is written and
-        // the memo removed, and the undo puts both back if the save below (or anything after the post) fails.
+        // the memo removed, and AcceptMemorandumConversion's backstop puts both back if the save below (or anything
+        // after the post) fails (wave 19 pc: one restore for every view, RestoreRetiredMemorandum).
         if (RetireConvertingMemorandum(posted.Id) is { } retireRefusal)
         {
             Message = retireRefusal;   // the undo stack unwinds the post
             return false;
         }
-        undo.Push(RestoreRetiredMemorandum);
 
         // The save is INSIDE the guarded window on purpose. A store refusal (a constraint violation, a locked/missing
         // file, a full disk) must never escape Accept as a raw exception: the finally unwinds every mutation above —
@@ -7810,7 +7808,6 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             }
             catch (Exception ex)
             {
-                RestoreRetiredMemorandum();   // wave 19 pc: a no-op unless this view was converting a memorandum
                 while (rcmDocUndo.Count > 0) rcmDocUndo.Pop()();
                 _company.RemoveVoucher(posted);
                 if (!SaveFailure.IsReportable(ex)) throw;
@@ -8906,7 +8903,6 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             }
             catch (Exception ex)
             {
-                RestoreRetiredMemorandum();   // wave 19 pc: a no-op unless this view was converting a memorandum
                 while (undoSection34.Count > 0) undoSection34.Pop()();
                 _company.RemoveVoucher(posted);
                 if (!SaveFailure.IsReportable(ex)) throw;

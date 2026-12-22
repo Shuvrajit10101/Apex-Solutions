@@ -1492,6 +1492,14 @@ public sealed class PartyOption
     public DomainLedger? Ledger { get; init; }
     public string Display { get; init; } = string.Empty;
     public bool IsNone => Ledger is null;
+
+    /// <summary>
+    /// Wave 19 pc — the text the app-wide type-to-select search (<c>PickerTextSearch</c>) reads off this option. The
+    /// search resolves an item by its <c>Name</c>, else by <c>ToString()</c>; an option has no <c>Name</c>, so without this
+    /// every party row searched as the class name and typing a party's name into the invoice party picker chose nothing
+    /// (measured by the wave-19 keyed conversion tests). The row shows <see cref="Display"/>, so it searches by it too.
+    /// </summary>
+    public override string ToString() => Display;
 }
 
 /// <summary>
