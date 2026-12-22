@@ -5111,8 +5111,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// 4.3(C) for the reclaim being reported inside 4(A)(5) as well as in 4(D)(1). The cash-only character of the
     /// 3.1(d) liability: CGST Act §2(82) + §49(4), quoted on <see cref="Gstr3b.OutwardAndRcmTaxCgst"/>.</para>
     ///
-    /// <para>🔴 <b>WHAT IS STILL NOT MODELLED IS SAID IN WORDS, NOT RENDERED AS A ZERO.</b> 3.1(b) zero-rated,
-    /// 3.1(e) non-GST, 3.1.1, 3.2, 4(A)(1), 4(A)(4), 4(D)(2), Table 5 and Table 5.1 have no figure in this book.
+    /// <para>🔴 <b>WHAT IS STILL NOT MODELLED IS SAID IN WORDS, NOT RENDERED AS A ZERO.</b> ~~3.1(b) zero-rated,~~
+    /// (3.1(b) is modelled from wave 19 pa, T2-225, and has its row) 3.1(e) non-GST, 3.1.1, 3.2, 4(A)(1), 4(A)(4), 4(D)(2), Table 5 and Table 5.1 have no figure in this book.
     /// A blank cell under a real caption reads as "nil" to an operator, which is the same failure in the other
     /// direction; so the unmodelled tables are named on an advisory line and given no row of their own. Census
     /// row 6.9 therefore stays <b>PARTIAL</b> — this slice removes the wrong figures, it does not complete the form.</para>
@@ -5134,16 +5134,23 @@ public sealed partial class ReportsViewModel : ViewModelBase
         });
         Rows.Add(new ReportRow
         {
+            // Wave 19 pa (T2-224 / T2-225): the form's cut, as filed — net advances in, zero-rated supplies out.
             Col1 = "(a) Outward taxable supplies (other than zero rated, nil rated and exempted)",
-            Col2 = IndianFormat.Amount(r.TaxableOutwardValue),
-            Col3 = IndianFormat.Amount(r.OutwardCgst),
-            Col4 = IndianFormat.Amount(r.OutwardSgst),
-            Col5 = IndianFormat.Amount(r.OutwardIgst),
+            Col2 = IndianFormat.Amount(r.Filed31aTaxableValue),
+            Col3 = IndianFormat.Amount(r.Filed31aCgst),
+            Col4 = IndianFormat.Amount(r.Filed31aSgst),
+            Col5 = IndianFormat.Amount(r.Filed31aIgst),
+        });
+        Rows.Add(new ReportRow
+        {
+            Col1 = "(b) Outward taxable supplies (zero rated)",
+            Col2 = IndianFormat.Amount(r.Filed31bTaxableValue),
+            Col5 = IndianFormat.Amount(r.ZeroRatedIgst),
         });
         Rows.Add(new ReportRow
         {
             Col1 = "(c) Other outward supplies (nil rated, exempted)",
-            Col2 = IndianFormat.Amount(r.ExemptNilNonGstOutward),
+            Col2 = IndianFormat.Amount(r.Filed31cValue),
         });
         Rows.Add(new ReportRow
         {
@@ -5155,10 +5162,12 @@ public sealed partial class ReportsViewModel : ViewModelBase
         });
         Rows.Add(new ReportRow
         {
-            Col1 = "Total tax payable  3.1(a) + 3.1(d)",
-            Col3 = IndianFormat.AmountAlways(r.OutwardAndRcmTaxCgst),
-            Col4 = IndianFormat.AmountAlways(r.OutwardAndRcmTaxSgst),
-            Col5 = IndianFormat.AmountAlways(r.OutwardAndRcmTaxIgst),
+            // Wave 19 pa: 3.1(b) charges tax too (a zero-rated supply on payment of IGST), and 3.1(a) now holds the
+            // net advance tax, so the total is the three rows' tax (Gstr3b.Filed31Tax*).
+            Col1 = "Total tax payable  3.1(a) + 3.1(b) + 3.1(d)",
+            Col3 = IndianFormat.AmountAlways(r.Filed31TaxCgst),
+            Col4 = IndianFormat.AmountAlways(r.Filed31TaxSgst),
+            Col5 = IndianFormat.AmountAlways(r.Filed31TaxIgst),
             Col6 = IndianFormat.Amount(r.RcmOutwardCess),
             IsTotal = true,
         });
@@ -5244,10 +5253,12 @@ public sealed partial class ReportsViewModel : ViewModelBase
         });
         Rows.Add(new ReportRow
         {
-            Col1 = "Payable other than reverse charge  3.1(a) − 4(C)",
-            Col3 = IndianFormat.AmountAlways(new Money(r.OutwardCgst.Amount - r.NetItcAvailableCgst.Amount)),
-            Col4 = IndianFormat.AmountAlways(new Money(r.OutwardSgst.Amount - r.NetItcAvailableSgst.Amount)),
-            Col5 = IndianFormat.AmountAlways(new Money(r.OutwardIgst.Amount - r.NetItcAvailableIgst.Amount)),
+            // Wave 19 pa: 3.1(a) + 3.1(b) as filed (the net advance tax is payable too; the zero-rated IGST is only moved).
+            Col1 = "Payable other than reverse charge  3.1(a) + 3.1(b) − 4(C)",
+            Col3 = IndianFormat.AmountAlways(new Money(r.Filed31aCgst.Amount - r.NetItcAvailableCgst.Amount)),
+            Col4 = IndianFormat.AmountAlways(new Money(r.Filed31aSgst.Amount - r.NetItcAvailableSgst.Amount)),
+            Col5 = IndianFormat.AmountAlways(new Money(
+                r.Filed31aIgst.Amount + r.ZeroRatedIgst.Amount - r.NetItcAvailableIgst.Amount)),
             IsTotal = true,
         });
         Rows.Add(new ReportRow
@@ -5264,7 +5275,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// <summary>The Table-3.1 tables this book does not model, named in words rather than shown as a blank row
     /// an operator would read as nil (census 6.9). Public so the test asserts the SHIPPED text, not a copy.</summary>
     public const string NotModelled31 =
-        "Not modelled in this book — 3.1(b) zero rated, 3.1(e) non-GST outward, 3.1.1 supplies u/s 9(5), " +
+        "Not modelled in this book — 3.1(e) non-GST outward (it is inside 3.1(c)), 3.1.1 supplies u/s 9(5), " +
         "3.2 inter-State supplies to unregistered / composition / UIN holders. These are NOT nil; they are absent.";
 
     /// <summary>The Table-4 / Table-5 rows this book does not model (census 6.9). See <see cref="NotModelled31"/>.

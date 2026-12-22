@@ -442,11 +442,15 @@ public static class GstReturnJson
             Fp = FinancialPeriod(to),
             RetPeriod = $"{from:yyyy-MM-dd}/{to:yyyy-MM-dd}",
 
-            Tbl3_1aTxvalPaisa = MoneyCodec.ToPaisa(r.TaxableOutwardValue),
-            Tbl3_1aCamtPaisa = MoneyCodec.ToPaisa(r.OutwardCgst),
-            Tbl3_1aSamtPaisa = MoneyCodec.ToPaisa(r.OutwardSgst),
-            Tbl3_1aIamtPaisa = MoneyCodec.ToPaisa(r.OutwardIgst),
-            Tbl3_1cNilExemptNonGstPaisa = MoneyCodec.ToPaisa(r.ExemptNilNonGstOutward),
+            // Wave 19 pa (T2-224 / T2-225): the FORM's cut — 3.1(a) carries the net advances and not the zero-rated
+            // supplies, 3.1(b) carries those, 3.1(c) the untaxed supplies other than zero-rated (Gstr3b.Filed31*).
+            Tbl3_1aTxvalPaisa = MoneyCodec.ToPaisa(r.Filed31aTaxableValue),
+            Tbl3_1aCamtPaisa = MoneyCodec.ToPaisa(r.Filed31aCgst),
+            Tbl3_1aSamtPaisa = MoneyCodec.ToPaisa(r.Filed31aSgst),
+            Tbl3_1aIamtPaisa = MoneyCodec.ToPaisa(r.Filed31aIgst),
+            Tbl3_1bTxvalPaisa = MoneyCodec.ToPaisa(r.Filed31bTaxableValue),
+            Tbl3_1bIamtPaisa = MoneyCodec.ToPaisa(r.ZeroRatedIgst),
+            Tbl3_1cNilExemptNonGstPaisa = MoneyCodec.ToPaisa(r.Filed31cValue),
             Tbl3_1dRcmCamtPaisa = MoneyCodec.ToPaisa(r.RcmOutwardCgst),
             Tbl3_1dRcmSamtPaisa = MoneyCodec.ToPaisa(r.RcmOutwardSgst),
             Tbl3_1dRcmIamtPaisa = MoneyCodec.ToPaisa(r.RcmOutwardIgst),
@@ -759,6 +763,13 @@ public static class GstReturnJson
         [JsonPropertyName("tbl3_1a_camt_paisa")] public long Tbl3_1aCamtPaisa { get; init; }
         [JsonPropertyName("tbl3_1a_samt_paisa")] public long Tbl3_1aSamtPaisa { get; init; }
         [JsonPropertyName("tbl3_1a_iamt_paisa")] public long Tbl3_1aIamtPaisa { get; init; }
+        // Wave 19 pa (T2-225): Table 3.1(b) "Outward taxable supplies (zero rated )" (FORM GSTR-3B, cbic-gst.gov.in Part B
+        // forms p.146). Key names are ours, as for every tbl* key here. Written only when non-zero, so a book with no
+        // export or SEZ supply emits the bytes it did before. No CGST / SGST key: a zero-rated supply on payment is IGST.
+        [JsonPropertyName("tbl3_1b_txval_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl3_1bTxvalPaisa { get; init; }
+        [JsonPropertyName("tbl3_1b_iamt_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl3_1bIamtPaisa { get; init; }
         [JsonPropertyName("tbl3_1c_nil_exempt_nongst_paisa")] public long Tbl3_1cNilExemptNonGstPaisa { get; init; }
         [JsonPropertyName("tbl3_1d_rcm_camt_paisa")] public long Tbl3_1dRcmCamtPaisa { get; init; }
         [JsonPropertyName("tbl3_1d_rcm_samt_paisa")] public long Tbl3_1dRcmSamtPaisa { get; init; }

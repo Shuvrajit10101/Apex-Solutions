@@ -443,11 +443,14 @@ public sealed partial class GstOfflineReturnsViewModel : ViewModelBase
     private void ProjectGstr3b(DateOnly from, DateOnly to)
     {
         var r = Gstr3b.Build(_company, from, to, ScopedRegistrationId);
-        Add("3.1(a) Taxable outward value", r.TaxableOutwardValue);
-        Add("3.1(a) CGST", r.OutwardCgst);
-        Add("3.1(a) SGST", r.OutwardSgst);
-        Add("3.1(a) IGST", r.OutwardIgst);
-        Add("3.1(c) Nil / exempt / non-GST", r.ExemptNilNonGstOutward);
+        // Wave 19 pa: the figures the emitted file carries (GstReturnJson.Gstr3b reads the same Filed31* members).
+        Add("3.1(a) Taxable outward value", r.Filed31aTaxableValue);
+        Add("3.1(a) CGST", r.Filed31aCgst);
+        Add("3.1(a) SGST", r.Filed31aSgst);
+        Add("3.1(a) IGST", r.Filed31aIgst);
+        Add("3.1(b) Zero-rated taxable value", r.Filed31bTaxableValue);
+        Add("3.1(b) IGST", r.ZeroRatedIgst);
+        Add("3.1(c) Nil / exempt / non-GST", r.Filed31cValue);
         Add("3.1(d) Reverse-charge CGST", r.RcmOutwardCgst);
         Add("3.1(d) Reverse-charge SGST", r.RcmOutwardSgst);
         Add("3.1(d) Reverse-charge IGST", r.RcmOutwardIgst);
