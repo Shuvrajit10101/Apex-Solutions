@@ -235,8 +235,9 @@ public sealed class VoucherClassLedgerGstTests : IDisposable
     }
 
     /// <summary>2 Pumps at 500.05 to a Pune buyer under the packing class that also rounds: packing 14.14 at its own 5%
-    /// (CGST / SGST 0.35 each), the pumps at 18% (90.01 each), and the round-off is taken LAST, on the invoice with that tax
-    /// in it: 1,000.10 + 14.14 + 180.02 + 0.70 = 1,194.96, rounded to 1,195.00 with 0.04 on Round Off.</summary>
+    /// (0.71, split CGST 0.36 / SGST 0.35 by the engine's own rule), the pumps at 18% (90.01 each), and the round-off is
+    /// taken LAST, on the invoice with that tax in it: 1,000.10 + 14.14 + 180.02 + 0.71 = 1,194.97, rounded to 1,195.00
+    /// with 0.03 on Round Off. Before: the packing bore no tax and the invoice rounded 1,194.26 down to 1,194.00.</summary>
     [AvaloniaFact]
     public void A_class_packing_ledger_at_another_rate_is_taxed_in_its_own_group_and_the_round_off_stays_last()
     {
@@ -246,11 +247,11 @@ public sealed class VoucherClassLedgerGstTests : IDisposable
         Assert.Equal(
             [
                 "Sales Cr 1000.10", "Pune Buyer Dr 1195.00", "Output CGST Cr 90.01", "Output SGST Cr 90.01",
-                "Output CGST Cr 0.35", "Output SGST Cr 0.35", "Packing Cr 14.14", "Round Off Cr 0.04",
+                "Output CGST Cr 0.36", "Output SGST Cr 0.35", "Packing Cr 14.14", "Round Off Cr 0.03",
             ],
             Legs(c, id));
-        Assert.Equal(["841370 1000.10 0.00 90.01 90.01", "998540 14.14 0.00 0.35 0.35"], Table12(c));
-        Assert.Equal("1014.24 0.00 90.36 90.36", Gstr3b31a(c));
+        Assert.Equal(["841370 1000.10 0.00 90.01 90.01", "998540 14.14 0.00 0.36 0.35"], Table12(c));
+        Assert.Equal("1014.24 0.00 90.37 90.36", Gstr3b31a(c));
         Assert.Equal(["Pump 841370 1000.10", "Packing 998540 14.14", "Grand 1195.00"], Printed(c, id));
     }
 
