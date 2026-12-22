@@ -230,7 +230,9 @@ public sealed class Gstr3bScreenTablesTests : IDisposable
         Assert.Contains(rows, r => r.Col1.StartsWith("(b) Outward taxable supplies (zero rated)", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, r => r.Col1.StartsWith("(e)", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, r => r.Col1.StartsWith("3.2", StringComparison.Ordinal));
-        Assert.DoesNotContain(rows, r => r.Col1.StartsWith("(A)(1)", StringComparison.Ordinal));
+        // 🔴 WAVE 19 pa (T2-230 (1)): "(A)(1)" was asserted absent here; 4(A)(1) import of goods is now a computed figure
+        // that enters 4(C), so the assertion is replaced by its opposite, as for (A)(4) below.
+        Assert.Contains(rows, r => r.Col1.StartsWith("(A)(1) ITC available — import of goods", StringComparison.Ordinal));
         // 🔴 REVIEW FIX (wave 46, track gstscope). "(A)(4)" USED TO BE ASSERTED ABSENT HERE and that assertion
         // became a test pinning the WRONG ANSWER the moment the ISD-receipt slice made 4(A)(4) a computed figure
         // that enters 4(C). It is replaced by its opposite — the row must EXIST — rather than deleted, because

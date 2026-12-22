@@ -201,8 +201,19 @@ public sealed record Gstr3b(
     /// <summary>Table 4(A)(5) "All other ITC" as reported, SGST/UTGST — see <see cref="ItcReportedAllOtherCgst"/>.</summary>
     public Money ItcReportedAllOtherSgst => new(ItcSgst.Amount + ItcReclaimed4D1Sgst.Amount);
 
-    /// <summary>Table 4(A)(5) "All other ITC" as reported, IGST — see <see cref="ItcReportedAllOtherCgst"/>.</summary>
-    public Money ItcReportedAllOtherIgst => new(ItcIgst.Amount + ItcReclaimed4D1Igst.Amount);
+    /// <summary>Table 4(A)(5) "All other ITC" as reported, IGST — see <see cref="ItcReportedAllOtherCgst"/>.
+    /// <para>Wave 19 pa (T2-230 (1)): LESS the import-of-goods IGST, which the form files in its own row 4(A)(1).</para></summary>
+    public Money ItcReportedAllOtherIgst => new(ItcIgst.Amount + ItcReclaimed4D1Igst.Amount - Itc4A1ImportOfGoodsIgst.Amount);
+
+    /// <summary>
+    /// <b>Table 4(A)(1) "Import of goods"</b>, IGST (wave 19 pa, T2-230 (1)): the IGST posted on a purchase flagged
+    /// <see cref="Voucher.IsImportOfGoods"/> (v75), signed as the ITC sweep signs it. It is a PART of <see cref="ItcIgst"/>
+    /// (GSTR-9 Table 6 and 6E read the whole), moved out of 4(A)(5) on the filed return. FORM GSTR-3B (cbic-gst.gov.in
+    /// Part B forms p.146) row "(1) Import of goods"; vendor (help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/,
+    /// read by content 2026-12-22): 4(A)(1) takes "Imports Taxable with Type of Supply as Goods". Zero on a book with no
+    /// flagged purchase.
+    /// </summary>
+    public Money Itc4A1ImportOfGoodsIgst { get; init; }
 
     /// <summary>
     /// <b>Table 4(C) "Net ITC Available (A) − (B)"</b>, CGST — the figure actually credited to the Electronic
@@ -218,6 +229,9 @@ public sealed record Gstr3b(
     /// <see cref="Itc4A4IsdCgst"/> and its siblings, which now enter this formula as the Annexure's
     /// <c>A4</c> term. <b>A1 (import of goods) remains structurally zero</b> — there is still no bill-of-entry
     /// capture — and is still omitted rather than rendered as a fabricated zero.</para>
+    /// <para>🔴 <b>Wave 19 pa (T2-230 (1)): A1 IS NO LONGER ZERO.</b> The v75 flag on a purchase (<see cref="Voucher.IsImportOfGoods"/>)
+    /// now puts that purchase's IGST in <see cref="Itc4A1ImportOfGoodsIgst"/>, which enters the IGST formula as <c>A1</c>; it
+    /// carries no CGST / SGST, so this CGST figure is unchanged.</para>
     /// </summary>
     public Money NetItcAvailableCgst => new(
         RcmItcOtherCgst.Amount + Itc4A4IsdCgst.Amount + ItcReportedAllOtherCgst.Amount
@@ -233,7 +247,8 @@ public sealed record Gstr3b(
     /// carries <b>A2</b> (<see cref="RcmItcImportIgst"/>): import of services is always IGST.
     /// </summary>
     public Money NetItcAvailableIgst => new(
-        RcmItcImportIgst.Amount + RcmItcOtherIgst.Amount + Itc4A4IsdIgst.Amount + ItcReportedAllOtherIgst.Amount
+        Itc4A1ImportOfGoodsIgst.Amount
+        + RcmItcImportIgst.Amount + RcmItcOtherIgst.Amount + Itc4A4IsdIgst.Amount + ItcReportedAllOtherIgst.Amount
         - ItcReversed4B1Igst.Amount - ItcReversed4B2Igst.Amount);
 
     /// <summary>
@@ -335,7 +350,8 @@ public sealed record Gstr3b(
 
         var zr = new ZeroRatedAcc();
         var (outCgst, outSgst, outIgst, taxable, exempt) = ReadSide(company, from, to, GstTaxDirection.Output, registrationId, zr);
-        var (itcCgst, itcSgst, itcIgst, _, _) = ReadSide(company, from, to, GstTaxDirection.Input, registrationId);
+        var imports = new ZeroRatedAcc();   // T2-230 (1): Igst = the import-of-goods IGST inside itcIgst
+        var (itcCgst, itcSgst, itcIgst, _, _) = ReadSide(company, from, to, GstTaxDirection.Input, registrationId, imports);
         var adv = ReadAdvances(company, from, to, registrationId);
 
         var rcm = ReadRcm(company, from, to, registrationId);
@@ -380,6 +396,7 @@ public sealed record Gstr3b(
             Itc4A4IsdIgst = new Money(isd.Igst), Itc4A4IsdCess = new Money(isd.Cess),
             ZeroRatedWithPaymentValue = new Money(zr.Value), ZeroRatedIgst = new Money(zr.Igst),
             ZeroRatedWithoutPaymentValue = new Money(zr.Untaxed),
+            Itc4A1ImportOfGoodsIgst = new Money(imports.Igst),
             AdvanceTaxableValue = new Money(adv.Value), AdvanceCgst = new Money(adv.Cgst),
             AdvanceSgst = new Money(adv.Sgst), AdvanceIgst = new Money(adv.Igst),
         };
@@ -753,11 +770,15 @@ public sealed record Gstr3b(
                 taxable += sign * docTaxable;
                 // Wave 19 pa (T2-225): an export or SEZ supply on payment of IGST is the form's 3.1(b), not 3.1(a). It
                 // stays inside `taxable` / `igst` (GSTR-9 Table 4 includes 4C / 4D); the filed 3.1(a) subtracts it.
-                if (zr is not null && IsZeroRatedWithPayment(company, voucher))
+                if (zr is not null && direction == GstTaxDirection.Output && IsZeroRatedWithPayment(company, voucher))
                 {
                     zr.Value += sign * docTaxable;
                     zr.Igst += sign * docIgst;
                 }
+                // T2-230 (1): on the ITC sweep the accumulator collects the import-of-goods IGST for 4(A)(1); it stays
+                // inside `igst` (GSTR-9 Table 6 / 6E read the whole) and the filed 4(A)(5) subtracts it.
+                if (zr is not null && direction == GstTaxDirection.Input && voucher.IsImportOfGoods)
+                    zr.Igst += sign * docIgst;
             }
         }
 

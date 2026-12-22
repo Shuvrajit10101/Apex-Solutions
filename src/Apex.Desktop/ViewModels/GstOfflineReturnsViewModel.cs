@@ -465,6 +465,7 @@ public sealed partial class GstOfflineReturnsViewModel : ViewModelBase
         // Vendor, read by content — help.tallysolutions.com/tally-prime/india-gst/isd-credit/: "The voucher will be
         // included in GSTR-3B and appear under 4A: Input Tax Credit Available (either in part or in full) > Inward
         // supplies from ISD." Shown per head, like 4(A)(5) below, because the four heads are filed separately.
+        Add("4(A)(1) ITC on import of goods IGST", r.Itc4A1ImportOfGoodsIgst);   // wave 19 pa, T2-230 (1)
         Add("4(A)(4) ITC from ISD CGST", r.Itc4A4IsdCgst);
         Add("4(A)(4) ITC from ISD SGST", r.Itc4A4IsdSgst);
         Add("4(A)(4) ITC from ISD IGST", r.Itc4A4IsdIgst);

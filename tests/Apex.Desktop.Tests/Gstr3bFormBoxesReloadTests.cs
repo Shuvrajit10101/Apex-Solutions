@@ -328,4 +328,51 @@ public sealed class Gstr3bFormBoxesReloadTests : IDisposable
         c = SaveAndReload(c);
         Assert.Equal(["3.1(a) 3333.33 i0.00 c300.00 s300.00", "3.1(b) - i-", "3.1(c) 0.00"], Table31(c));
     }
+
+    // ================================================================================ T2-230 (1)
+
+    /// <summary>A purchase flagged as an import of goods (v75) files its IGST in 4(A)(1), not 4(A)(5): 5,555.55 from a
+    /// Hamburg supplier with IGST 1,000.00, beside a local purchase of 1,111.11 (CGST / SGST 100.00 each). Before, 4(A)(5)
+    /// read IGST 1,000.00 and 4(A)(1) did not exist. 4(C) is unchanged by the move.</summary>
+    [Fact]
+    public void A_purchase_flagged_as_an_import_of_goods_is_filed_in_4A1()
+    {
+        var c = Seed().Company!;
+        var purchases = new DomainLedger(Guid.NewGuid(), "Machinery Purchases", c.FindGroupByName("Purchase Accounts")!.Id, Money.Zero, true)
+        { SalesPurchaseGst = Block("847130", 1800) };
+        c.AddLedger(purchases);
+        DomainLedger Creditor(string name, PartyGstDetails gst)
+        {
+            var l = new DomainLedger(Guid.NewGuid(), name, c.FindGroupByName("Sundry Creditors")!.Id, Money.Zero, false) { PartyGst = gst };
+            c.AddLedger(l);
+            return l;
+        }
+        var hamburg = Creditor("Hamburg Supplier", new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "96" });
+        var nashik = Creditor("Nashik Vendor", new PartyGstDetails
+        { RegistrationType = GstRegistrationType.Regular, Gstin = GstinFor("27", "AAECS1206D"), StateCode = "27" });
+        var gst = new GstService(c);
+        void Buy(DomainLedger party, decimal amount, bool inter, bool import)
+        {
+            var t = gst.ComputeInvoiceTax([new GstService.TaxableLine(new Money(amount), 1800)], inter, GstTaxDirection.Input);
+            var lines = new List<EntryLine>
+            {
+                new(purchases.Id, new Money(amount), DrCr.Debit), new(party.Id, new Money(amount + t.TotalTax.Amount), DrCr.Credit),
+            };
+            lines.AddRange(t.TaxLines);
+            var v = new Voucher(Guid.NewGuid(), c.VoucherTypes.First(x => x.BaseType == VoucherBaseType.Purchase).Id,
+                c.FinancialYearStart.AddDays(12), lines, number: c.Vouchers.Count + 1, partyId: party.Id) { IsImportOfGoods = import };
+            new LedgerService(c).Post(v);
+        }
+        Buy(hamburg, 5_555.55m, inter: true, import: true);
+        Buy(nashik, 1_111.11m, inter: false, import: false);
+        c = SaveAndReload(c);
+
+        var (from, to) = Year(c);
+        using var j = JsonDocument.Parse(GstReturnJson.Gstr3b(c, from, to));
+        var e = j.RootElement;
+        string K(string key) => e.TryGetProperty(key, out var p) ? R(p.GetInt64()) : "-";
+        Assert.Equal("4A1 1000.00 | 4A5 i0.00 c100.00 s100.00 | 4C i1000.00 c100.00 s100.00",
+            $"4A1 {K("tbl4a1_import_goods_iamt_paisa")} | 4A5 i{K("tbl4a5_iamt_paisa")} c{K("tbl4a5_camt_paisa")} s{K("tbl4a5_samt_paisa")}"
+            + $" | 4C i{K("tbl4c_net_itc_iamt_paisa")} c{K("tbl4c_net_itc_camt_paisa")} s{K("tbl4c_net_itc_samt_paisa")}");
+    }
 }

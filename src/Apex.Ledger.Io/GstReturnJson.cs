@@ -456,6 +456,7 @@ public static class GstReturnJson
             Tbl3_1dRcmIamtPaisa = MoneyCodec.ToPaisa(r.RcmOutwardIgst),
             Tbl3_1dRcmCsamtPaisa = MoneyCodec.ToPaisa(r.RcmOutwardCess),
 
+            Tbl4a1ImportGoodsIamtPaisa = MoneyCodec.ToPaisa(r.Itc4A1ImportOfGoodsIgst),   // T2-230 (1)
             Tbl4a2ImportServicesIamtPaisa = MoneyCodec.ToPaisa(r.RcmItcImportIgst),
             Tbl4a3RcmOtherCamtPaisa = MoneyCodec.ToPaisa(r.RcmItcOtherCgst),
             Tbl4a3RcmOtherSamtPaisa = MoneyCodec.ToPaisa(r.RcmItcOtherSgst),
@@ -776,6 +777,11 @@ public static class GstReturnJson
         [JsonPropertyName("tbl3_1d_rcm_iamt_paisa")] public long Tbl3_1dRcmIamtPaisa { get; init; }
         [JsonPropertyName("tbl3_1d_rcm_csamt_paisa")] public long Tbl3_1dRcmCsamtPaisa { get; init; }
 
+        // Wave 19 pa (T2-230 (1)): Table 4(A)(1) "Import of goods" (FORM GSTR-3B, cbic-gst.gov.in Part B forms p.146), the
+        // IGST of a purchase flagged as an import (v75). Key name ours; written only when non-zero, so a book with no flagged
+        // purchase emits the bytes it did before. 4(A)(5) below no longer carries it.
+        [JsonPropertyName("tbl4a1_import_goods_iamt_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl4a1ImportGoodsIamtPaisa { get; init; }
         [JsonPropertyName("tbl4a2_import_services_iamt_paisa")] public long Tbl4a2ImportServicesIamtPaisa { get; init; }
         [JsonPropertyName("tbl4a3_rcm_other_camt_paisa")] public long Tbl4a3RcmOtherCamtPaisa { get; init; }
         [JsonPropertyName("tbl4a3_rcm_other_samt_paisa")] public long Tbl4a3RcmOtherSamtPaisa { get; init; }

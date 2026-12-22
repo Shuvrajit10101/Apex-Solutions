@@ -5112,7 +5112,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// 3.1(d) liability: CGST Act §2(82) + §49(4), quoted on <see cref="Gstr3b.OutwardAndRcmTaxCgst"/>.</para>
     ///
     /// <para>🔴 <b>WHAT IS STILL NOT MODELLED IS SAID IN WORDS, NOT RENDERED AS A ZERO.</b> ~~3.1(b) zero-rated,~~
-    /// (3.1(b) is modelled from wave 19 pa, T2-225, and has its row) 3.1(e) non-GST, 3.1.1, 3.2, 4(A)(1), 4(A)(4), 4(D)(2), Table 5 and Table 5.1 have no figure in this book.
+    /// (3.1(b) is modelled from wave 19 pa, T2-225, and has its row) 3.1(e) non-GST, 3.1.1, 3.2, ~~4(A)(1)~~ (modelled from wave 19 pa, T2-230 (1)), 4(A)(4), 4(D)(2), Table 5 and Table 5.1 have no figure in this book.
     /// A blank cell under a real caption reads as "nil" to an operator, which is the same failure in the other
     /// direction; so the unmodelled tables are named on an advisory line and given no row of their own. Census
     /// row 6.9 therefore stays <b>PARTIAL</b> — this slice removes the wrong figures, it does not complete the form.</para>
@@ -5174,6 +5174,12 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Rows.Add(new ReportRow { Col1 = NotModelled31, IsHeader = true });
 
         Rows.Add(new ReportRow { Col1 = "4  Eligible ITC", IsHeader = true });
+        // Wave 19 pa (T2-230 (1)): 4(A)(1) is a computed figure now (a purchase flagged as an import of goods).
+        Rows.Add(new ReportRow
+        {
+            Col1 = "(A)(1) ITC available — import of goods",
+            Col5 = IndianFormat.Amount(r.Itc4A1ImportOfGoodsIgst),
+        });
         Rows.Add(new ReportRow
         {
             Col1 = "(A)(2) ITC available — import of services",
@@ -5284,7 +5290,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     /// named here told the operator in words that a figure the same screen had just added into their Net ITC
     /// Available was absent. The sentence is a claim about the book, so it moves when the book does.</para></summary>
     public const string NotModelled4 =
-        "Not modelled in this book — 4(A)(1) import of goods, " +
+        "Not modelled in this book — " +
         "4(D)(2) ITC unavailable u/s 16(4), Table 5 exempt/nil/non-GST inward, Table 5.1 interest and late fee. " +
         "These are NOT nil; they are absent.";
 
