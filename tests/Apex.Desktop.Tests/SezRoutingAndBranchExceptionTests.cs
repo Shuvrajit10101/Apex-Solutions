@@ -288,6 +288,133 @@ public sealed class SezRoutingAndBranchExceptionTests : IDisposable
         finally { w2.Close(); }
     }
 
+    // ================================================================================ wave 19 pb REVIEW additions
+    //
+    // The two tests above pin the item-invoice POSTING site and the item-invoice alteration refusal. The reviewer
+    // reverted, one at a time, the other T2-226 / T2-227 sites this branch changed, and nothing above reddened:
+    // the Accounting Invoice posting (a same-State service sale to an SEZ unit went back to CGST / SGST), the item and
+    // Accounting Invoice alteration re-derivations (altering a same-State SEZ invoice was refused as "a master moved
+    // after posting"), and the Accounting Invoice's T2-227 refusal (the generic sentence came back). These two cases
+    // redden on each of those four mutations.
+
+    /// <summary>A GST service ledger (SAC 998311, 18%) under Indirect Incomes, saved to the book.</summary>
+    private DomainLedger AddConsultancy(Company c)
+    {
+        var l = new DomainLedger(Guid.NewGuid(), "Consultancy", c.FindGroupByName("Indirect Incomes")!.Id, Money.Zero, openingIsDebit: false)
+        {
+            SalesPurchaseGst = new StockItemGstDetails
+            {
+                HsnSac = "998311", Taxability = GstTaxability.Taxable, RateBasisPoints = 1800, SupplyType = GstSupplyType.Services,
+            },
+        };
+        c.AddLedger(l);
+        new CompanyStorage(_dir).Save(c);
+        return l;
+    }
+
+    /// <summary>Keys one Accounting Invoice on the Sales type (Ctrl+H until the mode is reached, bounded; optionally F3 for
+    /// the branch; Ctrl+A).</summary>
+    private static Guid KeyServiceInvoice(
+        MainWindow w, MainWindowViewModel vm, string party, string ledger, string amount, bool branch = false)
+    {
+        var c = vm.Company!;
+        vm.OpenVoucher(c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales && t.IsActive));
+        Pump(w);
+        var e = vm.VoucherEntry!;
+        for (var i = 0; i < 3 && !e.IsAccountingInvoice; i++) Press(w, PhysicalKey.H, RawInputModifiers.Control);
+        Assert.True(e.IsAccountingInvoice, "three Ctrl+H presses never reached the Accounting Invoice");
+        if (branch) PickBranchByKeys(w, vm);
+        e.SelectedParty = e.Parties.Single(p => p.Ledger?.Name == party);
+        if (e.AccountingInvoiceLines.Count == 0) e.AddAccountingInvoiceLine();
+        e.AccountingInvoiceLines[0].SelectedLedger = e.AccountingInvoiceLedgers.Single(l => l.Name == ledger);
+        e.AccountingInvoiceLines[0].AmountText = amount;
+        e.RecalculateAccountingInvoice();
+        Pump(w);
+        var before = c.Vouchers.Count;
+        Press(w, PhysicalKey.A, RawInputModifiers.Control);
+        Assert.True(c.Vouchers.Count == before + 1, "not accepted: " + e.Message);
+        var id = c.Vouchers[^1].Id;
+        for (var i = 0; i < 4 && vm.VoucherEntry is not null; i++) vm.Back();
+        Pump(w);
+        return id;
+    }
+
+    /// <summary>Opens <paramref name="id"/> for alteration on a freshly reloaded book, changes only the narration and
+    /// accepts. Returns "altered", or the refusal sentence.</summary>
+    private string AlterNarration(Guid id)
+    {
+        var open = VoucherEntryViewModel.ForAlter(Reload(), id, new CompanyStorage(_dir), onSaved: () => { }, onCancelled: () => { });
+        Assert.True(open.Entry is not null, open.Refusal);
+        open.Entry!.Narration = "reviewed";
+        return open.Entry.AcceptAlteration() ? "altered" : open.Entry.Message ?? string.Empty;
+    }
+
+    /// <summary>1,000.03 of consultancy to a Maharashtra SEZ unit from Maharashtra posts IGST 180.01 (s.7(5)(b)); 3 Pumps at
+    /// 211.11 = 633.33 to it post IGST 114.00. Each is then altered (narration only) on a reloaded book and accepted, its
+    /// tax unchanged. Before the party form reached them: the service posted CGST 90.01 / SGST 90.00, and both alterations
+    /// were refused as "a master moved after posting".</summary>
+    [AvaloniaFact]
+    public void A_same_State_service_sale_to_an_SEZ_unit_posts_IGST_and_both_SEZ_invoices_can_be_altered()
+    {
+        var (w, vm, _) = Open();
+        AddConsultancy(vm.Company!);
+        Guid service, goods;
+        try
+        {
+            service = KeyServiceInvoice(w, vm, "Pune SEZ Unit", "Consultancy", "1000.03");
+            goods = KeyItemInvoice(w, vm, VoucherBaseType.Sales, "Pune SEZ Unit", "Sales", "3", "211.11");
+        }
+        finally { w.Close(); }
+
+        var c = Reload();
+        Assert.Equal("Integrated=180.01", Heads(c, service));
+        Assert.Equal("Integrated=114.00", Heads(c, goods));
+
+        Assert.Equal("altered", AlterNarration(service));
+        Assert.Equal("altered", AlterNarration(goods));
+        c = Reload();
+        Assert.Equal("Integrated=180.01", Heads(c, service));
+        Assert.Equal("Integrated=114.00", Heads(c, goods));
+        Assert.Equal(["reviewed", "reviewed"], new[] { service, goods }.Select(id => c.FindVoucher(id)!.Narration ?? "").ToArray());
+    }
+
+    /// <summary>An Accounting Invoice of 500.05 under the Gujarat branch to a Gujarat buyer keyed today (CGST 45.01 / SGST
+    /// 45.00), beside one an earlier build posted with IGST 90.01 under the same branch. Altering the older one is refused by
+    /// the sentence naming the branch registration; the one keyed today alters.</summary>
+    [AvaloniaFact]
+    public void An_older_branch_service_invoice_taxed_by_the_first_registration_is_refused_naming_the_branch()
+    {
+        var (w, vm, branch) = Open();
+        var c = vm.Company!;
+        var consultancy = AddConsultancy(c);
+        Guid today;
+        try { today = KeyServiceInvoice(w, vm, "Surat Buyer", "Consultancy", "500.05", branch: true); }
+        finally { w.Close(); }
+
+        var posted = c.FindVoucher(today)!;
+        var value = posted.Lines.Single(l => l.LedgerId == consultancy.Id).Amount;
+        var igst = new GstService(c).ComputeInvoiceTax(
+            [new GstService.TaxableLine(value, 1800)], interState: true, GstTaxDirection.Output);
+        var lines = new List<EntryLine>
+        {
+            new(consultancy.Id, value, DrCr.Credit),
+            new(posted.PartyId!.Value, new Money(value.Amount + igst.TotalTax.Amount), DrCr.Debit),
+        };
+        lines.AddRange(igst.TaxLines);
+        var old = new LedgerService(c).Post(new Voucher(Guid.NewGuid(), posted.TypeId, posted.Date, lines,
+            number: posted.Number + 1, partyId: posted.PartyId, isAccountingInvoice: true) { GstRegistrationId = branch }).Id;
+        new CompanyStorage(_dir).Save(c);
+
+        var r = Reload();
+        Assert.Equal("Central=45.01 State=45.00", Heads(r, today));
+        Assert.Equal("Integrated=90.01", Heads(r, old));
+
+        var refusal = AlterNarration(old);
+        Assert.Contains($"recorded under the registration {BranchName} ({BranchGstin})", refusal, StringComparison.Ordinal);
+        Assert.Contains("earlier build taxed it with IGST", refusal, StringComparison.Ordinal);
+        Assert.Equal("altered", AlterNarration(today));
+    }
+
     /// <summary>Arrow down the active column (bounded by its own item count) to <paramref name="label"/> and press Enter.</summary>
     private static void ArrowToAndEnter(MainWindow window, MainWindowViewModel vm, string label)
     {
