@@ -633,6 +633,133 @@ public sealed class MemorandumConversionViewsTests
         finally { Cleanup(w, dir); }
     }
 
+    // ======================================================================== (3b) the Dr/Cr grid, every change keyed
+
+    /// <summary>
+    /// <b><c>T2-231</c> (3) — the grid headline, by keys.</b> A memorandum Dr Travel 2,000.01 / Dr Staff Welfare 500.00 /
+    /// Cr Petty Cash 2,500.01, narration "Provisional". F7 makes it a Journal; then, each on its realised control and each
+    /// by typing: the header narration is typed over, the Travel line's LEDGER is re-picked as Office Rent and its amount
+    /// re-keyed 2,600.01, the Staff Welfare line's SIDE is flipped to Credit and its amount re-keyed 100.00, and Ctrl+T
+    /// marks it post-dated. Ctrl+A asks for 2,600.01; Y converts. Read back off a fresh store: ONE Journal carrying every
+    /// keyed value, the Day Book at 2,600.01, one <c>ConvertMemorandum</c> line whose before-snapshot is the memo.
+    /// <para>(The date, bill, cost-centre and bank sub-screens of the wave-18 headline remain set through bound
+    /// properties there; see the track report.) Mutation P18 (the type key leaves the screen's type alone) reddens it at
+    /// the question.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void A_memo_re_keyed_on_the_grid_converts_into_that_Journal_with_every_keyed_change()
+    {
+        const string name = "Pc Keyed Grid Co";
+        var dir = NewDir();
+        MainWindow? w = null;
+        try
+        {
+            var memoId = Seed(dir, name, c => new List<EntryLine>
+            {
+                new(Id(c, "Travel Expenses"), new Money(2000.01m), DrCr.Debit),
+                new(Id(c, "Staff Welfare"), new Money(500.00m), DrCr.Debit),
+                new(Id(c, "Petty Cash"), new Money(2500.01m), DrCr.Credit),
+            }, tweak: c => AddLedger(c, "Office Rent", "Indirect Expenses"));
+            (w, var vm) = OpenMemoAlteration(dir, name, memoId);
+            var e = vm.VoucherEntry!;
+            var memoDate = e.Date;
+            Key(w, PhysicalKey.F7);
+            Assert.Equal("Journal", e.Type.Name);                                   // P18 reddens here
+
+            Type(w, t => ReferenceEquals(t.DataContext, e) && t.PlaceholderText == "Narration…", "Settled by journal");
+            Assert.Equal("Settled by journal", e.Narration);
+
+            var travel = e.Lines.Single(l => l.SelectedLedger?.Name == "Travel Expenses");
+            Pick(w, cb => ReferenceEquals(cb.DataContext, travel) && cb.PlaceholderText == "Select ledger…", "Office Rent");
+            Assert.Equal("Office Rent", travel.SelectedLedger?.Name);
+            Type(w, t => ReferenceEquals(t.DataContext, travel) && t.PlaceholderText == "0.00", "2600.01");
+
+            var staff = e.Lines.Single(l => l.SelectedLedger?.Name == "Staff Welfare");
+            Pick(w, cb => ReferenceEquals(cb.DataContext, staff) && ReferenceEquals(cb.ItemsSource, staff.Sides), "C");
+            Assert.Equal(DrCr.Credit, staff.Side);
+            Type(w, t => ReferenceEquals(t.DataContext, staff) && t.PlaceholderText == "0.00", "100.00");
+
+            Key(w, PhysicalKey.T, RawInputModifiers.Control);
+            Assert.True(e.IsPostDated);
+            Assert.True(e.IsBalanced, e.DifferenceText);
+
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Assert.Contains("to Journal for 2,600.01", vm.AcceptPromptText);
+            Key(w, PhysicalKey.Y);
+            Assert.Contains("converted to Journal", vm.Notice);
+            w.Close();
+            w = null;
+
+            var book = Reload(dir, name);
+            Assert.Null(book.FindVoucher(memoId));
+            var v = Assert.Single(book.Vouchers);
+            Assert.Equal("Journal", book.FindVoucherType(v.TypeId)!.Name);
+            Assert.Equal("Settled by journal", v.Narration);
+            Assert.True(v.PostDated);
+            EntryLine L(string ledger) => v.Lines.Single(l => l.LedgerId == Id(book, ledger));
+            Assert.Equal((DrCr.Debit, 2600.01m), (L("Office Rent").Side, L("Office Rent").Amount.Amount));
+            Assert.Equal((DrCr.Credit, 100.00m), (L("Staff Welfare").Side, L("Staff Welfare").Amount.Amount));
+            Assert.Equal((DrCr.Credit, 2500.01m), (L("Petty Cash").Side, L("Petty Cash").Amount.Amount));
+            Assert.DoesNotContain(v.Lines, l => l.LedgerId == Id(book, "Travel Expenses"));
+            Assert.Equal(2600.01m, Assert.Single(DayBook.Build(book, memoDate, memoDate)).Amount.Amount);
+            var log = Assert.Single(book.VoucherEditLog);
+            Assert.Equal((VoucherEditVerb.ConvertMemorandum, memoId), (log.Verb, log.VoucherId));
+            Assert.Contains("Provisional", log.BeforeSnapshot);
+        }
+        finally { Cleanup(w, dir); }
+    }
+
+    // ======================================================================== (6b) the market-valuation auto-fill
+
+    /// <summary>
+    /// Pump's Market Valuation Method is Standard Price at 333.37. On a FRESH Sales item invoice picking Pump fills the
+    /// rate; an in-place alteration never does (<c>AllowsMarketValuationAutoFill</c>). A conversion is a fresh Sales, so
+    /// picking Pump on the conversion screen's item invoice fills 333.37 and only the quantity is keyed; Y posts 3 at
+    /// 333.37 = 1,000.11, read back off a fresh store.
+    /// <para>Mutation P17 (the gate back on <c>IsAltering</c>) reddens it at the rate.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void The_market_valuation_rate_fills_on_the_conversion_screen_as_on_a_fresh_sale()
+    {
+        const string name = "Pc Market Rate Co";
+        var dir = NewDir();
+        MainWindow? w = null;
+        try
+        {
+            var memoId = Seed(dir, name, SaleMemo("Pune Buyer"), tweak: c =>
+            {
+                var pump = c.StockItems.Single(i => i.Name == "Pump");
+                pump.MarketValuationMethod = MarketValuationMethod.StandardPrice;
+                pump.StandardPrice = Money.FromRupees(333.37m);
+            });
+            (w, var vm) = OpenMemoAlteration(dir, name, memoId);
+            var e = vm.VoucherEntry!;
+            Key(w, PhysicalKey.F8);
+            Key(w, PhysicalKey.H, RawInputModifiers.Control);
+            Assert.True(e.IsItemInvoice);
+            Pick(w, cb => ReferenceEquals(cb.ItemsSource, e.Parties), "Pune Buyer");
+            Pick(w, cb => ReferenceEquals(cb.ItemsSource, e.StockLedgers), "Sales");
+            var row = e.InventoryLines[0];
+            Pick(w, cb => ReferenceEquals(cb.DataContext, row) && cb.PlaceholderText == "Select item…", "Pump");
+            Pick(w, cb => ReferenceEquals(cb.DataContext, row) && cb.PlaceholderText == "Godown…", e.Godowns.First().Name);
+            Type(w, t => ReferenceEquals(t.DataContext, row) && t.PlaceholderText == "0", "3");
+            Assert.Equal("333.37", row.RateText);                                   // P17 reddens here
+            Assert.False(row.IsRateUserDirty);
+
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Key(w, PhysicalKey.Y);
+            w.Close();
+            w = null;
+
+            var book = Reload(dir, name);
+            var line = Assert.Single(Assert.Single(book.Vouchers).InventoryLines);
+            Assert.Equal((3m, 333.37m, 1000.11m), (line.Quantity, line.Rate.Amount, line.Value.Amount));
+        }
+        finally { Cleanup(w, dir); }
+    }
+
     // ======================================================================== (7) a Purchase item invoice
 
     /// <summary>
