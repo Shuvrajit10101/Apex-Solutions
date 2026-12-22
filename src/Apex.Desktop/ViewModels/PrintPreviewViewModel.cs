@@ -721,9 +721,21 @@ public sealed partial class PrintPreviewViewModel : ViewModelBase
         var widths = new double[document.Columns.Count];
         for (int i = 0; i < widths.Length; i++) widths[i] = PreviewColumnWidth(document.Columns[i]);
 
+        // Wave 18 nb (T2-217 (1), IV-555): a PROSE row (PrintRow.FullWidth) is ONE cell across the whole line, as
+        // ReportPdf draws it across the whole content width. Laid out column by column it sat in column 0 alone, so a
+        // footnote the projector had wrapped to the page width showed as several pieces each clipped to that column.
+        var lineWidth = widths.Sum();
         var lines = new List<PreviewLine>(rows.Count);
         foreach (var r in rows)
         {
+            if (r.FullWidth)
+            {
+                var prose = r.Cells.Count > 0 ? (r.Cells[0] ?? string.Empty) : string.Empty;
+                if (r.Indent > 0) prose = new string(' ', r.Indent) + prose;
+                lines.Add(new PreviewLine(new[] { new PreviewCell(prose, lineWidth) }, r.IsHeader, r.IsTotal));
+                continue;
+            }
+
             var cells = new List<PreviewCell>(document.Columns.Count);
             for (int i = 0; i < document.Columns.Count; i++)
             {

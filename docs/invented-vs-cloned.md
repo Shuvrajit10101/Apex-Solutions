@@ -4949,8 +4949,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 | | |
 |---|---|
-| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
-| **What TallyPrime does** | "entering the required amount" after changing the type. Nothing about other fields. |
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** 🔴 **CORRECTED 2026-12-21 (wave 18, track nb, `T2-215`): the premise and the amount-only rule are SUPERSEDED on the alteration route — see `IV-548`.** The newer vendor page (`help.tallysolutions.com/create-memorandum-voucher/`, last updated November 23, 2026, read by content) says *"Select the required voucher type and make the necessary changes."*, so "nothing about other fields" is no longer true. The alteration screen now takes every change the target type allows and posts it through that type's own entry; the refusals below (date, narration, ledger, side, line count, line detail, Ctrl+T) are gone there. What still stands: the bare-C chooser and the T2-189 items. |
+| **What TallyPrime does** | "entering the required amount" after changing the type. Nothing about other fields. *(Superseded: see the correction above and `IV-548`.)* |
 | **What we ship** | `VoucherEntryViewModel.TryReadMemorandumConversion`: the memo converts with its own ledgers, date and narration. Lines identical to the posted memo → its own figures (any shape); a plain two-line memo whose two legs carry the same new amount → that amount (IV-430 rule); a changed date, narration, ledger, side or line count is **refused by name** so a conversion never silently drops an edit (alter and save first, then change the type). **Wave 15 kc review R1:** a changed **line narration or bill / cost-centre / bank / forex detail** is refused by name too — the builder's check compared only ledger, side and amount, so such an edit was silently dropped (the converted voucher carried the memo's own detail); each posted line is now rehydrated through the same row view model and compared, so an untouched line always matches. **Wave 15 kc verifier:** the header sibling — **Ctrl+T (post-dated) pressed on the memo's alteration screen** — was dropped the same way (`ConvertToRegular` always posts `postDated: false`); a changed post-dated mark is now refused by name too (press Ctrl+T again, convert, then mark the converted voucher). **Superseded in part by IV-468 (wave 16 lb):** the comparison `IsPostDated != memo.PostDated` refused an un-marking and let a memo left marked lose its mark; the rule is now "refuse while the screen shows the mark set". **The bare-C Convert Memorandum chooser (IV-428) is KEPT** as a second route; IV-428's sentence "this build has no voucher-type change inside alteration" is superseded by IV-450. T2-189: **F3** the dead `IsActive` re-check in `ConfirmConvertMemorandumChoice` is DELETED (any screen change closes the chooser; the engine refuses an inactive target, IV-432); **F4** Up/Down and the C-open now scroll the chooser's highlighted row into its 260px viewport (`ScrollConvertMemoSelectionIntoView`, twin of the Go To fix); **F6** the hint reads "Enter to confirm (Y/N)" instead of "Enter to convert". Bare C on a month row says to drill the month first. |
 | **Tests** | `MemorandumVendorRouteTests.An_edited_narration_is_refused_by_name_rather_than_dropped_by_the_conversion` (K5), `The_chooser_keeps_the_highlight_in_view_and_its_hint_says_Enter_asks` (rendered geometry after Down×30 / Up×30 with 20+ targets; K6, K8), `Bare_C_on_a_month_row_names_the_drill_instead_of_doing_nothing` (K16), `A_three_line_memo_changed_to_Journal_converts_at_its_own_figures` (K7); `MemorandumConversionEditGuardTests.P1_an_edited_line_narration_is_not_silently_dropped_by_the_conversion` (R1), `P3_an_untouched_memo_with_a_bill_allocation_still_converts_and_keeps_its_bill` (no false refusal), `P2_each_type_key_converts_and_the_balance_sheet_balances` (F4/F6/F8/F9/Alt+F5 by keys, Balance Sheet balanced on the reloaded book); `MemorandumConversionVerifierTests` — one refusal per fingerprint arm (`An_edited_bank_instrument_number_…`, `An_edited_cost_centre_…`, `An_edited_forex_rate_that_keeps_the_base_amount_…`, `An_edited_bill_reference_…`), `An_untouched_memo_of_each_detail_shape_converts_and_keeps_its_detail` (bank/cost/forex/bill, no false refusal), `A_reentered_amount_on_a_cost_applicable_plain_memo_converts_and_keeps_the_line_narration`, `Ctrl_T_on_the_memo_alteration_screen_is_refused_by_name_rather_than_dropped_by_the_conversion`, `Ctrl_T_pressed_twice_converts_normally`. |
 
@@ -5137,6 +5137,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
 | **What TallyPrime does** | Nothing on this page about a post-dated memorandum beyond listing it under Ctrl+J. |
+| **Correction** | 🔴 **SUPERSEDED 2026-12-21 (wave 18, track nb, `T2-215`) — see `IV-552`.** The alteration route no longer posts through `ConvertToRegular`; it posts the screen, so the mark the screen shows is CARRIED onto the converted voucher instead of being refused. The text below is the wave-16 rule, kept for the record. |
 | **What we ship** | `VoucherEntryViewModel.TryReadMemorandumConversion` refuses by name whenever `IsPostDated` is true — a memo still marked post-dated ("This memorandum is marked post-dated (Ctrl+T) … press Ctrl+T to clear it, convert, then open the converted voucher and press Ctrl+T there") or one marked on this screen. A post-dated memo whose mark the operator CLEARS with Ctrl+T converts, as an un-marked voucher. Before: the guard was `IsPostDated != memo.PostDated`, so (a) clearing the mark was falsely refused and (b) a memo left marked passed and `ConvertToRegular` (which always posts `postDated: false`) dropped the mark silently. We refuse rather than carry the mark through, because carrying it would change `LedgerService.ConvertToRegular`'s contract for every caller. |
 | **Tests** | `MemorandumPostDatedConversionGuardTests.A_post_dated_memo_unmarked_with_Ctrl_T_converts_to_an_unmarked_journal`, `A_post_dated_memo_left_marked_is_refused_by_name_and_survives_marked` (both read off a fresh store). Mutation M1 (restore `IsPostDated != memo.PostDated`) reddens both. The kc verifier's two Ctrl+T tests stay green. |
 
@@ -5666,6 +5667,103 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW (no user could reach it). Class: ours where the vendor is silent. Area: ENT.** |
 | **What we ship** | `LedgerService.ConvertToRegular` refuses a marked memo as it refuses a cancelled one, because the voucher it posts is un-marked. The alteration screen, where the operator has cleared the mark with Ctrl+T (`IV-468`), says so explicitly (`postDatedMarkCleared`) and converts as before. |
 | **Tests** | `MemorandumPostDatedConvertTests` (engine) and the existing `MemorandumPostDatedConversionGuardTests` (the cleared-mark route by real keys). Mutations E1 (engine guard) and E2 (cleared mark not passed on) each redden. |
+
+## 2BC. ADDED 2026-12-21 — WAVE 18 TRACK `nb`: A MEMORANDUM IS CONVERTED WITH ANY CHANGE ITS NEW TYPE ALLOWS (census 4.17, T2-215), EFFECTIVE DATE DISCLOSED (census 14.4), F4 AND THE POST-DATED NOTE ON THE OUTSTANDINGS VIEWS (T2-216 (5)(6)), FULL-WIDTH ROWS IN THE PRINT PREVIEW (T2-217 (1)), THE CARET AFTER GO TO (T2-220 (1)) (IV-548..IV-556)
+
+> **This track's block is IV-548..IV-557**; IV-557 is unused. No schema change.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-21:
+> - `help.tallysolutions.com/create-memorandum-voucher/` (last updated November 23, 2026), under "Can I convert a
+>   Memorandum voucher into a regular voucher?": *"Press Alt+G (Go To) > type or select Memorandum Register."*,
+>   *"Select the required Memorandum voucher and press Enter."*, **"Select the required voucher type and make the
+>   necessary changes."**, *"Press Ctrl+A to save."* The same page: **"To enter the Effective Date for your voucher,
+>   press Ctrl+I (More Details)"**, then *"select Effective Date"*. The page does not mention post-dated vouchers.
+> - `help.tallysolutions.com/outstandings-tally/` (last updated December 14, 2022), "Button options in Ledger
+>   Outstanding report": **"Press F4 (Ledger): change the party to view the Outstanding details for a different
+>   Party."** The newer `help.tallysolutions.com/manage-receivables-outstanding-tally/` (last updated December 16,
+>   2026) does not mention F4 or post-dated vouchers.
+>
+> **Corrections made by this block:** `IV-452` (its premise that the vendor names only the amount is no longer true,
+> and its refusals are gone on the alteration route) and `IV-468` (a post-dated mark is now carried, not refused, on
+> the alteration route). Both entries carry a pointer here.
+
+### IV-548 · **The alteration screen converts a memorandum by posting the screen through the new type's own entry** (wave 18, track nb; T2-215; supersedes the refusals of IV-452 and IV-468 on this route)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closes the clause that held 4.17). Class: cloned where the vendor speaks; the Y/N question is ours (IV-450). Area: ENT.** |
+| **What TallyPrime does** | Memorandum Register > the memo > Enter > *"Select the required voucher type and make the necessary changes."* > Ctrl+A. |
+| **What we ship** | From the voucher-type key on, the memo's alteration screen **is the target type's entry screen** (`VoucherEntryViewModel.SetMemorandumConvertTarget` sets the screen's type, the target series' next number, its reference capture, its withholding, reverse-charge, advance and §34 panels). The date, ledgers, sides, added or removed lines, header and line narrations, bill, cost-centre, bank and forex detail, the Supplier Invoice No. / Reference and Ctrl+T are taken as that type allows. Ctrl+A raises the same Y/N question as before (naming the debit total keyed); **Y posts the screen ONCE through that type's ordinary build and validation** (`AcceptMemorandumConversion` → `PostAndSave`), so its own TDS carve-out and reverse-charge pair are derived as on a fresh entry; then `LedgerService.RetireConvertedMemorandum` writes **one** `ConvertMemorandum` edit-log line (its before-snapshot is the memo as it stood) and removes the memo, inside the same guarded window, before the one save. **Any refusal or failure, the save included, unwinds the window**: the memo is put back at its own position, the log line is dropped, no regular voucher remains. Unchanged: a cancelled memo, an inactive or non-accounting target (each refused by name), and a memo altered without a type key (an ordinary memo alteration). The bare-C chooser (`IV-428`) still converts a memo at its own lines or a new amount through `ConvertToRegular`. |
+| **Tests** | `MemorandumConversionAnyEditTests` (a three-line odd-paisa memo with every field changed, made a Purchase by F9: one Purchase on the reloaded book, Day Book on the new date, one log line; the Journal's TDS carve-out; a target-refused date leaves the book unchanged; F5 then F7 re-targets), `MemorandumConversionNbFinishTests` (a failed save puts memo and log back; the Purchase's RCM pair 1,800.00 on 10,000.01), and the superseded refusal tests turned to carry-tests (`MemorandumConversionVerifierTests`, `MemorandumConversionEditGuardTests.P1_…`, `MemorandumVendorRouteTests.An_edited_narration_is_carried_…`, `MemorandumPostDatedConversionGuardTests.A_post_dated_memo_left_marked_converts_to_a_post_dated_journal`). Mutations (log `Apex-Review-Artifacts/w18/nbmut/log.txt`): N0 (Y takes the chooser route), N1 (the type key leaves the screen's type alone), N2 (the conversion drops the post-dated mark), N3b (the memo is not retired), N4 (no undo for the retirement) each redden by test name. |
+
+### IV-549 · **What the converted screen does NOT let the operator change: the GST registration, and the view it is keyed in** (wave 18, track nb; T2-215)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
+| **What TallyPrime does** | Says to make the necessary changes; names no field that cannot be changed. |
+| **What we ship** | (a) **F3 (Company/Tax Registration)** stays locked on the converted screen, as on every alteration screen (`RegistrationLockedOnAlterationRefusal`): the converted voucher carries the memo's registration. (b) The type is changed from the Dr/Cr grid only: a second type key from an invoice view is refused by name ("Press Ctrl+H back to the Dr/Cr grid …"), because the Payment it would make has no invoice builder. (c) The number is the target series' next number (a Manual series takes the keyed number, as on a fresh entry). (d) Ctrl+A > Y, not Ctrl+A alone: the question is kept from `IV-450`. |
+| **Tests** | `MemorandumConversionAnyEditTests.An_item_invoice_view_is_refused_by_name_and_the_memo_survives` (the second type key), `A_second_type_key_retargets_the_conversion`. |
+
+### IV-550 · **A memorandum is not converted from an item or accounting invoice view** (wave 18, track nb; T2-215)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent; it MAY hold row 4.17 (A12's call). Area: ENT.** |
+| **What TallyPrime does** | Says to make the necessary changes after selecting the type. It does not say whether the converted voucher can be keyed as an item invoice. |
+| **What we ship** | After F8 / F9, Ctrl+H can move the screen to the Item Invoice or Accounting Invoice view. Ctrl+A there is **refused by name** ("A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a Purchase accounting invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice."), no question rises, and the memo is untouched. A memorandum carries no stock lines and its screen re-keys it on the Dr/Cr grid; the invoice builders are not wired to retire a memo. Single Entry is refused the same way. **Reported as the one shape this conversion cannot take.** |
+| **Tests** | `MemorandumConversionAnyEditTests.An_item_invoice_view_is_refused_by_name_and_the_memo_survives`, `MemorandumConversionNbFinishTests.An_accounting_invoice_view_is_refused_by_name_and_the_memo_survives`. Mutations N5 (item arm) and N5b (accounting arm) each redden. |
+
+### IV-551 · **Effective Date is disclosed on Ctrl+I, not built** (wave 18, track nb; census 14.4, T2-215)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: vendor-attested and not built; disclosed. Area: ENT.** |
+| **What TallyPrime does** | *"To enter the Effective Date for your voucher, press Ctrl+I (More Details)"*, then *"select Effective Date"*. |
+| **What we ship** | `MoreDetailsViewModel.WithheldFields` names it — "Effective Date — not stored; a voucher has no effective date apart from its own date" — so the panel's realised footnote says so on every voucher, the converted memo's screen included. `Voucher` has no such field, and storing one is a schema migration; this wave's only migration (v75) belongs to track `nd`. Effective Date sits on row 14.4, not 4.17. |
+| **Tests** | `MemorandumConversionNbFinishTests.Ctrl_I_on_the_conversion_screen_discloses_that_Effective_Date_is_not_available` (real Ctrl+I, the realised footnote), `MoreDetailsTests.The_footnote_names_every_vendor_field_this_build_cannot_reach` (count 3 → 4). Mutation N6 (entry dropped) reddens both. |
+
+### IV-552 · **The post-dated mark is carried onto the converted voucher on the alteration route** (wave 18, track nb; T2-215; corrects IV-468, leaves IV-532)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent (the page does not mention post-dated vouchers). Area: ENT.** |
+| **What we ship** | Ctrl+T is one of the changes the screen takes: whatever the screen shows when Y is pressed is posted on the converted voucher (marked or not). `IV-468`'s refusal ("press Ctrl+T to clear it, convert, then mark the converted voucher") is gone on this route, because the conversion no longer goes through `ConvertToRegular`, whose post is always un-marked. The engine guard of `IV-532` stays for the bare-C chooser, which still uses `ConvertToRegular`; the alteration route calls the shared checks (`LedgerService.EnsureMemorandumConvertible`) with `postDatedMarkCleared: true` because nothing is lost. |
+| **Tests** | `MemorandumConversionVerifierTests.Ctrl_T_on_the_memo_alteration_screen_is_carried_onto_the_converted_voucher`, `Ctrl_T_pressed_twice_converts_normally`, `MemorandumPostDatedConversionGuardTests.A_post_dated_memo_left_marked_converts_to_a_post_dated_journal`, the headline any-edit test. Mutation N2 reddens three. |
+
+### IV-553 · **F12 on the outstandings views says when Include Post-Dated can list nothing** (wave 18, track nb; T2-216 (5))
+
+| | |
+|---|---|
+| **Severity** | **LOW (no wrong figure). Class: ours where the vendor is silent. Area: RPT.** |
+| **What TallyPrime does** | The 2022 page says post-dated vouchers can be included (*"Ctrl+B (Basis of Values) > set Include Post-dated Vouchers as Yes"*, on Ledger Vouchers). No page found says how the report date and post-dated vouchers interact. |
+| **What we ship** | A report opens as at the last voucher's date, post-dated ones included (unchanged), so every post-dated voucher on or before that date is counted as an ordinary entry and the option lists nothing. The F12 panel of the six outstandings views now says so under the switch: "N post-dated vouchers on this book are dated on or before this report's date (…), so they are counted as ordinary entries and Include Post-Dated Transactions does not list them. To see post-dated vouchers listed, press F2 and set a date before …" (the earliest such date). The count is the whole book's (`OutstandingsDisplay.IsPostDatedAfter`'s kinds: not cancelled, optional or provisional). The note is absent once F2 puts every post-dated voucher after the date. **The opening date itself is NOT changed** — that touches every report. |
+| **Tests** | `NbOutstandingsLedgerKeyTests.F12_says_why_Include_Post_Dated_lists_nothing_at_the_opening_date` (realised text block, then gone after F2). Mutation N8 reddens it. |
+
+### IV-554 · **F4 (Ledger) on Ledger Outstandings changes the party in place** (wave 18, track nb; T2-216 (6))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: cloned (the 2022 page); the list and what carries are ours. Area: RPT.** |
+| **What TallyPrime does** | *"Press F4 (Ledger): change the party to view the Outstanding details for a different Party."* |
+| **What we ship** | On Ledger Outstandings the button bar's F4 reads *Ledger* (it opened a Contra voucher before). F4 opens a *List of Ledgers* column with the party on view highlighted; Enter re-projects **the same view** for the chosen party: its as-at date, F6 basis and windows and F12 values stay; an Alt+F12 range is cleared, as on a change of Group level (`IV-511`). The list is the parties Outstandings > Ledger lists (`IV-457`). F4 everywhere else is unchanged (Contra, or Voucher Type on the Day Book family). |
+| **Tests** | `NbOutstandingsLedgerKeyTests.F4_on_Ledger_Outstandings_changes_the_party_in_place_rather_than_opening_a_Contra` (CSV of the re-scoped view byte-identical to a fresh view of that party at the same date), `F4_elsewhere_is_still_Contra`. Mutations N7 (the button arm) and N7b (the pick does not re-scope) each redden. |
+
+### IV-555 · **The print preview draws a full-width prose row across the whole line** (wave 18, track nb; T2-217 (1))
+
+| | |
+|---|---|
+| **Severity** | **LOW (the PDF was right). Class: ours (layout). Area: PRT.** |
+| **What we ship** | `PrintPreviewViewModel.BuildPreviewPage` lays a `PrintRow.FullWidth` row out as ONE cell as wide as the sheet's header band, as `ReportPdf` draws it across the content width. Before, it sat in column 0 beside empty cells, so a footnote the projector wraps to the page width (the ageing basis on Bills Receivable) showed as pieces each clipped to that column. |
+| **Tests** | `NbPrintPreviewFullWidthTests.A_wrapped_footnote_is_previewed_across_the_whole_line_piece_by_piece` (realised text blocks after Ctrl+P). Mutation N10 reddens it. |
+
+### IV-556 · **Closing Go To over the Columnar options step puts the caret back in its box** (wave 18, track nb; T2-220 (1))
+
+| | |
+|---|---|
+| **Severity** | **LOW (keyboard-first; no wrong figure). Class: ours (keys, IV-528). Area: RPT.** |
+| **What we ship** | Alt+G over the Columnar options step (or the bare-C convert chooser) took the caret into Go To's search box; closing Go To (Esc, or Alt+G again) left nothing focused, so typed letters were lost. `MainWindow.RestoreOverlayCaretAfterGoTo` puts the caret back into the step's account box (or the chooser's amount box) whenever Go To closes with one of them still up. |
+| **Tests** | `NbColumnarGoToCaretTests.Alt_G_then_Esc_over_the_account_line_puts_the_caret_back_in_the_account_box`, `Alt_G_pressed_twice_…`. Mutations N9 (Esc arm) and N9b (Alt+G arm) each redden. |
 
 ## 2BD. ADDED 2026-12-20 — WAVE 18 TRACK `nc`: ALTERING A PURCHASE ACCOUNTING INVOICE, A SALE CARRYING TCS, AND THE GST LEGS OF ANY INVOICE (T2-214, T2-199, T2-213; census 11.13, 11.9, 5.1), AND TDS COUNTED TWICE ON FORM 26Q (IV-558..IV-563)
 

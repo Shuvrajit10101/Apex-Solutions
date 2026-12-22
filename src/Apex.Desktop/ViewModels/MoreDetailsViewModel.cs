@@ -90,6 +90,11 @@ public sealed partial class MoreDetailsRowViewModel : ViewModelBase
 ///   <item><b>PAN / CIN (company)</b> — <c>Apex.Ledger.Domain.Company</c> has neither field. (The <c>Pan</c>
 ///     on <c>Employee</c> and the <c>Cin</c> on <c>GstChallan</c> are different identifiers on different
 ///     aggregates and are NOT the company's.)</item>
+///   <item><b>Effective Date</b> — wave 18 nb (census 14.4, <c>T2-215</c>, <c>IV-551</c>). Vendor, by content
+///     (<c>help.tallysolutions.com/create-memorandum-voucher/</c>, last updated November 23, 2026): <i>"To enter the
+///     Effective Date for your voucher, press Ctrl+I (More Details)"</i>, then <i>"select Effective Date"</i>.
+///     <c>Apex.Ledger.Domain.Voucher</c> has no effective date apart from its own date, so there is no store to write;
+///     adding one is a schema migration, and this wave's only migration belongs to another track.</item>
 /// </list>
 ///
 /// <para>🔴 <b>AND ONE VENDOR FIELD IS DELIBERATELY ABSENT FOR THE OPPOSITE REASON.</b> "Provide Reference No.
@@ -111,6 +116,7 @@ public sealed partial class MoreDetailsViewModel : ViewModelBase
         "Ledger Narration (per line) — not on this panel; the voucher screen takes it under each ledger (Dr/Cr and service grids, the item invoice header and cost rows) when the voucher type allows narration for each ledger",
         "Voucher No. Details / Select Unused Voucher Nos. — unused numbers are not tracked",
         "PAN / CIN — not stored on the company",
+        "Effective Date — not stored; a voucher has no effective date apart from its own date",
     };
 
     public MoreDetailsViewModel(VoucherEntryViewModel entry)

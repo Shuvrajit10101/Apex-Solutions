@@ -26,6 +26,12 @@ namespace Apex.Desktop.Tests;
 /// memo read back UNCHANGED off a fresh store. The no-false-refusal theory converts each untouched shape and reads the
 /// detail back off the reloaded book. The last two pin the header sibling the verifier found: Ctrl+T pressed on the
 /// memo's alteration screen used to be dropped silently by the conversion.
+/// <para>🔴 <b>Wave 18 nb (census 4.17, T2-215, IV-548) — THE REFUSAL ARMS ARE SUPERSEDED, NOT DELETED.</b> The vendor
+/// says <i>"Select the required voucher type and make the necessary changes."</i>
+/// (<c>help.tallysolutions.com/create-memorandum-voucher/</c>, last updated November 23, 2026). The conversion now posts
+/// the screen itself through the target type's ordinary build, so each edit below is CARRIED onto the converted voucher
+/// rather than refused. The tests keep their purpose — an edit is never silently dropped — and now assert the edited
+/// value on the reloaded book (which is what reddens if the conversion went back to posting the memo's own lines).</para>
 /// </summary>
 public sealed class MemorandumConversionVerifierTests
 {
@@ -168,8 +174,9 @@ public sealed class MemorandumConversionVerifierTests
         try { Directory.Delete(dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 
-    /// <summary>Edit, F7, Ctrl+A. If the prompt rises (the defect) Y is pressed so the reload SHOWS the loss.</summary>
-    private static Voucher RefusedAndIntact(string name, Shape shape, Action<VoucherEntryViewModel> edit, string noticeWord)
+    /// <summary>Edit, F7, Ctrl+A, Y (wave 18 nb: the edit is carried, IV-548). Returns the converted Journal read off a
+    /// fresh store, after asserting the memo is gone and exactly one ConvertMemorandum line names it.</summary>
+    private static Voucher CarriedOntoTheConversion(string name, Shape shape, Action<VoucherEntryViewModel> edit)
     {
         var dir = NewDir();
         MainWindow? w = null;
@@ -182,65 +189,71 @@ public sealed class MemorandumConversionVerifierTests
             Key(w, PhysicalKey.F7);
             Assert.True(vm.VoucherEntry!.IsConvertingMemorandum);
             Key(w, PhysicalKey.A, RawInputModifiers.Control);
-            var prompted = vm.IsAcceptPromptOpen;
-            if (prompted) Key(w, PhysicalKey.Y);
-            Assert.False(prompted, "the conversion was offered although an edit on the memo's screen would be dropped");
-            Assert.Contains(noticeWord, vm.Notice);
-            Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+            Assert.True(vm.IsAcceptPromptOpen, "an edit on the memo's screen was refused: " + vm.Notice);
+            Key(w, PhysicalKey.Y);
             w.Close();
             w = null;
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
             var book = Reload(dir, name);
-            var memo = Assert.Single(book.Vouchers);
-            Assert.Equal(memoId, memo.Id);
-            Assert.Equal("Memorandum", book.FindVoucherType(memo.TypeId)!.Name);
-            Assert.DoesNotContain(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum);
-            return memo;
+            _lastReloaded = book;
+            Assert.Null(book.FindVoucher(memoId));
+            var v = Assert.Single(book.Vouchers);
+            Assert.Equal("Journal", book.FindVoucherType(v.TypeId)!.Name);
+            Assert.Single(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum && e.VoucherId == memoId);
+            return v;
         }
         finally { Cleanup(w, dir); }
     }
 
     [AvaloniaFact]
-    public void An_edited_bank_instrument_number_is_refused_and_the_memo_keeps_its_own()
+    public void An_edited_bank_instrument_number_is_carried_onto_the_converted_voucher()
     {
-        var memo = RefusedAndIntact("Kc Verifier Bank Edit", Shape.Bank,
-            e => Line(e, "HDFC Current").InstrumentNumber = "CHQ-999", "bank");
-        Assert.Equal("CHQ-001", memo.Lines.Single(l => l.BankAllocation is not null).BankAllocation!.InstrumentNumber);
+        var v = CarriedOntoTheConversion("Kc Verifier Bank Edit", Shape.Bank,
+            e => Line(e, "HDFC Current").InstrumentNumber = "CHQ-999");
+        Assert.Equal("CHQ-999", v.Lines.Single(l => l.BankAllocation is not null).BankAllocation!.InstrumentNumber);
     }
 
     [AvaloniaFact]
-    public void An_edited_cost_centre_is_refused_and_the_memo_keeps_its_own()
+    public void An_edited_cost_centre_is_carried_onto_the_converted_voucher()
     {
-        var memo = RefusedAndIntact("Kc Verifier Cost Edit", Shape.Cost, e =>
+        var v = CarriedOntoTheConversion("Kc Verifier Cost Edit", Shape.Cost, e =>
         {
             var row = Line(e, "Office Rent").CostAllocations.Single(r => r.IsComplete);
             row.SelectedCentre = row.Centres.Single(c => c.Name == "South");
-        }, "cost-centre");
-        Assert.Single(memo.Lines.Single(l => l.HasCostAllocations).CostAllocations);
+        });
+        var alloc = v.Lines.Single(l => l.HasCostAllocations).CostAllocations.Single();
+        Assert.Equal(Amount, alloc.Amount.Amount);
+        Assert.Equal(alloc.CentreId, SouthCentreIdOf(v));
     }
 
+    /// <summary>The "South" centre's id on the book the converted voucher was read from (ids survive the reload).</summary>
+    private static Guid SouthCentreIdOf(Voucher converted) =>
+        _lastReloaded!.CostCentres.Single(c => c.Name == "South").Id;
+
+    [ThreadStatic] private static Company? _lastReloaded;
+
     /// <summary>100 USD at 83.1235 snaps to the same 8,312.35 as at 83.123457, so ledger, side and amount all still
-    /// match — only the forex arm of the fingerprint can see this edit.</summary>
+    /// match — only the forex detail differs, and the converted voucher carries the edited rate.</summary>
     [AvaloniaFact]
-    public void An_edited_forex_rate_that_keeps_the_base_amount_is_refused_and_the_memo_keeps_its_rate()
+    public void An_edited_forex_rate_that_keeps_the_base_amount_is_carried_onto_the_converted_voucher()
     {
-        var memo = RefusedAndIntact("Kc Verifier Forex Edit", Shape.Forex, e =>
+        var v = CarriedOntoTheConversion("Kc Verifier Forex Edit", Shape.Forex, e =>
         {
             var line = Line(e, "US Supplier");
             line.ForexRateText = "83.1235";
             Assert.Equal(Amount, line.ParsedAmount);
-        }, "currency");
-        Assert.Equal(83.123457m, memo.Lines.Single(l => l.Forex is not null).Forex!.Rate);
+        });
+        Assert.Equal(83.1235m, v.Lines.Single(l => l.Forex is not null).Forex!.Rate);
     }
 
     [AvaloniaFact]
-    public void An_edited_bill_reference_is_refused_and_the_memo_keeps_its_bills()
+    public void An_edited_bill_reference_is_carried_onto_the_converted_voucher()
     {
-        var memo = RefusedAndIntact("Kc Verifier Bill Edit", Shape.Bill,
-            e => Line(e, "Landlord").BillAllocations[1].Name = "RENT-Z", "bill");
-        Assert.Equal(new[] { "RENT-A", "RENT-B" },
-            memo.Lines.Single(l => l.HasBillAllocations).BillAllocations.Select(a => a.Name));
+        var v = CarriedOntoTheConversion("Kc Verifier Bill Edit", Shape.Bill,
+            e => Line(e, "Landlord").BillAllocations[1].Name = "RENT-Z");
+        Assert.Equal(new[] { "RENT-A", "RENT-Z" },
+            v.Lines.Single(l => l.HasBillAllocations).BillAllocations.Select(a => a.Name));
     }
 
     /// <summary>No false refusal: each UNTOUCHED shape converts to a Journal by F7 / Ctrl+A / Y and the converted
@@ -336,9 +349,11 @@ public sealed class MemorandumConversionVerifierTests
 
     /// <summary>The header sibling of R1, found by the verifier: Ctrl+T is live on the memo's alteration screen, but
     /// <c>LedgerService.ConvertToRegular</c> always posts <c>postDated: false</c>, so the mark was dropped without a word
-    /// (measured before the fix: the prompt rose and the reloaded book held a Journal with PostDated false).</summary>
+    /// (measured before the fix: the prompt rose and the reloaded book held a Journal with PostDated false).
+    /// <para>Wave 18 nb (IV-548): the conversion now posts the screen, so the mark is CARRIED onto the converted
+    /// Journal instead of being refused. Mutation N2 (post <c>postDated: false</c> on a conversion) reddens it.</para></summary>
     [AvaloniaFact]
-    public void Ctrl_T_on_the_memo_alteration_screen_is_refused_by_name_rather_than_dropped_by_the_conversion()
+    public void Ctrl_T_on_the_memo_alteration_screen_is_carried_onto_the_converted_voucher()
     {
         const string name = "Kc Verifier Ctrl T";
         var dir = NewDir();
@@ -351,24 +366,23 @@ public sealed class MemorandumConversionVerifierTests
             Assert.True(vm.VoucherEntry!.IsPostDated);
             Key(w, PhysicalKey.F7);
             Key(w, PhysicalKey.A, RawInputModifiers.Control);
-            var prompted = vm.IsAcceptPromptOpen;
-            if (prompted) Key(w, PhysicalKey.Y);
-            Assert.False(prompted, "Ctrl+T was about to be dropped by the conversion");
-            Assert.Contains("post-dated", vm.Notice);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Key(w, PhysicalKey.Y);
             w.Close();
             w = null;
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
             var book = Reload(dir, name);
-            var memo = Assert.Single(book.Vouchers);
-            Assert.Equal("Memorandum", book.FindVoucherType(memo.TypeId)!.Name);
-            Assert.False(memo.PostDated);
-            Assert.DoesNotContain(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum);
+            Assert.Null(book.FindVoucher(memoId));
+            var v = Assert.Single(book.Vouchers);
+            Assert.Equal("Journal", book.FindVoucherType(v.TypeId)!.Name);
+            Assert.True(v.PostDated);
+            Assert.Single(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum);
         }
         finally { Cleanup(w, dir); }
     }
 
-    /// <summary>The refusal's own advice works: Ctrl+T again puts the mark back and the conversion goes through.</summary>
+    /// <summary>Ctrl+T pressed twice leaves the mark clear, and the conversion posts an un-marked Journal.</summary>
     [AvaloniaFact]
     public void Ctrl_T_pressed_twice_converts_normally()
     {
@@ -381,8 +395,6 @@ public sealed class MemorandumConversionVerifierTests
             (w, var vm) = OpenMemoAlteration(dir, name, memoId);
             Key(w, PhysicalKey.T, RawInputModifiers.Control);
             Key(w, PhysicalKey.F7);
-            Key(w, PhysicalKey.A, RawInputModifiers.Control);
-            Assert.False(vm.IsAcceptPromptOpen);
             Key(w, PhysicalKey.T, RawInputModifiers.Control);
             Assert.False(vm.VoucherEntry!.IsPostDated);
             Key(w, PhysicalKey.A, RawInputModifiers.Control);
@@ -396,6 +408,7 @@ public sealed class MemorandumConversionVerifierTests
             Assert.Null(book.FindVoucher(memoId));
             var v = Assert.Single(book.Vouchers);
             Assert.Equal("Journal", book.FindVoucherType(v.TypeId)!.Name);
+            Assert.False(v.PostDated);
             Assert.Equal(Amount, v.TotalDebit.Amount);
         }
         finally { Cleanup(w, dir); }

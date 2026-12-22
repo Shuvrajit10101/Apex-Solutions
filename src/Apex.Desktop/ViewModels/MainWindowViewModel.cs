@@ -61,6 +61,12 @@ public enum Screen
     // narrowed to, and an active type with no voucher in the window IS offered and opens an empty book.
     VoucherTypeFilterPicker,
 
+    // Wave 18 nb (census 11.9, T2-216 (6)) — the Ledger Outstandings "Ledger" (F4) picker: a menu column of the
+    // parties Outstandings > Ledger lists, appended to the RIGHT of the live view like the F4 picker above. Vendor:
+    // "Press F4 (Ledger): change the party to view the Outstanding details for a different Party."
+    // (help.tallysolutions.com/outstandings-tally/, "Button options in Ledger Outstanding report").
+    OutstandingsLedgerChangePicker,
+
     // Census 11.13 / 11.9 (T2-24) — the F6 AGEING METHOD picker over a live Bills Receivable / Payable or Overdue
     // Receivables / Payables report: "Select the appropriate Ageing Methods from Ageing by Bill Date or Ageing by
     // Due Date and press Enter." (help.tallysolutions.com/tally-prime/analysis-verification/outstandings-tally/).
@@ -2284,10 +2290,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// ledger that maintains bill-by-bill — the parties that can carry an outstanding (the selection is ours, IV-457).
     /// </summary>
     private GatewayColumn BuildOutstandingsLedgerPickerColumn()
-        => BuildLedgerBookPickerColumn(OutstandingsLedgerPickerTitle, l =>
-            l.MaintainBillByBill
-            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Debtors", Company!)
-            || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Creditors", Company!));
+        => BuildLedgerBookPickerColumn(OutstandingsLedgerPickerTitle, IsOutstandingsParty);
 
     /// <summary>Opens a census-11.9 scoped outstandings report (Ledger / Group Outstandings) as a page column.</summary>
     public void OpenScopedOutstandings(ReportKind kind, Guid masterId)
@@ -4357,6 +4360,63 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// itself.
     /// </summary>
     public bool IsGroupOutstandingsReport => IsReportContext && Reports is { Kind: ReportKind.GroupOutstandings };
+
+    /// <summary>Wave 18 nb (census 11.9, <c>T2-216</c> (6)): true while Ledger Outstandings is the report in context —
+    /// the one context F4 is <i>Ledger</i> (change the party) rather than the Contra voucher.</summary>
+    public bool IsLedgerOutstandingsReport => IsReportContext && Reports is { Kind: ReportKind.LedgerOutstandings };
+
+    /// <summary>
+    /// Wave 18 nb (census 11.9, <c>T2-216</c> (6)) — <b>F4 (Ledger)</b> on Ledger Outstandings. Vendor, by content
+    /// (<c>help.tallysolutions.com/outstandings-tally/</c>, last updated December 14, 2022, "Button options in Ledger
+    /// Outstanding report"): <i>"Press F4 (Ledger): change the party to view the Outstanding details for a different
+    /// Party."</i> Before this, F4 there opened a Contra voucher over the report. Opens a picker of the parties
+    /// Outstandings &gt; Ledger lists (<see cref="IsOutstandingsParty"/>; the selection is ours, IV-457), the party on
+    /// view highlighted; Enter on a party re-projects the SAME view for it (<see cref="PickOutstandingsLedger"/>).
+    /// Refused under any column drawn over the report, and a second F4 does not stack a second picker.
+    /// </summary>
+    public void OpenOutstandingsLedgerChangePicker()
+    {
+        if (Company is null || !IsLiveReportPage || Reports is not { Kind: ReportKind.LedgerOutstandings } report) return;
+
+        var picker = new GatewayColumn("Change Ledger") { Kind = GatewayColumnKind.DataDriven };
+        picker.Add(MenuItemViewModel.Header("List of Ledgers"));
+        var current = report.LedgerOutstandingsLedgerId;
+        MenuItemViewModel? currentRow = null;
+        foreach (var ledger in Company.Ledgers.Where(IsOutstandingsParty)
+                     .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            var id = ledger.Id;
+            var row = new MenuItemViewModel(ledger.Name, () => PickOutstandingsLedger(id), string.Empty,
+                isSubItem: true, kind: MenuItemKind.Action);
+            picker.Add(row);
+            if (id == current) currentRow = row;
+        }
+
+        PushMenuColumn(picker, Screen.OutstandingsLedgerChangePicker);
+        if (currentRow is not null)
+        {
+            var at = picker.Items.IndexOf(currentRow);
+            if (at >= 0) { picker.SetSelected(at); SyncActiveColumn(); }
+        }
+    }
+
+    /// <summary>A party taken on the F4 picker: pops the picker FIRST (the reason <see cref="PickVoucherTypeFilter"/>
+    /// gives), then re-projects the live Ledger Outstandings view for that party and re-titles its column.</summary>
+    private void PickOutstandingsLedger(Guid ledgerId)
+    {
+        var report = Reports;
+        PopMenuColumn(Screen.OutstandingsLedgerChangePicker);
+        if (report is null || !report.SetLedgerOutstandingsScope(ledgerId)) return;
+        if (Columns.LastOrDefault(c => ReferenceEquals(c.Page, report)) is { } column) column.Title = report.Title;
+        if (ReferenceEquals(Reports, report)) ScreenTitle = report.Title;
+        BuildButtonBar();
+    }
+
+    /// <summary>The parties Outstandings &gt; Ledger lists (census 11.9; the selection is ours, IV-457).</summary>
+    private bool IsOutstandingsParty(Apex.Ledger.Domain.Ledger l) =>
+        l.MaintainBillByBill
+        || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Debtors", Company!)
+        || Apex.Ledger.Reports.ClassificationRules.GroupIsUnder(l.GroupId, "Sundry Creditors", Company!);
 
     /// <summary>F5 (Ledger-wise) / Ctrl+F8 (Bill-wise) on Group Outstandings.</summary>
     public void SetGroupOutstandingsLevel(bool billWise)
@@ -12269,7 +12329,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (CurrentScreen != Screen.VoucherEntry || VoucherEntry is not { } entry) return false;
 
         // Census 4.17 clause (2), wave 15 track kc — a memorandum whose voucher type was changed on this screen is
-        // CONVERTED, not altered: Ctrl+A asks the conversion's Y/N question, and "Y" runs ConvertToRegular.
+        // CONVERTED, not altered: Ctrl+A asks the conversion's Y/N question, and "Y" posts the screen through the
+        // target type's ordinary build (wave 18 nb, IV-548; VoucherEntryViewModel.AcceptMemorandumConversion).
         if (entry.IsAltering && entry.MemorandumConvertTarget is not null)
             return RequestConvertMemorandumFromAlteration(entry);
 
@@ -12375,6 +12436,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var pendingConvertTarget = _pendingConvertTargetTypeId;
         var pendingConvertAmount = _pendingConvertAmount;
         var pendingConvertMarkCleared = _pendingConvertMarkCleared;
+        var pendingConvertFromScreen = _pendingConvertFromScreen;
         ResetMasterAcceptPrompt();
         if (pendingCancel != Guid.Empty)
         {
@@ -12391,7 +12453,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (pendingConvert != Guid.Empty)
         {
             ConvertPendingMemorandum(pendingConvert, pendingConvertTarget, pendingConvertAmount,
-                pendingConvertMarkCleared);
+                pendingConvertMarkCleared, pendingConvertFromScreen);
             return true;
         }
 
@@ -12483,6 +12545,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingConvertTargetTypeId = Guid.Empty;
         _pendingConvertAmount = null;
         _pendingConvertMarkCleared = false;
+        _pendingConvertFromScreen = false;
     }
 
     /// <summary>
@@ -12704,6 +12767,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// alteration screen before converting (IV-468); the engine refuses a marked memo otherwise.</summary>
     private bool _pendingConvertMarkCleared;
 
+    /// <summary>Wave 18 nb (census 4.17, T2-215): true when the armed conversion was asked FROM THE MEMORANDUM'S
+    /// ALTERATION SCREEN, so "Y" posts that screen through the target type's ordinary build
+    /// (<see cref="VoucherEntryViewModel.AcceptMemorandumConversion"/>) instead of the chooser's
+    /// <c>LedgerService.ConvertToRegular</c>.</summary>
+    private bool _pendingConvertFromScreen;
+
     /// <summary>
     /// Census 4.17 clause (1) — the "Convert Memorandum" chooser (target type + amount), non-null only while it is
     /// up over the Memorandum Register. Bare C opens it; Enter raises the Y/N confirmation naming the chosen type;
@@ -12906,12 +12975,30 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// exists, and the next keystroke on that row would resolve to a deleted voucher.</para>
     /// </summary>
     private void ConvertPendingMemorandum(
-        Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount, bool postDatedMarkCleared)
+        Guid memorandumVoucherId, Guid targetTypeId, Apex.Ledger.Money? amount, bool postDatedMarkCleared,
+        bool fromScreen = false)
     {
         // Census 4.17 clause (1) — the CHOSEN type, by identity. An armed id with no chosen type cannot arise (the
         // only writer arms all three together) but if it did, refusing is the truthful outcome, not a Journal.
         Voucher? converted = null;
-        if (Company?.FindVoucherType(targetTypeId) is { } target)
+        if (fromScreen)
+        {
+            // Wave 18 nb (T2-215) — the question was asked from the memo's alteration screen: post THAT screen, once,
+            // through the target type's ordinary build. Its onSaved pops the alteration column and re-renders the
+            // report beneath it; a refusal leaves the screen up with its keying intact and the book unchanged.
+            if (CurrentScreen == Screen.VoucherEntry
+                && VoucherEntry is { IsAltering: true } screen
+                && screen.AlteringVoucherId == memorandumVoucherId)
+            {
+                converted = screen.AcceptMemorandumConversion();
+                Message = screen.Message;
+            }
+            else
+            {
+                Message = "Cannot convert: the screen that asked the question is no longer open. Nothing was changed.";
+            }
+        }
+        else if (Company?.FindVoucherType(targetTypeId) is { } target)
             converted = ConvertMemorandum(memorandumVoucherId, target, amount, postDatedMarkCleared);
         else
             Message = "Cannot convert: the chosen voucher type no longer exists.";
@@ -12980,8 +13067,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// voucher-type key converts rather than opens a fresh voucher (census 4.17 clause (2)).</summary>
     public bool IsAlteringMemorandum =>
         CurrentScreen == Screen.VoucherEntry
-        && VoucherEntry is { IsAltering: true } entry
-        && entry.Type.BaseType == VoucherBaseType.Memorandum;
+        && VoucherEntry is { IsAlteringPostedMemorandum: true };
 
     /// <summary>
     /// A voucher-type key (F4 Contra, F5 Payment, F6 Receipt, F7 Journal, F8 Sales, F9 Purchase, Alt+F5 Debit
@@ -13016,18 +13102,21 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Ctrl+A on a memorandum's alteration screen after a type key: reads what the screen asks for (the memo's
-    /// own figures, or a re-entered amount on a plain two-line memo — <see cref="VoucherEntryViewModel.TryReadMemorandumConversion"/>)
-    /// and raises the SAME Y/N question the chooser raises, on the same armed slot. "Y" then runs
-    /// <see cref="ConvertPendingMemorandum"/> → <see cref="ConvertMemorandum"/> → <c>LedgerService.ConvertToRegular</c>,
-    /// so the edit log records <see cref="VoucherEditVerb.ConvertMemorandum"/> exactly as on the chooser route.
+    /// Ctrl+A on a memorandum's alteration screen after a type key: checks the screen
+    /// (<see cref="VoucherEntryViewModel.TryReadMemorandumConversion"/>, which refuses by name what this route cannot
+    /// post) and raises the SAME Y/N question the chooser raises, on the same armed slot, naming the debit total keyed
+    /// on the grid. Wave 18 nb (census 4.17, <c>T2-215</c>, IV-548): "Y" then runs <see cref="ConvertPendingMemorandum"/>
+    /// with its from-screen flag, which posts THE SCREEN once through the target type's ordinary build
+    /// (<see cref="VoucherEntryViewModel.AcceptMemorandumConversion"/>) — not the memo's own lines through
+    /// <c>LedgerService.ConvertToRegular</c>, which only the bare-C chooser still uses — and the edit log records ONE
+    /// <see cref="VoucherEditVerb.ConvertMemorandum"/> line, as on the chooser route.
     /// </summary>
     public bool RequestConvertMemorandumFromAlteration(VoucherEntryViewModel entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
         if (Company is null) return false;
 
-        if (!entry.TryReadMemorandumConversion(out var target, out var amount, out var refusal))
+        if (!entry.TryReadMemorandumConversion(out var target, out var total, out var refusal))
         {
             entry.Message = refusal;
             RaiseLifecycleNotice(refusal ?? string.Empty);
@@ -13037,9 +13126,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         var memo = Company.FindVoucher(entry.AlteringVoucherId)!;   // TryRead refuses a vanished memo by name
         _pendingConvertMemorandumId = memo.Id;
         _pendingConvertTargetTypeId = target!.Id;
-        _pendingConvertAmount = amount;
-        _pendingConvertMarkCleared = memo.PostDated && !entry.IsPostDated;
-        AcceptPromptText = ConvertPromptText(memo, target.Name, amount ?? memo.TotalDebit);
+        _pendingConvertAmount = null;
+        _pendingConvertMarkCleared = false;
+        _pendingConvertFromScreen = true;   // wave 18 nb: "Y" posts the screen itself (AcceptMemorandumConversion)
+        AcceptPromptText = ConvertPromptText(memo, target.Name, total!.Value);
         IsAcceptPromptOpen = true;
         return true;
     }
@@ -16266,6 +16356,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 OpenVoucherTypeFilterPicker,
                 !IsDayBookRowHidden));
         }
+        // Wave 18 nb (census 11.9, T2-216 (6)): on Ledger Outstandings the vendor's F4 is LEDGER — "Press F4 (Ledger):
+        // change the party to view the Outstanding details for a different Party." (help.tallysolutions.com/
+        // outstandings-tally/). It used to open a Contra over the report. Dimmed under any column drawn over the view.
+        else if (IsLedgerOutstandingsReport)
+            ButtonBar.Add(new ButtonBarItem("F4", "Ledger", OpenOutstandingsLedgerChangePicker, IsLiveReportPage));
         else
             ButtonBar.Add(new ButtonBarItem("F4", "Contra", () => OpenVoucherFromTypeKey(VoucherBaseType.Contra), hasCompany));
         // Census 11.9 (wave 17, track mb): on Group Outstandings F5 is Ledger-wise and Ctrl+F8 is Bill-wise, the

@@ -135,11 +135,12 @@ public sealed class MemorandumPostDatedConversionGuardTests
         finally { Cleanup(w, dir); }
     }
 
-    /// <summary>(b) A post-dated memo LEFT marked is refused by name rather than converted with its mark silently
-    /// dropped. The old guard let it through (IsPostDated == memo.PostDated) and the reloaded book held an
-    /// un-marked Journal.</summary>
+    /// <summary>(b) A post-dated memo LEFT marked is never converted with its mark silently dropped. The old guard let
+    /// it through (IsPostDated == memo.PostDated) and the reloaded book held an un-marked Journal; wave 16 refused it
+    /// by name. Wave 18 nb (T2-215, IV-548): the conversion posts the screen, so the mark the operator is looking at is
+    /// CARRIED onto the converted Journal. Mutation N2 (post <c>postDated: false</c>) reddens it.</summary>
     [AvaloniaFact]
-    public void A_post_dated_memo_left_marked_is_refused_by_name_and_survives_marked()
+    public void A_post_dated_memo_left_marked_converts_to_a_post_dated_journal()
     {
         const string name = "Lb PostDated Kept";
         var dir = NewDir();
@@ -151,21 +152,19 @@ public sealed class MemorandumPostDatedConversionGuardTests
             Assert.True(vm.VoucherEntry!.IsPostDated);
             Key(w, PhysicalKey.F7);
             Key(w, PhysicalKey.A, RawInputModifiers.Control);
-            var prompted = vm.IsAcceptPromptOpen;
-            if (prompted) Key(w, PhysicalKey.Y);               // so the reload SHOWS the loss if the guard is gone
-            Assert.False(prompted, "a post-dated memo was about to be converted with its mark dropped");
-            Assert.Contains("marked post-dated", vm.Notice);
-            Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Key(w, PhysicalKey.Y);
             w.Close();
             w = null;
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
             var book = Reload(dir, name);
-            var memo = Assert.Single(book.Vouchers);
-            Assert.Equal(memoId, memo.Id);
-            Assert.Equal("Memorandum", book.FindVoucherType(memo.TypeId)!.Name);
-            Assert.True(memo.PostDated);
-            Assert.DoesNotContain(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum);
+            Assert.Null(book.FindVoucher(memoId));
+            var v = Assert.Single(book.Vouchers);
+            Assert.Equal("Journal", book.FindVoucherType(v.TypeId)!.Name);
+            Assert.True(v.PostDated);
+            Assert.Equal(Amount, v.TotalDebit.Amount);
+            Assert.Single(book.VoucherEditLog, e => e.Verb == VoucherEditVerb.ConvertMemorandum && e.VoucherId == memoId);
         }
         finally { Cleanup(w, dir); }
     }

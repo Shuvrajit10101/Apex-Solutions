@@ -38,7 +38,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     private readonly Company _company;
-    private readonly VoucherType _type;
+    private VoucherType _type;   // not readonly: a memo's conversion changes it (SetMemorandumConvertTarget, T2-215)
     private readonly LedgerService _service;
     private readonly GstService _gst;
     private readonly CompanyStorage _storage;
@@ -2203,7 +2203,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// yet). Every <see cref="TdsService.BuildCarveOut"/> call on this screen passes it, so the panel, the bill-wise
     /// preview and the accept path cannot disagree about which transactions count towards the threshold.
     /// </summary>
-    private Guid? AlterationProjectionMarker => IsAltering ? _alteringVoucherId : null;
+    private Guid? AlterationProjectionMarker => IsAlteringInPlace ? _alteringVoucherId : null;   // nb review: a memo conversion posts a FRESH voucher (PostAndSave passes none), so its panel projects the whole book too
 
     /// <summary>
     /// 🔴 <b>The rate the voucher being altered was POSTED with</b> — read straight off its own stamped
@@ -2230,7 +2230,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// bill-wise net preview and the accept path cannot disagree (ER-4: one engine, one set of arguments).
     /// </summary>
     private TdsLineTax? AlterationPostedTds =>
-        IsAltering ? PostedTdsDetail(_company.FindVoucher(_alteringVoucherId)) : null;
+        IsAlteringInPlace ? PostedTdsDetail(_company.FindVoucher(_alteringVoucherId)) : null;
 
     /// <summary>The one <see cref="TdsLineTax"/> a posted voucher carries (on the TDS-Payable leg when it
     /// withheld, on the party leg when it was assessed below threshold); <c>null</c> when it carries none.</summary>
@@ -3502,7 +3502,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private bool _rehydratingForDuplicate;
 
     /// <summary>True when this screen is altering a POSTED voucher rather than entering a new one.</summary>
-    public bool IsAltering => _alteringVoucherId != Guid.Empty;
+    public bool IsAltering => _alteringVoucherId != Guid.Empty; private bool IsAlteringInPlace => IsAltering && _memorandumConvertTarget is null;   // nb review: false once a type key makes this screen a memo conversion
 
     /// <summary>The posted voucher being altered, or <see cref="Guid.Empty"/> for a fresh entry.</summary>
     public Guid AlteringVoucherId => _alteringVoucherId;
@@ -3516,7 +3516,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// its type with a voucher-type key; null otherwise. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>,
     /// last updated October 22, 2026): <i>"record the actual transaction by changing the voucher type and entering
     /// the required amount"</i>. Set by <see cref="SetMemorandumConvertTarget"/>; read by the shell's Ctrl+A, which
-    /// converts through <c>LedgerService.ConvertToRegular</c> rather than altering.
+    /// converts rather than alters — since wave 18 nb by posting this screen through the target type's ordinary build
+    /// (<see cref="AcceptMemorandumConversion"/>, IV-548), no longer through <c>LedgerService.ConvertToRegular</c>.
     /// </summary>
     public VoucherType? MemorandumConvertTarget => _memorandumConvertTarget;
 
@@ -3537,7 +3538,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     public string? SetMemorandumConvertTarget(VoucherType target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!IsAltering || _type.BaseType != VoucherBaseType.Memorandum)
+        if (!IsAlteringPostedMemorandum)
             return "Only a memorandum being altered can have its voucher type changed.";
         // Wave 16 lb review 2 (IV-473): Ctrl+J > Cancelled Vouchers lists cancelled memoranda, and Ctrl+Enter (on the
         // row, or on the read-only detail Enter opens) brings one to this screen. Refused at the type key, by name.
@@ -3548,141 +3549,176 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!LedgerService.IsConvertibleTargetBaseType(target.BaseType) || VoucherTypeResolver.IsSpecialisedVariant(target))
             return $"A memorandum cannot be converted into '{target.Name}'; choose an accounting voucher type.";
 
+        // Wave 18 nb: the type is changed from the Dr/Cr grid only. Ctrl+H on a Sales / Purchase target can move this
+        // screen to an item or accounting invoice view, and a second type key from there would leave a Payment in
+        // an invoice grid it has no builder for.
+        if (!IsAsVoucherMode)
+            return "Press Ctrl+H back to the Dr/Cr grid (As Voucher) before changing the voucher type again.";
+
+        // Wave 18 nb (census 4.17, T2-215). Vendor, by content (help.tallysolutions.com/create-memorandum-voucher/,
+        // last updated November 23, 2026): "Select the required voucher type and make the necessary changes." From
+        // this key on, the screen IS the target type's entry screen — its reference capture, its withholding and
+        // reverse-charge panels, its numbering and its advance / §34 pickers — so every change the operator makes is
+        // made as that type allows, and Ctrl+A > Y posts through that type's ordinary build
+        // (AcceptMemorandumConversion). Nothing is posted here.
+        _type = target;
         _memorandumConvertTarget = target;
-        Message = $"Voucher type changed to {target.Name}. Re-enter the amount if it differs, then press Ctrl+A to "
-                + "convert the memorandum (you will be asked Y/N).";
-        OnPropertyChanged(nameof(MemorandumConvertTarget));
-        OnPropertyChanged(nameof(IsConvertingMemorandum));
-        OnPropertyChanged(nameof(MemorandumConvertCaption));
+        VoucherNumber = _service.NextNumber(target.Id);   // the target series' next number, not the memo's
+        Title = $"{target.Name} Voucher";
+        BuildVoucherClassOptions();
+        BuildSection34Pickers();
+        BuildAdvancePickers();
+        RebuildAccountingInvoiceLedgers();
+        Message = $"Voucher type changed to {target.Name}. Make any changes the {target.Name} voucher needs, then "
+                + "press Ctrl+A to convert the memorandum (you will be asked Y/N).";
+        OnPropertyChanged(string.Empty);   // every type-derived gate and caption on the screen
+        Recalculate();
         return null;
     }
 
     /// <summary>
-    /// Reads what this screen asks the conversion to post. The memorandum's ledgers are carried as posted; what the
-    /// screen may change is <b>the amount</b>:
-    /// <list type="bullet">
-    ///   <item>lines identical to the posted memo (ledger, side, amount, in order) → <paramref name="amount"/> null,
-    ///         converted at the memo's own figures (any memo shape);</item>
-    ///   <item>a plain two-line memo (<see cref="LedgerService.AdmitsAmountChange"/>) whose two lines keep their
-    ///         ledgers and sides and now both carry the SAME new amount → that amount (both legs take it);</item>
-    ///   <item>anything else — a ledger, a side, a line count, the date, the narration, the post-dated mark
-    ///         (Ctrl+T; wave 15 kc verifier), a line narration or a
-    ///         bill / cost / bank / forex detail changed (wave 15 kc review R1) — is refused by
-    ///         name, so a conversion never silently drops an edit the operator made (IV-452).</item>
-    /// </list>
+    /// Wave 18 nb — true while this screen is altering a posted MEMORANDUM, before or after its type was changed by a
+    /// voucher-type key (the screen's own <see cref="Type"/> is the target type after the key, so it cannot answer).
     /// </summary>
-    public bool TryReadMemorandumConversion(out VoucherType? target, out Money? amount, out string? refusal)
+    public bool IsAlteringPostedMemorandum =>
+        IsAltering
+        && _company.FindVoucher(_alteringVoucherId) is { } posted
+        && _company.FindVoucherType(posted.TypeId) is { BaseType: VoucherBaseType.Memorandum };
+
+    /// <summary>
+    /// Wave 18 nb (census 4.17, <c>T2-215</c>) — whether this screen can be converted, read when Ctrl+A raises the Y/N
+    /// question. <paramref name="total"/> is the debit total keyed on the grid (what the question names).
+    /// <para>🔴 <b>SUPERSEDES IV-452's amount-only rule.</b> Vendor, by content
+    /// (<c>help.tallysolutions.com/create-memorandum-voucher/</c>, last updated November 23, 2026): <i>"Select the
+    /// required voucher type and make the necessary changes."</i> After the type key this screen IS the target type's
+    /// entry screen, so the date, ledgers, sides, added or removed lines, narrations, bill / cost-centre / bank /
+    /// forex detail, the reference and Ctrl+T are whatever the operator made them, and
+    /// <see cref="AcceptMemorandumConversion"/> posts them through the target type's ordinary build. Nothing is
+    /// compared with the memorandum any more, because nothing is carried from it.</para>
+    /// <para>What is still refused, each by name (<see cref="MemorandumConversionRefusal"/>): no type changed, the
+    /// memorandum gone or cancelled, an item or accounting invoice view (IV-550: a shape this conversion cannot
+    /// take), the Single Entry view, and a grid the ordinary accept would refuse (half-filled, a bad split, out of
+    /// balance).</para>
+    /// </summary>
+    public bool TryReadMemorandumConversion(out VoucherType? target, out Money? total, out string? refusal)
     {
         target = _memorandumConvertTarget;
-        amount = null;
-        refusal = null;
+        total = null;
+        refusal = MemorandumConversionRefusal();
+        if (refusal is not null) return false;
 
-        if (target is null || !IsAltering)
-        {
-            refusal = "The voucher type has not been changed on this screen; nothing to convert.";
-            return false;
-        }
+        total = new Money(Lines.Where(l => l.IsComplete && l.Side == DrCr.Debit).Sum(l => l.ParsedAmount));
+        return true;
+    }
+
+    /// <summary>The named refusal a conversion from this screen meets before anything is posted, or null.</summary>
+    private string? MemorandumConversionRefusal()
+    {
+        if (_memorandumConvertTarget is not { } target || !IsAltering)
+            return "The voucher type has not been changed on this screen; nothing to convert.";
 
         if (_company.FindVoucher(_alteringVoucherId) is not { } memo)
-        {
-            refusal = "The memorandum being converted is no longer in this company's books — it may have been "
-                    + "deleted meanwhile. Nothing was changed.";
-            return false;
-        }
+            return "The memorandum being converted is no longer in this company's books — it may have been "
+                 + "deleted meanwhile. Nothing was changed.";
+
+        if (memo.Cancelled)
+            return "This memorandum is cancelled; a cancelled memorandum is not converted.";
+
+        // IV-550 — the one shape this conversion cannot take: an invoice view. A memorandum carries no stock and no
+        // invoice particulars, and its alteration screen re-keys it on the Dr/Cr grid; Ctrl+H on a Sales / Purchase
+        // target can move the screen to an item or accounting invoice view, whose builders are not wired to retire a
+        // memorandum. Refused by name rather than posted half-built.
+        if (IsItemInvoice)
+            return $"A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a {target.Name} "
+                 + "item invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice.";
+        if (IsAccountingInvoice)
+            return $"A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a {target.Name} "
+                 + "accounting invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice.";
 
         if (!IsAsVoucherMode || IsSingleEntry)
+            return "Switch back to the Dr/Cr grid before converting — the memorandum was not entered in this view.";
+
+        if (HeaderNarrationOrphanedByModeError() is { } orphaned) return orphaned;
+        if (PlainGridRefusal() is { } gridRefusal) return gridRefusal;
+
+        if (!IsBalanced)
+            return $"Voucher is out of balance (Dr {TotalDebitText} ≠ Cr {TotalCreditText}). Nothing was converted.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// The memorandum this screen's accept is converting, or <see cref="Guid.Empty"/>. Set only for the duration of
+    /// <see cref="AcceptMemorandumConversion"/>; read by <see cref="PostAndSave"/>, which retires the memorandum in
+    /// the same guarded window as the post, before the one save.
+    /// </summary>
+    private Guid _convertingMemorandumId;
+
+    /// <summary>
+    /// Wave 18 nb (census 4.17, <c>T2-215</c>) — "Y" on the conversion question. Posts what this screen shows ONCE,
+    /// through the target type's ORDINARY build and validation (<see cref="PostAndSave"/>: the withholding carve-out,
+    /// the reverse-charge pair, the advance lines, the §34 link, the F3 registration and the reference all derived as
+    /// on any fresh entry of that type), then removes the memorandum and writes ONE
+    /// <see cref="VoucherEditVerb.ConvertMemorandum"/> line (<see cref="LedgerService.RetireConvertedMemorandum"/>),
+    /// then saves once. Any refusal or failure, the save included, unwinds the whole window, so the book is left as
+    /// it was: the memorandum on it, no regular voucher, no log line. Returns the converted voucher, or null with
+    /// <see cref="Message"/> set.
+    /// <para>The post-dated mark is the screen's own (Ctrl+T), carried onto the converted voucher, so the engine's
+    /// "a post-dated memorandum loses its mark" refusal (IV-468) does not apply to this route: nothing is lost.</para>
+    /// </summary>
+    public Voucher? AcceptMemorandumConversion()
+    {
+        Message = null;
+        if (MemorandumConversionRefusal() is { } refusal)
         {
-            refusal = "Switch back to the Dr/Cr grid before converting — the memorandum was not entered in this view.";
-            return false;
+            Message = refusal;
+            return null;
         }
 
-        var keepOthers = "A memorandum is converted with its own ledgers, date and narration; only the amount can be "
-                       + "re-entered here. Press Esc to leave this screen, alter the memorandum and save it (Ctrl+A) "
-                       + "first, then change its voucher type.";
-
-        if (Date != memo.Date)
+        var target = _memorandumConvertTarget!;
+        var memoId = _alteringVoucherId;
+        try
         {
-            refusal = "The date was changed. " + keepOthers;
-            return false;
+            _service.EnsureMemorandumConvertible(memoId, target.Id, postDatedMarkCleared: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Message = $"Cannot convert: {ex.Message}";
+            return null;
         }
 
-        var narration = string.IsNullOrWhiteSpace(Narration) ? null : Narration.Trim();
-        if (!string.Equals(narration, memo.Narration?.Trim() is { Length: > 0 } n ? n : null, StringComparison.Ordinal))
+        if (!ValidateSection34()) return null;
+
+        var voucherId = Guid.NewGuid();
+        var undo = new Stack<Action>();
+        var committed = false;
+        _convertingMemorandumId = memoId;
+        try
         {
-            refusal = "The narration was changed. " + keepOthers;
-            return false;
+            committed = PostAndSave(voucherId, undo);
+            return committed ? _company.FindVoucher(voucherId) : null;
         }
-
-        // Wave 15 kc verifier: the HEADER sibling of review R1. Ctrl+T is live on this screen (an ordinary alteration
-        // carries it through LedgerService.SetPostDated), but ConvertToRegular always posts postDated: false.
-        // Wave 16 lb: the guard used to read `IsPostDated != memo.PostDated`, which was wrong BOTH ways round —
-        //   (a) a post-dated memo UN-marked here (Ctrl+T cleared) was refused, although the conversion posts exactly
-        //       the un-marked voucher the operator asked for; and
-        //   (b) a post-dated memo LEFT marked passed the guard and ConvertToRegular dropped the mark without a word.
-        // The rule is now the screen's own state: whatever the memo held, a conversion that would post a mark the
-        // operator is looking at as SET is refused by name; one the operator has cleared goes through (IV-468).
-        if (IsPostDated)
+        catch (UnbalancedVoucherException)
         {
-            refusal = memo.PostDated
-                ? "This memorandum is marked post-dated (Ctrl+T). A memorandum is converted as a regular voucher, so "
-                  + "the mark would be lost: press Ctrl+T to clear it, convert, then open the converted voucher and "
-                  + "press Ctrl+T there."
-                : "The post-dated mark (Ctrl+T) was set on this screen. A memorandum is converted as a regular "
-                  + "voucher, so the mark would be lost: press Ctrl+T again to clear it, convert, then open the "
-                  + "converted voucher and press Ctrl+T there.";
-            return false;
+            Message = $"Voucher is out of balance (Dr {TotalDebitText} ≠ Cr {TotalCreditText}). Nothing was converted.";
+            return null;
         }
-
-        var keyed = BuildPlainEntryLines();
-        var posted = memo.Lines;
-        var sameShape = keyed.Count == posted.Count
-                        && keyed.Zip(posted).All(p => p.First.LedgerId == p.Second.LedgerId && p.First.Side == p.Second.Side);
-        if (!sameShape)
+        catch (InvalidVoucherException ex)
         {
-            refusal = "A ledger, a side or a line was changed. " + keepOthers;
-            return false;
+            Message = $"Cannot convert: {ex.Message}";
+            return null;
         }
-
-        // Wave 15 kc review (R1): the conversion posts the memo's OWN line detail, so a line narration or a bill /
-        // cost / bank / forex allocation edited here would vanish without a word. Each posted line is rehydrated
-        // through a fresh row view model (the same inverse the alteration screen used to fill this grid) and projected
-        // by the same builder, so an untouched row matches by construction and only a real edit is refused.
-        for (var i = 0; i < posted.Count; i++)
+        catch (InvalidOperationException ex)
         {
-            var baseline = new VoucherLineViewModel(Ledgers, static () => { }, _company, posted[i].Side);
-            baseline.SetVoucherDate(memo.Date);
-            if (baseline.RehydrateFrom(posted[i]) is not null
-                || LineDetailFingerprint(ToPlainEntryLine(baseline)) != LineDetailFingerprint(keyed[i]))
-            {
-                refusal = "A line narration or a bill, cost-centre, bank or currency detail was changed. " + keepOthers;
-                return false;
-            }
+            Message = $"Cannot convert: {ex.Message}";
+            return null;
         }
-
-        if (keyed.Zip(posted).All(p => p.First.Amount == p.Second.Amount))
-            return true;   // the memo's own figures
-
-        if (!LedgerService.AdmitsAmountChange(memo))
+        finally
         {
-            refusal = "The amount can be re-entered only on a two-line memorandum with no allocations; this one is "
-                    + "converted at its own figures. Press Esc and alter the memorandum first, or put its amounts back.";
-            return false;
+            _convertingMemorandumId = Guid.Empty;
+            if (!committed)
+                while (undo.Count > 0) undo.Pop().Invoke();
         }
-
-        if (keyed[0].Amount != keyed[1].Amount)
-        {
-            refusal = $"The two lines must carry the same amount (Dr {TotalDebitText} ≠ Cr {TotalCreditText}).";
-            return false;
-        }
-
-        if (keyed[0].Amount <= Money.Zero || !keyed[0].Amount.IsPaisaExact)
-        {
-            refusal = "The converted amount must be greater than zero and exact to the paisa.";
-            return false;
-        }
-
-        amount = keyed[0].Amount;
-        return true;
     }
 
     // =============================================================== F3 — Company/Tax Registration (census 6.23)
@@ -5968,9 +6004,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         return sources.Select(ToPlainEntryLine).ToList();
     }
 
-    /// <summary>One completed grid row as the plain builders post it — the ONE projection, shared by
-    /// <see cref="BuildPlainEntryLines(out List{VoucherLineViewModel})"/> and the memorandum conversion's
-    /// edit check (<see cref="TryReadMemorandumConversion"/>), so the two can never disagree about what a row carries.</summary>
+    /// <summary>One completed grid row as the plain builders post it — the ONE projection used by
+    /// <see cref="BuildPlainEntryLines(out List{VoucherLineViewModel})"/>. (Wave 15 kc's memorandum-conversion edit check
+    /// and its line fingerprint are gone since wave 18 nb: a conversion now posts the grid itself, IV-548.)</summary>
     private static EntryLine ToPlainEntryLine(VoucherLineViewModel l)
     {
         var billAllocs = l.ToBillAllocations();
@@ -5982,32 +6018,6 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             l.ToBankAllocation(),
             l.ToForexInfo(),
             narration: l.ToLineNarration());
-    }
-
-    /// <summary>
-    /// Wave 15 kc review (R1) — everything a grid row carries BESIDES its ledger, side and amount: the line narration
-    /// and the bill / cost / bank / forex detail. <c>LedgerService.ConvertToRegular</c> posts the memo's OWN lines (or
-    /// bare legs at a re-entered amount), so any of these edited on the alteration screen would be silently dropped by
-    /// a conversion; <see cref="TryReadMemorandumConversion"/> compares this against the posted line rehydrated through
-    /// the very same row view model, so an untouched row always matches.
-    /// </summary>
-    private static string LineDetailFingerprint(EntryLine l)
-    {
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var sb = new System.Text.StringBuilder();
-        sb.Append("n:").Append(l.Narration ?? string.Empty).Append('|');
-        foreach (var b in l.BillAllocations)
-            sb.Append("b:").Append(b.RefType).Append(',').Append(b.Name).Append(',').Append(b.Amount.Amount.ToString(inv))
-              .Append(',').Append(b.DueDate?.ToString("O", inv)).Append(',').Append(b.CreditPeriodDays?.ToString(inv)).Append('|');
-        foreach (var c in l.CostAllocations)
-            sb.Append("c:").Append(c.CategoryId).Append(',').Append(c.CentreId).Append(',').Append(c.Amount.Amount.ToString(inv)).Append('|');
-        if (l.BankAllocation is { } bank)
-            sb.Append("k:").Append(bank.TransactionType).Append(',').Append(bank.InstrumentNumber)
-              .Append(',').Append(bank.InstrumentDate?.ToString("O", inv)).Append('|');
-        if (l.Forex is { } fx)
-            sb.Append("f:").Append(fx.CurrencyId).Append(',').Append(fx.ForexAmount.Amount.ToString(inv))
-              .Append(',').Append(fx.Rate.ToString(inv)).Append('|');
-        return sb.ToString();
     }
 
     /// <summary>
@@ -6302,6 +6312,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // persisted with it in the same aggregate write below.
         if (ShowSection34Details) RegisterSection34Link(posted.Id, undo);
 
+        // Wave 18 nb (census 4.17, T2-215) — a memorandum converted on its alteration screen leaves the book HERE, in
+        // the same guarded window as the post and before the one save: the ConvertMemorandum log line is written and
+        // the memo removed, and the undo puts both back if the save below (or anything after the post) fails.
+        if (_convertingMemorandumId != Guid.Empty)
+        {
+            var retired = _service.RetireConvertedMemorandum(_convertingMemorandumId, posted.Id);
+            undo.Push(() => _service.RestoreUnconvertedMemorandum(retired));
+        }
+
         // The save is INSIDE the guarded window on purpose. A store refusal (a constraint violation, a locked/missing
         // file, a full disk) must never escape Accept as a raw exception: the finally unwinds every mutation above —
         // voucher, documents, §34 link, advance record — so the in-memory company matches the .db that was never
@@ -6318,7 +6337,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         SavedNumber = posted.Number;
         SavedVoucherId = posted.Id;                  // census 5.11 — see SavedVoucherId
-        Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
+        Message = _convertingMemorandumId != Guid.Empty
+            ? $"Memorandum converted to {_type.Name} No. {_company.FormatVoucherNumber(posted)}.{rcmDocNote}"
+            : $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
         _onSaved();
         return true;
     }

@@ -317,14 +317,16 @@ public sealed class MoreDetailsTests : IDisposable
         var entry = OpenSalesInvoice(k, k.CustomerId);
         var panel = new MoreDetailsViewModel(entry);
 
-        Assert.Equal(3, MoreDetailsViewModel.WithheldFields.Count);
+        // Wave 18 nb (T2-215, IV-551): Effective Date joined the list (3 -> 4).
+        Assert.Equal(4, MoreDetailsViewModel.WithheldFields.Count);
         foreach (var withheld in MoreDetailsViewModel.WithheldFields)
             Assert.Contains(withheld, panel.Footnote);
 
-        // The three vendor field groups, each named so a silent deletion reddens here.
+        // The four vendor field groups, each named so a silent deletion reddens here.
         Assert.Contains("Ledger Narration", panel.Footnote);
         Assert.Contains("Unused Voucher Nos.", panel.Footnote);
         Assert.Contains("PAN / CIN", panel.Footnote);
+        Assert.Contains("Effective Date", panel.Footnote);
     }
 
     /// <summary>

@@ -20702,6 +20702,11 @@
                                             IsVisible="{Binding ShowBillValues}"
                                             Foreground="{StaticResource BrandNavy}"/>
                                   </UniformGrid>
+                                  <!-- Wave 18 nb (T2-216 (5)): the view opens as at the last voucher's date, post-dated
+                                       ones included, so the option above can list nothing until F2 is set back. -->
+                                  <TextBlock x:Name="PostDatedAsOfNote" Text="{Binding PostDatedNote}"
+                                             IsVisible="{Binding HasPostDatedNote}"
+                                             FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap" MaxWidth="360"/>
                                   <TextBlock Text="Qty Info and Narrations show under a bill whose details are open (Enter on the bill). Order numbers are not offered: a voucher here does not store one."
                                              IsVisible="{Binding ShowBillValues}"
                                              FontSize="11" Foreground="#6A6A6A" TextWrapping="Wrap" MaxWidth="360"/>

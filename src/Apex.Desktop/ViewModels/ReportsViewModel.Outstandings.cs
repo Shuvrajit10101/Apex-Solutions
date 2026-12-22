@@ -127,6 +127,57 @@ public sealed partial class ReportsViewModel
         Show(Kind);
     }
 
+    /// <summary>The party a Ledger Outstandings view is showing, or <see cref="Guid.Empty"/> on any other view.</summary>
+    public Guid LedgerOutstandingsLedgerId => Kind == ReportKind.LedgerOutstandings ? _scopeMasterId : Guid.Empty;
+
+    /// <summary>
+    /// Wave 18 nb (census 11.9, <c>T2-216</c> (6)) — <b>F4 (Ledger)</b> on Ledger Outstandings. Vendor, by content
+    /// (<c>help.tallysolutions.com/outstandings-tally/</c>, last updated December 14, 2022, "Button options in Ledger
+    /// Outstanding report"): <i>"Press F4 (Ledger): change the party to view the Outstanding details for a different
+    /// Party."</i> The same view is re-projected for <paramref name="ledgerId"/>: its as-at date, F6 basis and windows
+    /// and F12 values stay as the operator set them. An Alt+F12 range is cleared, because it was set on the other
+    /// party's bills (the rule <see cref="SetGroupBillWise"/> follows for a change of level). Returns false, changing
+    /// nothing, off a Ledger Outstandings view or for a ledger not on the book.
+    /// </summary>
+    public bool SetLedgerOutstandingsScope(Guid ledgerId)
+    {
+        if (Kind != ReportKind.LedgerOutstandings || _company.FindLedger(ledgerId) is null) return false;
+        if (_scopeMasterId == ledgerId) return true;
+        _scopeMasterId = ledgerId;
+        _billRange = BillRangeFilter.None;
+        Show(Kind);
+        return true;
+    }
+
+    /// <summary>
+    /// Wave 18 nb (census 11.9, <c>T2-216</c> (5)) — what F12's <b>Include Post-Dated Transactions</b> cannot show at
+    /// this view's date, said on the panel, or null. A post-dated voucher is listed as post-dated only while it is dated
+    /// AFTER the report's as-at date (<see cref="OutstandingsDisplay.IsPostDatedAfter"/>); a report opens as at the
+    /// last voucher's date, post-dated ones included, so on opening every post-dated voucher is already inside the
+    /// figures and the option lists nothing. The note names how many and the date to set with F2 to see them.
+    /// Null on a view without the option and on a book with no post-dated voucher on or before the date.
+    /// </summary>
+    public string? PostDatedAsOfNote
+    {
+        get
+        {
+            if (!SupportsOutstandingsOptions) return null;
+            var asOf = _asOf;
+            var inFigures = _company.Vouchers
+                .Where(v => v.Date <= asOf && OutstandingsDisplay.IsPostDatedAfter(_company, v, DateOnly.MinValue))
+                .Select(v => v.Date)
+                .ToList();
+            if (inFigures.Count == 0) return null;
+            var earliest = inFigures.Min();
+            var one = inFigures.Count == 1;
+            return (one ? "1 post-dated voucher on this book is" : $"{inFigures.Count} post-dated vouchers on this book are")
+                 + $" dated on or before this report's date ({ApexDate.Format(asOf)}), so "
+                 + (one ? "it is" : "they are") + " counted as ordinary entries and Include Post-Dated Transactions "
+                 + "does not list " + (one ? "it" : "them") + ". To see post-dated vouchers listed, press F2 and set a "
+                 + $"date before {ApexDate.Format(earliest)}.";
+        }
+    }
+
     // ================================================================ builder helpers
 
     private void LoadBillLookups(IEnumerable<Guid> ledgerIds)
