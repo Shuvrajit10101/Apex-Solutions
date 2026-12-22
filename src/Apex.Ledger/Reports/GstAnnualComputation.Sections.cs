@@ -52,7 +52,8 @@ public enum GstAnnualCategory
     // ---- Table 7 — ITC reversed
     /// <summary>Rule 37 / 37A.</summary>
     ReversalRule37,
-    /// <summary>Rule 39 — an ISD credit note. No voucher in this product can post one, so the row is always nil (IV-521).</summary>
+    /// <summary>Rule 39 — an ISD credit note received: journals tagged <see cref="GstAdjustmentKind.ReversalRule39"/>
+    /// (wave 19 pd, T2-212 (4); before it the row was always nil, IV-521).</summary>
     ReversalRule39,
     /// <summary>Rule 42.</summary>
     ReversalRule42,
@@ -115,10 +116,13 @@ public enum GstAnnualHsnStatus
     Incomplete,
 }
 
-/// <summary>One voucher of the period with its standing. <see cref="Reason"/> says why it is not simply included.</summary>
+/// <summary>One voucher of the period with its standing. <see cref="Reason"/> says why it is not simply included.
+/// <see cref="Mark"/> is the v76 mark set by hand (T2-212 (5)); <see cref="HasConflict"/> is true when, before any mark, the
+/// computation found it uncertain.</summary>
 public sealed record GstAnnualVoucherEntry(
     Guid VoucherId, bool IsStockVoucher, DateOnly Date, string Number, Guid VoucherTypeId, string VoucherType, string Party,
-    GstAnnualVoucherStatus Status, GstAnnualHsnStatus HsnStatus, string Reason);
+    GstAnnualVoucherStatus Status, GstAnnualHsnStatus HsnStatus, string Reason,
+    GstAnnualOverride Mark = GstAnnualOverride.None, bool HasConflict = false);
 
 /// <summary>The lines of the Total Vouchers section (T2-200 (1)).</summary>
 public enum GstAnnualVoucherLine
@@ -137,6 +141,11 @@ public enum GstAnnualVoucherLine
     NotRelevant,
     /// <summary>Uncertain Transactions (Corrections needed).</summary>
     Uncertain,
+    /// <summary>Ctrl+J — Transactions Accepted as Valid: the vouchers marked so by hand (wave 19 pd, T2-212 (5)). Not a line of
+    /// the Total Vouchers section; a list across it.</summary>
+    AcceptedAsValid,
+    /// <summary>Ctrl+J — Vouchers Ignored with Conflicts: the vouchers excluded by hand (T2-212 (5)).</summary>
+    IgnoredWithConflicts,
 }
 
 /// <summary>
@@ -401,7 +410,10 @@ public static partial class GstAnnualComputation
                 (hsnStatus, reason) = HsnStandingOf(company, v, baseType, rows);
             }
             else (status, reason) = StandingOfAVoucherNoFigureReads(company, v, baseType, to);
-            entries.Add(new GstAnnualVoucherEntry(v.Id, false, v.Date, number, v.TypeId, typeName, party, status, hsnStatus, reason));
+            var conflict = status == GstAnnualVoucherStatus.Uncertain;
+            (status, hsnStatus, reason) = ApplyMark(company, v, baseType, rows, status, hsnStatus, reason);
+            entries.Add(new GstAnnualVoucherEntry(v.Id, false, v.Date, number, v.TypeId, typeName, party, status, hsnStatus, reason,
+                v.GstAnnualOverride, conflict));
         }
 
         if (scope == GstRegistration.PrimaryId)
@@ -432,6 +444,8 @@ public static partial class GstAnnualComputation
                 e.Status == GstAnnualVoucherStatus.Included && e.HsnStatus == GstAnnualHsnStatus.NotApplicable,
             GstAnnualVoucherLine.NotRelevant => e.Status == GstAnnualVoucherStatus.NotRelevant,
             GstAnnualVoucherLine.Uncertain => e.Status == GstAnnualVoucherStatus.Uncertain,
+            GstAnnualVoucherLine.AcceptedAsValid => e.Mark == GstAnnualOverride.AcceptedAsValid,
+            GstAnnualVoucherLine.IgnoredWithConflicts => e.Mark == GstAnnualOverride.Ignored,
             _ => false,
         }).ToList();
 
@@ -445,8 +459,68 @@ public static partial class GstAnnualComputation
         GstAnnualVoucherLine.HsnNotApplicable => "HSN/SAC not applicable (stat adjustments)",
         GstAnnualVoucherLine.NotRelevant => "Not relevant for this Report",
         GstAnnualVoucherLine.Uncertain => "Uncertain Transactions (Corrections needed)",
+        GstAnnualVoucherLine.AcceptedAsValid => "Transactions Accepted as Valid",
+        GstAnnualVoucherLine.IgnoredWithConflicts => "Vouchers Ignored with Conflicts",
         _ => line.ToString(),
     };
+
+    /// <summary>
+    /// Wave 19 pd (census 6.12, T2-212 (5); v76) — the standing a voucher's hand-set mark gives it. Vendor
+    /// (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, read by content 2026-12-22):
+    /// <i>"Transactions Accepted as Valid … vouchers that had issues but were manually included in GST computation"</i>;
+    /// <i>"Vouchers Ignored with Conflicts … vouchers that have issues and are excluded from GST computation"</i>; and the
+    /// Not relevant line holds vouchers that "have been manually excluded from the computation".
+    ///
+    /// <para>A mark acts only on a voucher the computation finds <b>uncertain</b>. Accepted, it moves to <b>Included in
+    /// Return</b>; ignored, to <b>Not relevant</b>. 🔴 <b>OURS, and stated so a count is never read as money (IV-610):</b>
+    /// the section figures are GSTR-9's, and GSTR-9 does not read an uncertain voucher — that is why it is uncertain — so
+    /// accepting one moves it between the Total Vouchers lines and adds no figure. A mark on a voucher the computation no
+    /// longer finds uncertain (an alteration fixed it) changes nothing but keeps it on its Ctrl+J list until it is cleared.</para>
+    /// </summary>
+    private static (GstAnnualVoucherStatus, GstAnnualHsnStatus, string) ApplyMark(
+        Company company, Voucher v, VoucherBaseType? baseType, List<Gstr1HsnRow> rows,
+        GstAnnualVoucherStatus status, GstAnnualHsnStatus hsnStatus, string reason)
+    {
+        if (status != GstAnnualVoucherStatus.Uncertain) return (status, hsnStatus, reason);
+        switch (v.GstAnnualOverride)
+        {
+            case GstAnnualOverride.AcceptedAsValid:
+                var (hsn, _) = HsnStandingOf(company, v, baseType, rows);
+                return (GstAnnualVoucherStatus.Included, hsn, "Accepted as valid by hand (" + reason + ")");
+            case GstAnnualOverride.Ignored:
+                return (GstAnnualVoucherStatus.NotRelevant, GstAnnualHsnStatus.NotApplicable,
+                    "Ignored with conflicts by hand (" + reason + ")");
+            default:
+                return (status, hsnStatus, reason);
+        }
+    }
+
+    /// <summary>
+    /// Wave 19 pd (census 6.12, T2-212 (5)) — sets, or clears, a voucher's hand mark on the annual computation: if the
+    /// voucher already carries <paramref name="mark"/> it is cleared (<see cref="GstAnnualOverride.None"/>); otherwise it is
+    /// set, but only on a voucher with a conflict to accept or ignore — one the computation finds uncertain, or one already
+    /// carrying the other mark. Returns null when the mark changed, else the refusal sentence (nothing is changed). The
+    /// caller saves the book.
+    /// </summary>
+    public static string? ToggleMark(Company company, Guid voucherId, GstAnnualOverride mark)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        if (mark == GstAnnualOverride.None) throw new ArgumentOutOfRangeException(nameof(mark));
+        if (company.FindVoucher(voucherId) is not { } v) return "That voucher is no longer in the book.";
+        if (v.GstAnnualOverride == mark)
+        {
+            v.GstAnnualOverride = GstAnnualOverride.None;
+            return null;
+        }
+        // Judged on the voucher's own day by the same walk the Total Vouchers lines use, so "has a conflict" means exactly
+        // "the Uncertain line would list it" — before any mark.
+        if (v.GstAnnualOverride == GstAnnualOverride.None
+            && Vouchers(company, v.Date, v.Date, GstReportSupport.RegistrationOf(v))
+                .FirstOrDefault(e => e.VoucherId == v.Id && !e.IsStockVoucher) is not { HasConflict: true })
+            return "This voucher has no conflict on the annual computation, so there is nothing to accept or exclude.";
+        v.GstAnnualOverride = mark;
+        return null;
+    }
 
     private static (GstAnnualHsnStatus, string) HsnStandingOf(
         Company company, Voucher v, VoucherBaseType? baseType, List<Gstr1HsnRow> rows)
@@ -608,6 +682,7 @@ public static partial class GstAnnualComputation
                 {
                     GstAdjustmentKind.Reclaim => GstAnnualCategory.ReclaimedItc,
                     GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A => GstAnnualCategory.ReversalRule37,
+                    GstAdjustmentKind.ReversalRule39 => GstAnnualCategory.ReversalRule39,
                     GstAdjustmentKind.ReversalRule42 => GstAnnualCategory.ReversalRule42,
                     GstAdjustmentKind.ReversalRule43 => GstAnnualCategory.ReversalRule43,
                     GstAdjustmentKind.ReversalSection17_5 => GstAnnualCategory.ReversalSection17_5,
