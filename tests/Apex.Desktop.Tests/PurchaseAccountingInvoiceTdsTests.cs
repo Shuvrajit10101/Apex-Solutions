@@ -162,17 +162,17 @@ public sealed class PurchaseAccountingInvoiceTdsTests : IDisposable
         Assert.Equal(DrCr.Credit, partyLeg.Side);
         Assert.Equal(111110.70m, partyLeg.Amount.Amount);
 
-        // …carrying the withholding detail, assessed on the GST-exclusive base.
-        Assert.NotNull(partyLeg.Tds);
-        Assert.Equal("194J(b)", partyLeg.Tds!.SectionCode);
-        Assert.Equal(1000, partyLeg.Tds.RateBasisPoints);
-        Assert.Equal(123456.70m, partyLeg.Tds.AssessableValue.Amount);
-        Assert.Equal(12346m, partyLeg.Tds.TdsAmount.Amount);
+        Assert.Null(partyLeg.Tds);   // T2-214: the detail is on the TDS Payable leg only, or Form 26Q counts it twice
 
         // Cr TDS Payable 12,346 — the leg whose absence was the money defect.
         var tdsLeg = posted.Lines.Single(l =>
             l.LedgerId != k.VendorId && l.LedgerId != k.FeesId && l.Side == DrCr.Credit);
         Assert.Equal(12346m, tdsLeg.Amount.Amount);
+        // …carrying the withholding detail, assessed on the GST-exclusive base.
+        Assert.Equal("194J(b)", tdsLeg.Tds!.SectionCode);
+        Assert.Equal(1000, tdsLeg.Tds.RateBasisPoints);
+        Assert.Equal(123456.70m, tdsLeg.Tds.AssessableValue.Amount);
+        Assert.Equal(12346m, tdsLeg.Tds.TdsAmount.Amount);
 
         // And the voucher balances: 1,23,456.70 Dr == 1,11,110.70 + 12,346 Cr.
         Assert.Equal(123456.70m, posted.TotalDebit.Amount);
@@ -365,14 +365,14 @@ public sealed class PurchaseAccountingInvoiceTdsTests : IDisposable
         Assert.Equal(DrCr.Credit, partyLeg.Side);
         Assert.Equal(94667.10m, partyLeg.Amount.Amount);           // 1,03,432.10 − 8,765
 
-        Assert.NotNull(partyLeg.Tds);
-        Assert.Equal("194J(b)", partyLeg.Tds!.SectionCode);
-        Assert.Equal(1000, partyLeg.Tds.RateBasisPoints);
+        var tds = posted.Lines.Single(l => l.HasTds).Tds!;         // T2-214: once, on the TDS Payable leg
+        Assert.Equal("194J(b)", tds.SectionCode);
+        Assert.Equal(1000, tds.RateBasisPoints);
 
         // THE assertion the suite was missing: assessed on the GST-EXCLUSIVE base, not the 1,03,432.10 gross.
-        Assert.Equal(87654.32m, partyLeg.Tds.AssessableValue.Amount);
-        Assert.NotEqual(103432.10m, partyLeg.Tds.AssessableValue.Amount);
-        Assert.Equal(8765m, partyLeg.Tds.TdsAmount.Amount);        // not 10,343
+        Assert.Equal(87654.32m, tds.AssessableValue.Amount);
+        Assert.NotEqual(103432.10m, tds.AssessableValue.Amount);
+        Assert.Equal(8765m, tds.TdsAmount.Amount);                 // not 10,343
 
         // …and the whole voucher still foots: Dr 87,654.32 + 7,888.89 + 7,888.89 == Cr 94,667.10 + 8,765.
         Assert.Equal(103432.10m, posted.TotalDebit.Amount);
