@@ -438,6 +438,30 @@ public static class VoucherPrintProjector
             totalGoodsValue += il.Value.Amount;
         }
 
+        // 🔴 T2-223 (3) (wave 19, track pb; IV-589) — A SERVICE LEDGER BESIDE THE STOCK IS A ROW OF THE INVOICE. A charge
+        // such as freight or packing (a voucher class's additional entry, now taxed at its own rate) is a supply on this
+        // document with its own SAC and value; the GST breakup already carries its tax, because the posted groups include
+        // it. This pass used to state only the stock lines, so the Grand Total fell short of the party leg by the charge and
+        // FootingRefusal sent the whole invoice to the plain voucher. The legs are the ONE set GSTR-1 Table 12 and INV-01
+        // read (ItemInvoiceTaxSplit.ServiceLedgerLegs), described as the accounting-invoice pass describes a service: the
+        // ledger's name, its SAC, no quantity and no rate. An additional cost of purchase is NOT listed here — it is already
+        // stated under OtherCharges by the valuation engine's own predicate — so it is skipped by ledger rather than
+        // printed twice. An invoice with no service leg is byte-identical (ER-13).
+        var costLegLedgers = AdditionalCostApportionment.TrackedCostLegs(company, voucher).Select(l => l.Ledger.Id).ToHashSet();
+        foreach (var (ledger, value) in ItemInvoiceTaxSplit.ServiceLedgerLegs(company, voucher))
+        {
+            if (costLegLedgers.Contains(ledger.Id)) continue;
+            items.Add(new InvoiceItemRow
+            {
+                Description = ReportPrintProjector.Ascii(ledger.Name),
+                HsnSac = ReportPrintProjector.Ascii(Gstr1.ServiceSacOf(company, ledger) ?? string.Empty),
+                QuantityText = string.Empty,
+                RateText = string.Empty,
+                TaxableValue = new Money(value),
+            });
+            totalGoodsValue += value;
+        }
+
         // ---------------------------------------------------------------- W0-10: the money is the POSTED money
         //
         // 🔴 EVERY FIGURE BELOW IS READ OFF THE VOUCHER'S OWN POSTED LEGS. Nothing here resolves a rate, a cess or a

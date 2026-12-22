@@ -483,8 +483,8 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
     private PosGst? ComputeGst()
     {
         if (!_company.GstEnabled) return null;
-        var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        // T2-226: the party form of the rule (a party typed SEZ is inter-State); POS bills under the first registration.
+        var interState = _gst.IsInterState(SelectedParty?.Ledger?.PartyGst, GstRegistration.PrimaryId);
 
         var taxable = new List<GstService.TaxableLine>();
         foreach (var l in Items.Where(l => l.IsComplete))
@@ -528,8 +528,8 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
     {
         if (!_company.GstEnabled) return EmptyTax();
 
-        var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        // T2-226: the party form of the rule (a party typed SEZ is inter-State); POS bills under the first registration.
+        var interState = _gst.IsInterState(SelectedParty?.Ledger?.PartyGst, GstRegistration.PrimaryId);
 
         var taxable = new List<GstService.TaxableLine>(existing.InventoryLines.Count);
         foreach (var posted in existing.InventoryLines)

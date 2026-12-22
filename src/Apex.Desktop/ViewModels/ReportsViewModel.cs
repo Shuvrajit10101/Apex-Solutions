@@ -486,6 +486,13 @@ public enum ReportKind
     /// </summary>
     CreditNotesAgainstPurchases,
 
+    /// <summary>
+    /// <b>Branch Vouchers Taxed as Inter-State</b> (census 6.8 / 6.23, T2-227; wave 19, track pb, IV-591) - OURS: the
+    /// vouchers recorded under a branch registration that an earlier build taxed with IGST by comparing the party with
+    /// the FIRST registration's State. Projects <c>Apex.Ledger.Reports.BranchIgstExceptions</c>.
+    /// </summary>
+    BranchIgstExceptions,
+
     // ---- W-BJ2 (census 11.16 / 12.1): THE REST OF THE FINANCIAL-YEAR-COMBOBOX FAMILY. Three more advanced-GST
     // report pages that, exactly like the two annual returns above, replaced the vendor's report period control
     // with a financial-year ComboBox of their own — and so had F2 as-of, Alt+F2 period, the F12 configuration
@@ -764,6 +771,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         or ReportKind.Gstr9AnnualReturn or ReportKind.Gstr9cReconciliation
         // Wave 15 (ka, IV-439) — the legacy credit-note finder beside the 9C it explains, for the same reason.
         or ReportKind.CreditNotesAgainstPurchases
+        // Wave 19 (pb, IV-591) - the branch IGST exception list, the same matrix surface.
+        or ReportKind.BranchIgstExceptions
         // W-BJ2 — the rest of the financial-year-ComboBox family, for the same reason again: the matrix's live
         // column band is the ONE list both egress projectors read, so a kind added here gets a correct screen, a
         // correct exported header row and a correct printed header band from one declaration.
@@ -2200,6 +2209,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
             // Wave 16 la (census 6.12 O1-O4): its own grid, so a refusal lands as a grid row (see the builder).
             case ReportKind.GstAnnualComputation: BuildGstAnnualComputation(); break;
             case ReportKind.CreditNotesAgainstPurchases: RunStatutoryForm(BuildCreditNotesAgainstPurchases); break;
+            case ReportKind.BranchIgstExceptions: RunStatutoryForm(BuildBranchIgstExceptions); break;   // T2-227
 
             // W-BJ2 — the rest of the financial-year-ComboBox family. Through RunStatutoryForm for the identical
             // reason: each page's own Rebuild() catches the multi-registration refusal GSTR-3B throws and shows
@@ -2722,6 +2732,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         // Wave 16 (la, IV-458) — GST Annual Computation. A saved view reopens its overall summary. Frozen string.
         [ReportKind.GstAnnualComputation] = "GstAnnualComputation",
         [ReportKind.CreditNotesAgainstPurchases] = "CreditNotesAgainstPurchases",
+        [ReportKind.BranchIgstExceptions] = "BranchIgstExceptions",   // T2-227 (wave 19). Frozen string.
         // W-BJ2 — the rest of the financial-year-ComboBox family. Same rule, same reason. Frozen strings.
         [ReportKind.ItcSetOffProjection] = "ItcSetOffProjection",
         [ReportKind.QrmpIffCadence] = "QrmpIffCadence",
@@ -10169,6 +10180,50 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
         MarkStatutoryFormEmpty(rows.Count == 0,
             "No credit note in this financial year is linked to a purchase.");
+    }
+
+    /// <summary>
+    /// <b>Branch Vouchers Taxed as Inter-State</b> (T2-227; wave 19, track pb; IV-591). One row per voucher recorded under a
+    /// branch registration that an earlier build taxed with IGST by the FIRST registration's State
+    /// (<c>Apex.Ledger.Reports.BranchIgstExceptions</c>). The whole book, every registration: the vouchers are old by
+    /// definition and the remedy does not depend on the period. Up / Down then Enter opens the voucher.
+    /// </summary>
+    private void BuildBranchIgstExceptions()
+    {
+        Title = "Branch Vouchers Taxed as Inter-State";
+        IsTwoColumn = false;
+        Subtitle = $"{CompanyName}  —  all vouchers in the book";
+
+        WideCol("Date", 92, false);
+        WideCol("Voucher Type", 120, false);
+        WideCol("Vch No.", 80, false);
+        WideCol("Party", WideNameWidth, false);
+        WideCol("Party State", 90, false);
+        WideCol("Recorded Under", 260, false);
+        WideCol("IGST Posted", WideMoneyWidth, true);
+
+        var rows = Apex.Ledger.Reports.BranchIgstExceptions.Build(_company, DateOnly.MinValue, DateOnly.MaxValue);
+        foreach (var r in rows)
+            PayrollRows.Add(new PayrollMatrixRowVm
+            {
+                Cells = WideRow(false,
+                    FormatDate(r.Date), r.VoucherType, r.Number, r.Party, r.PartyState, r.Registration,
+                    IndianFormat.AmountAlways(r.Igst)).Cells,
+                DrillVoucherId = r.VoucherId,
+            });
+
+        if (rows.Count > 0)
+        {
+            PayrollRows.Add(WideRow(true, "Total", "", "", "", "", "",
+                IndianFormat.AmountAlways(new Money(rows.Sum(r => r.Igst.Amount)))));
+            Footnote("Each voucher is recorded under a branch registration in the same State as its party, but an earlier "
+                   + "build taxed it with IGST by comparing the party with the company's first registration. It is kept "
+                   + "as posted: GSTR-1 files it with no place of supply, and it cannot be altered. To correct one, raise a "
+                   + "credit note against it and a fresh invoice under the same registration.");
+        }
+
+        MarkStatutoryFormEmpty(rows.Count == 0,
+            "No voucher recorded under a branch registration was taxed by the first registration's State.");
     }
 
     /// <summary>

@@ -120,7 +120,8 @@ public sealed class RcmService
         var category = MatchCategory(gst, supplier, supplyDate, recipientIsPromoter, recipientIsBodyCorporate);
         if (category is null) return RcmResolution.NotApplicable;
 
-        var interState = _gst.IsInterState(supplier?.StateCode, registrationId ?? GstRegistration.PrimaryId);
+        // T2-226: the party form — a supply BY an SEZ unit is inter-State too (IGST Act s.7(5)(b)).
+        var interState = _gst.IsInterState(supplier, registrationId ?? GstRegistration.PrimaryId);
 
         // Goods with an HSN resolve the DATED rate through the S1 history (cement 28% → 18% at 22-Sep-2025); otherwise
         // the category carries the rate (service categories, or a goods category with no HSN row).

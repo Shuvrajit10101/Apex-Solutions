@@ -173,12 +173,35 @@ public static class GstReportSupport
         return !string.Equals(home, partyStateCode, StringComparison.Ordinal);
     }
 
-    /// <summary>The routing implied by a VOUCHER's party master and its registration. Same rule, same three answers.</summary>
+    /// <summary>
+    /// 🔴 <b>T2-226 (wave 19, track pb; IV-590) — THE SAME RULE FOR A PARTY, WHICH ALSO READS THE PARTY TYPE.</b> A
+    /// supply to (or from) a party typed <see cref="GstPartyType.Sez"/> is inter-State whatever the two States are.
+    /// IGST Act 2017 s.7(5), read by content 2026-12-22 on CBIC's tax information portal
+    /// (<c>taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chapteriv/section7_v1.00.html</c>):
+    /// "Supply of goods or services or both,-" ... "(b) to or by a Special Economic Zone developer or a Special Economic
+    /// Zone unit;" ... "shall be treated to be a supply of goods or services or both in the course of inter-State trade or
+    /// commerce." So a same-State sale to an SEZ unit bears IGST, which is what lets GSTR-9 4D and INV-01 SEZWP (both of
+    /// which read the posted IGST) ever see it. Before this the rule compared States only, and a Maharashtra SEZ buyer of a
+    /// Maharashtra seller was charged CGST / SGST.
+    /// <para><b>The unroutable answer is kept:</b> a book with no home State still answers <c>null</c>, typed SEZ or not.
+    /// <b>Every other party is unchanged</b> (ER-13), and so is every reader that passes a bare State code.</para>
+    /// </summary>
+    public static bool? RoutingOf(Company company, PartyGstDetails? party, Guid? registrationId)
+    {
+        var byState = RoutingOf(company, party?.StateCode, registrationId);
+        if (byState is null) return null;                                  // cannot route — no supplier location
+        if (party is { PartyType: GstPartyType.Sez }) return true;         // IGST Act s.7(5)(b)
+        return byState;
+    }
+
+    /// <summary>The routing implied by a VOUCHER's party master and its registration. Same rule, same three answers.
+    /// T2-226: through the party form above, so a party typed SEZ routes inter-State here too.</summary>
     public static bool? RoutingOf(Company company, Voucher voucher)
     {
         ArgumentNullException.ThrowIfNull(company);
         ArgumentNullException.ThrowIfNull(voucher);
-        return RoutingOf(company, PartyStateCodeOf(company, voucher), RegistrationOf(voucher));
+        var party = voucher.PartyId is Guid pid ? company.FindLedger(pid)?.PartyGst : null;
+        return RoutingOf(company, party, RegistrationOf(voucher));
     }
 
     /// <summary>
