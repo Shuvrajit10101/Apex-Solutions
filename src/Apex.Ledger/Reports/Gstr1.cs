@@ -1077,6 +1077,14 @@ public sealed record Gstr1(
                         exempt += sign * value;
                         AddServiceHsnRow(company, ledger, value, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
                     }
+            // 🔴 T2-225 (wave 19 pa): a TAXABLE service supplied to an export or SEZ party with no tax (LUT / bond) files
+            // exactly as untaxed GOODS to that party already did here — this bucket and a SAC row at rate 0 — so GSTR-9
+            // Table 17 still foots to Tables 4 + 5 now that GSTR-3B counts it. The legs are Gstr3b's own list.
+            foreach (var (ledger, value) in Gstr3b.ZeroRatedUntaxedServiceLegs(company, voucher))
+            {
+                exempt += sign * value;
+                AddServiceHsnRow(company, ledger, value, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
+            }
             return;
         }
 
@@ -1123,13 +1131,22 @@ public sealed record Gstr1(
         var split = ItemInvoiceTaxSplit.Of(
             company, voucher, valueLedger, rateGroups.Select(g => (g.Rate, g.Amounts.Taxable)).ToList());
         taxableLines.RemoveAll(split.ZeroRated.Contains);
+        // 🔴 T2-222 (wave 19 pa): a 0% line is a NIL-RATED supply, so beside its HSN row it is in this nil / exempt / non-GST
+        // bucket too — exactly as it already was on an invoice of 0% items alone (the whole-invoice branch above), and
+        // exactly as GSTR-3B 3.1(c) now counts it (Gstr3b.ZeroRatedLegsOf, the same split), so the two returns agree.
         foreach (var il in voucher.InventoryLines)
             if (split.ZeroRated.Contains(il))
+            {
+                exempt += sign * il.Value.Amount;
                 AddHsnRow(company, il, valueLedger, il.Value.Amount, 0m, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
+            }
         AddExemptServiceLegs(company, voucher, hsnAcc, ref exempt, sign);
         foreach (var leg in split.ServiceLegs)
             if (leg.Rate == 0)
+            {
+                exempt += sign * leg.Value;
                 AddServiceHsnRow(company, leg.Ledger, leg.Value, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
+            }
 
         // Bucket the TAXABLE stock lines by their integrated rate so each line's tax comes from its OWN rate group.
         // The single-rate collapse is now scoped to those lines: when the invoice posted exactly one rate group, every
