@@ -196,12 +196,13 @@ public sealed class MemorandumConversionViewsTests
     }
 
     /// <summary>Keys the item invoice's party, value ledger and its first item row (Pump at the main location) by keys.</summary>
-    private static void KeyItemInvoice(MainWindow w, VoucherEntryViewModel e, string party, string qty, string rate)
+    private static void KeyItemInvoice(MainWindow w, VoucherEntryViewModel e, string party, string qty, string rate,
+        string value = "Sales")
     {
         Pick(w, cb => ReferenceEquals(cb.ItemsSource, e.Parties), party);
         Assert.Equal(party, e.SelectedParty?.Ledger?.Name);
-        Pick(w, cb => ReferenceEquals(cb.ItemsSource, e.StockLedgers), "Sales");
-        Assert.Equal("Sales", e.SelectedStockLedger?.Name);
+        Pick(w, cb => ReferenceEquals(cb.ItemsSource, e.StockLedgers), value);
+        Assert.Equal(value, e.SelectedStockLedger?.Name);
         var row = e.InventoryLines[0];
         Pick(w, cb => ReferenceEquals(cb.DataContext, row) && cb.PlaceholderText == "Select item…", "Pump");
         Assert.Equal("Pump", row.SelectedItem?.Name);
@@ -628,6 +629,69 @@ public sealed class MemorandumConversionViewsTests
             var book = Reload(dir, name);
             Assert.Equal(memoId, Assert.Single(book.Vouchers).Id);
             Assert.Empty(book.VoucherEditLog);
+        }
+        finally { Cleanup(w, dir); }
+    }
+
+    // ======================================================================== (7) a Purchase item invoice
+
+    /// <summary>
+    /// A memorandum Dr Purchases 1,180.12 / Cr Pune Supplier. <b>F9</b> makes it a Purchase and <b>Ctrl+H</b> the Item
+    /// Invoice view; the value-ledger picker now offers the PURCHASES family (it was built for the memorandum's), so
+    /// "Purchases" is keyed into it, with the supplier, the Supplier Invoice No. (a Purchase-only field) and Pump 2 at
+    /// 500.05 = 1,000.10 (CGST 90.01 + SGST 90.01, each 9% of 1,000.10 = 90.009). Read back: ONE Purchase item invoice,
+    /// input tax on the Dr side, the supplier credited 1,180.12, the reference stored, stock 1,002, one log line.
+    /// <para>Mutation P15 (drop <c>RefreshValueLedgerFamily</c> from <c>SetMemorandumConvertTarget</c>) reddens it at the
+    /// value-ledger pick.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void A_memo_keyed_into_a_Purchase_item_invoice_offers_the_purchase_ledgers_and_posts_the_input_tax()
+    {
+        const string name = "Pc Purchase View Co";
+        var dir = NewDir();
+        MainWindow? w = null;
+        try
+        {
+            var memoId = Seed(dir, name, c => new List<EntryLine>
+            {
+                new(Id(c, "Purchases"), new Money(1180.12m), DrCr.Debit),
+                new(Id(c, "Pune Supplier"), new Money(1180.12m), DrCr.Credit),
+            }, tweak: c => AddLedger(c, "Pune Supplier", "Sundry Creditors", debit: false,
+                l => l.PartyGst = Registered(Maharashtra, "AAACT1206D")));
+            (w, var vm) = OpenMemoAlteration(dir, name, memoId);
+            var e = vm.VoucherEntry!;
+            var memoDate = e.Date;
+            Key(w, PhysicalKey.F9);
+            Assert.Equal("Purchase", e.Type.Name);
+            Key(w, PhysicalKey.H, RawInputModifiers.Control);
+            Assert.True(e.IsItemInvoice);
+            KeyItemInvoice(w, e, "Pune Supplier", "2", "500.05", value: "Purchases");   // P15 reddens here
+            Type(w, t => ReferenceEquals(t.DataContext, e) && t.PlaceholderText == "Party's no.", "PS-0077");
+            Assert.Equal("PS-0077", e.ReferenceNo);
+
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Assert.Contains("to Purchase for 1,180.12", vm.AcceptPromptText);
+            Key(w, PhysicalKey.Y);
+            Assert.Contains("converted to Purchase", vm.Notice);
+            w.Close();
+            w = null;
+
+            var book = Reload(dir, name);
+            Assert.Null(book.FindVoucher(memoId));
+            var v = Assert.Single(book.Vouchers);
+            Assert.Equal("Purchase", book.FindVoucherType(v.TypeId)!.Name);
+            Assert.True(v.HasInventoryLines);
+            Assert.Equal("PS-0077", v.ReferenceNo);
+            Assert.Equal((DrCr.Credit, 1180.12m),
+                (v.Lines.Single(l => l.LedgerId == Id(book, "Pune Supplier")).Side, v.Lines.Single(l => l.LedgerId == Id(book, "Pune Supplier")).Amount.Amount));
+            Assert.Equal(1000.10m, v.Lines.Single(l => l.LedgerId == Id(book, "Purchases")).Amount.Amount);
+            Assert.All(v.Lines.Where(l => l.HasGst), l => Assert.Equal(DrCr.Debit, l.Side));
+            Assert.Equal((90.01m, 90.01m), (Head(v, GstTaxHead.Central).Amount, Head(v, GstTaxHead.State).Amount));
+            var pump = book.StockItems.Single(i => i.Name == "Pump");
+            Assert.Equal(1002m, StockSummary.Build(book, memoDate).Rows.Single(r => r.StockItemId == pump.Id).ClosingQuantity);
+            var log = Assert.Single(book.VoucherEditLog);
+            Assert.Equal((VoucherEditVerb.ConvertMemorandum, memoId), (log.Verb, log.VoucherId));
         }
         finally { Cleanup(w, dir); }
     }
