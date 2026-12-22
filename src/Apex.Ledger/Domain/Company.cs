@@ -1376,6 +1376,14 @@ public sealed class Company
     internal void AddVoucherInternal(Voucher voucher) => _vouchers.Add(voucher);
     internal bool RemoveVoucherInternal(Voucher voucher) => _vouchers.Remove(voucher);
 
+    /// <summary>The position of <paramref name="voucher"/> in the book, or -1 (wave 18 nb: a retired memorandum is put
+    /// back where it stood when the save that would have made its conversion durable did not commit).</summary>
+    internal int IndexOfVoucherInternal(Voucher voucher) => _vouchers.IndexOf(voucher);
+
+    /// <summary>Puts <paramref name="voucher"/> back at <paramref name="index"/> (clamped to the end of the book).</summary>
+    internal void InsertVoucherInternal(int index, Voucher voucher) =>
+        _vouchers.Insert(Math.Clamp(index, 0, _vouchers.Count), voucher);
+
     /// <summary>
     /// Swaps <paramref name="existing"/> for <paramref name="replacement"/> <b>at its own index</b> — the
     /// aggregate half of <c>LedgerService.Replace</c> (phase-10-11 design §6.5 clause 4).

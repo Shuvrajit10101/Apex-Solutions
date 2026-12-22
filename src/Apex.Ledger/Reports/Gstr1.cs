@@ -1059,6 +1059,7 @@ public sealed record Gstr1(
                 // ("cess never over-collects on an exempt supply"), so a zero here is the engine's own answer.
                 AddHsnRow(company, il, valueLedger, il.Value.Amount, 0m, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
             }
+            AddExemptServiceLegs(company, voucher, hsnAcc, ref exempt, sign);   // T2-210: beside the stock
 
             // Accounting (service) invoice with no stock lines: attribute the service-income LEDGER legs to the exempt
             // bucket + their SAC row — but ONLY a genuinely exempt/nil service ledger (SalesPurchaseGst IsTaxable:false).
@@ -1115,6 +1116,21 @@ public sealed record Gstr1(
             taxableLines.Add(il);
         }
 
+        // 🔴 T2-208 / T2-210 — a line TAXABLE AT 0% is in no posted group, and a service ledger taxed beside the stock is in
+        // its own. Both are read from ItemInvoiceTaxSplit, the rule INV-01 and EWB-01 share. Measured before: Pump 50,000 at
+        // 18% + Salt 20,000 at 0% filed IGST 2,571.43 on Salt and 6,428.57 on Pump; 50.05 of freight had no row and its tax
+        // sat on the goods.
+        var split = ItemInvoiceTaxSplit.Of(
+            company, voucher, valueLedger, rateGroups.Select(g => (g.Rate, g.Amounts.Taxable)).ToList());
+        taxableLines.RemoveAll(split.ZeroRated.Contains);
+        foreach (var il in voucher.InventoryLines)
+            if (split.ZeroRated.Contains(il))
+                AddHsnRow(company, il, valueLedger, il.Value.Amount, 0m, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
+        AddExemptServiceLegs(company, voucher, hsnAcc, ref exempt, sign);
+        foreach (var leg in split.ServiceLegs)
+            if (leg.Rate == 0)
+                AddServiceHsnRow(company, leg.Ledger, leg.Value, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
+
         // Bucket the TAXABLE stock lines by their integrated rate so each line's tax comes from its OWN rate group.
         // The single-rate collapse is now scoped to those lines: when the invoice posted exactly one rate group, every
         // taxable line belongs to it regardless of where its own rate resolved (a rate-history override, a
@@ -1142,23 +1158,25 @@ public sealed record Gstr1(
 
         foreach (var (rate, group) in rateGroups)
         {
-            if (!linesByRate.TryGetValue(rate, out var groupLines) || groupLines.Count == 0)
-                continue; // no matched stock line for this rate group (defensive; e.g. as-voucher-only tax)
+            var services = split.ServiceLegs.Where(l => l.Rate == rate && l.Rate != 0).ToList();
+            if (!linesByRate.TryGetValue(rate, out var groupLines)) groupLines = [];
+            if (groupLines.Count + services.Count == 0)
+                continue; // no matched line for this rate group (defensive; e.g. as-voucher-only tax)
 
-            var groupValue = groupLines.Sum(l => l.Value.Amount);
+            var stockValue = groupLines.Sum(l => l.Value.Amount);
+            var groupValue = stockValue + services.Sum(l => l.Value);
             if (groupValue == 0m) continue;
 
             var cessPerLine = AttributeGroupCess(
-                company, voucher, groupLines, groupValue,
+                company, voucher, groupLines, stockValue,
                 postedCess.TryGetValue(rate, out var posted) ? posted : 0m, cessResolver, cessLedger);
 
             var runCgst = 0m; var runSgst = 0m; var runIgst = 0m;
-            for (var i = 0; i < groupLines.Count; i++)
+            for (var i = 0; i < groupLines.Count + services.Count; i++)
             {
-                var il = groupLines[i];
-                var value = il.Value.Amount;
+                var value = i < groupLines.Count ? groupLines[i].Value.Amount : services[i - groupLines.Count].Value;
                 decimal cgst, sgst, igst;
-                if (i == groupLines.Count - 1)
+                if (i == groupLines.Count + services.Count - 1)
                 {
                     // The group's last line absorbs the remainder so Σ line tax == the group's posted tax exactly.
                     cgst = group.Cgst - runCgst;
@@ -1172,8 +1190,23 @@ public sealed record Gstr1(
                     igst = Apportion(group.Igst, value, groupValue);
                     runCgst += cgst; runSgst += sgst; runIgst += igst;
                 }
-                AddHsnRow(company, il, valueLedger, value, cgst, sgst, igst, cessPerLine[i], hsnAcc, sign, rate);
+                if (i < groupLines.Count)
+                    AddHsnRow(company, groupLines[i], valueLedger, value, cgst, sgst, igst, cessPerLine[i], hsnAcc, sign, rate);
+                else
+                    AddServiceHsnRow(company, services[i - groupLines.Count].Ledger, value, cgst, sgst, igst, hsnAcc, sign, rate);
             }
+        }
+    }
+
+    /// <summary>T2-210 — the exempt, nil-rated and non-GST service ledgers on an item invoice: the exempt bucket and a SAC row
+    /// with no tax, exactly as an accounting invoice files them.</summary>
+    private static void AddExemptServiceLegs(
+        Company company, Voucher voucher, Dictionary<string, HsnAcc> hsnAcc, ref decimal exempt, decimal sign)
+    {
+        foreach (var (ledger, value) in ItemInvoiceTaxSplit.ExemptServiceLegs(company, voucher))
+        {
+            exempt += sign * value;
+            AddServiceHsnRow(company, ledger, value, 0m, 0m, 0m, hsnAcc, sign, rate: 0);
         }
     }
 

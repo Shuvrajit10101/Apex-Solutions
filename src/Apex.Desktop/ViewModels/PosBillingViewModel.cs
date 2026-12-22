@@ -1376,8 +1376,8 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
         // its order is left alone; this is the one place the two doors legitimately differ, and the cess sentence
         // is the same sentence in both.
         //
-        // ⚠️ THE SHAPE AND MAGNITUDE PINS BELOW ARE STILL BEHIND THAT SAME TENDER REFUSAL, and the SHAPE one
-        // genuinely needs `built`, so it cannot simply be hoisted the way this one was. Named here and reported
+        // ⚠️ THE SHAPE AND MAGNITUDE PINS BELOW ARE STILL BEHIND THAT SAME TENDER REFUSAL (since T2-213 neither reads
+        // `built`, so both could be hoisted the way this one was). Named here and reported
         // rather than fixed in passing: it is a different defect from T0-16 and wants its own slice and its own
         // tests, and the magnitude pin's documented position (AFTER the shape pin, so a drift that moved a head
         // or a rate is named by the shape sentence) must survive whatever closes it.
@@ -1388,10 +1388,19 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
         // POSTABLE (the same fail-fast refuses it at Accept) but it is certainly CREATABLE under an already-posted
         // bill, which is exactly what an alteration re-prices against. BuildPosBill has carried its own catch for
         // this since the beginning; this call had none, so the counter would have gone down on Ctrl+A.
+        // T2-213 (wave 18): the posted bill, re-opened untouched, so its customer and date are the posted ones too. Nothing but
+        // a master can then make the two taxes differ, and an edit that changes which GST legs the bill has is not refused.
+        var asPosted = new PosBillingViewModel(_company, _type, _storage, onSaved: () => { }, onCancelled: () => { });
+        if (asPosted.RehydrateFrom(existing) is { } reopenRefusal)
+        {
+            Message = reopenRefusal;
+            return false;
+        }
+
         GstService.InvoiceTax? reDerivedTax;
         try
         {
-            reDerivedTax = ReDerivedTaxOnPostedRows(existing);
+            reDerivedTax = asPosted.ReDerivedTaxOnPostedRows(existing);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -1412,17 +1421,17 @@ public sealed partial class PosBillingViewModel : ViewModelBase, ISetsWorkingDat
 
         if (BuildPosBill() is not { } built) return false;
 
-        // 🔴 THE SHAPE OF THE ENGINE'S TAX LEGS IS PINNED — the amounts are not. An alteration is ALLOWED to move a
+        // 🔴 THE SHAPE OF THE ENGINE'S TAX LEGS IS PINNED. An alteration is ALLOWED to move a
         // tax figure (that is what amending a quantity does); what it must never do is silently restate the tax
         // because a MASTER moved under a bill nobody touched — GSTR-1 and GSTR-3B read the STAMPED figure.
-        if (!VoucherAlterationDerivedLegs.TaxHeadSignature(existing.Lines)
-                .SequenceEqual(VoucherAlterationDerivedLegs.TaxHeadSignature(built.EntryLines)))
+        if (reDerivedTax is null
+            || !VoucherAlterationDerivedLegs.TaxHeadSignature(existing.Lines)
+                .SequenceEqual(VoucherAlterationDerivedLegs.TaxHeadSignature(reDerivedTax.TaxLines)))
         {
-            Message = "The GST this bill would now be taxed under is not the shape it was posted with. Either this screen changed it (a line "
-                    + "at another GST rate added, the last line at a rate removed, a party in another state, or a date when another rate "
-                    + "applied), or a master moved after posting (a GST rate, an HSN or the party's state). Alter re-computes the AMOUNT of "
-                    + "a posted tax leg, never which legs there are, because the GST returns read the stamped figures. Undo the change or "
-                    + "correct the master, or raise a credit note and a fresh bill.";
+            Message = "The GST this bill would now be taxed under is not the shape it was posted with: the same rows, customer and date "
+                    + "now give other tax heads or rates, so a master moved after posting (a GST rate, an HSN or the customer's State). "
+                    + "GSTR-1 and GSTR-3B read the stamped figures, so they are not restated for that. Correct the master, or raise a "
+                    + "credit note and a fresh bill.";
             return false;
         }
 

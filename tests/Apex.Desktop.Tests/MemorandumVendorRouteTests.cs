@@ -348,17 +348,18 @@ public sealed class MemorandumVendorRouteTests
         finally { Cleanup(window, dir); }
     }
 
-    // ============================================================ (3) an edit the conversion would drop is refused
+    // ============================================================ (3) an edited narration is carried, never dropped
 
     /// <summary>
-    /// The narration edited on the alteration screen, then F5 and Ctrl+A: refused by name — no question, the memo
-    /// still a memo on the reloaded book. A conversion carries the memo's own narration, so it must not silently drop
-    /// the operator's edit.
-    /// <para>Mutation K5 (delete the narration comparison in <c>TryReadMemorandumConversion</c>) — the prompt rises:
-    /// red at <c>Assert.False(vm.IsAcceptPromptOpen)</c>.</para>
+    /// The narration edited on the alteration screen, then F5, Ctrl+A and Y: the converted Payment carries the EDITED
+    /// narration on the reloaded book. It must never be silently dropped.
+    /// <para>Wave 18 nb (T2-215, IV-548) superseded the wave-15 answer (a refusal by name, mutation K5): the vendor
+    /// says <i>"Select the required voucher type and make the necessary changes"</i>
+    /// (<c>help.tallysolutions.com/create-memorandum-voucher/</c>, last updated November 23, 2026), so the edit is
+    /// taken. Mutation N1 (the conversion posts the memo's own narration) reddens it.</para>
     /// </summary>
     [AvaloniaFact]
-    public void An_edited_narration_is_refused_by_name_rather_than_dropped_by_the_conversion()
+    public void An_edited_narration_is_carried_onto_the_converted_voucher_rather_than_dropped()
     {
         const string name = "Memo Vendor Narration Co";
         var dir = NewDir();
@@ -379,18 +380,17 @@ public sealed class MemorandumVendorRouteTests
 
             Key(window, PhysicalKey.F5);
             Key(window, PhysicalKey.A, RawInputModifiers.Control);
-            Assert.False(vm.IsAcceptPromptOpen);
-            Assert.Contains("narration was changed", vm.Notice);
-            Assert.Equal(Screen.VoucherEntry, vm.CurrentScreen);
+            Assert.True(vm.IsAcceptPromptOpen, vm.Notice);
+            Key(window, PhysicalKey.Y);
             window.Close();
             window = null;
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
 
             var book = Reload(dir, name);
-            var memo = book.FindVoucher(memoId)!;
-            Assert.Equal("Memorandum", book.FindVoucherType(memo.TypeId)!.Name);
-            Assert.Equal("Cash advanced for travel", memo.Narration);
-            Assert.Empty(book.VoucherEditLog.Where(e => e.Verb == VoucherEditVerb.ConvertMemorandum));
+            Assert.Null(book.FindVoucher(memoId));
+            var payment = book.Vouchers.Single(v => book.FindVoucherType(v.TypeId)!.Name == "Payment");
+            Assert.Equal("Edited", payment.Narration);
+            Assert.Single(book.VoucherEditLog.Where(e => e.Verb == VoucherEditVerb.ConvertMemorandum));
         }
         finally { Cleanup(window, dir); }
     }

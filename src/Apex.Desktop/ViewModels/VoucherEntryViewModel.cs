@@ -38,7 +38,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     private readonly Company _company;
-    private readonly VoucherType _type;
+    private VoucherType _type;   // not readonly: a memo's conversion changes it (SetMemorandumConvertTarget, T2-215)
     private readonly LedgerService _service;
     private readonly GstService _gst;
     private readonly CompanyStorage _storage;
@@ -2203,7 +2203,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// yet). Every <see cref="TdsService.BuildCarveOut"/> call on this screen passes it, so the panel, the bill-wise
     /// preview and the accept path cannot disagree about which transactions count towards the threshold.
     /// </summary>
-    private Guid? AlterationProjectionMarker => IsAltering ? _alteringVoucherId : null;
+    private Guid? AlterationProjectionMarker => IsAlteringInPlace ? _alteringVoucherId : null;   // nb review: a memo conversion posts a FRESH voucher (PostAndSave passes none), so its panel projects the whole book too
 
     /// <summary>
     /// 🔴 <b>The rate the voucher being altered was POSTED with</b> — read straight off its own stamped
@@ -2230,7 +2230,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// bill-wise net preview and the accept path cannot disagree (ER-4: one engine, one set of arguments).
     /// </summary>
     private TdsLineTax? AlterationPostedTds =>
-        IsAltering ? PostedTdsDetail(_company.FindVoucher(_alteringVoucherId)) : null;
+        IsAlteringInPlace ? PostedTdsDetail(_company.FindVoucher(_alteringVoucherId)) : null;
 
     /// <summary>The one <see cref="TdsLineTax"/> a posted voucher carries (on the TDS-Payable leg when it
     /// withheld, on the party leg when it was assessed below threshold); <c>null</c> when it carries none.</summary>
@@ -2470,7 +2470,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         _rcm.Resolve(
             leg.Expense.SalesPurchaseGst, shape.Party.PartyGst, item: null, leg.Expense, Date,
             SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-            RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate);
+            RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, _gstRegistrationId);
 
     /// <summary>
     /// Refreshes the RCM panel from the engine's own <see cref="RcmService.Resolve"/> + the static
@@ -3410,7 +3410,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     {
         var notes = new List<string>();
 
-        if (GenerateRcmSelfInvoice)
+        // An altered voucher keeps the document it already has (RcmDocumentRefusal), so each kind is raised once.
+        if (GenerateRcmSelfInvoice && !HasRcmDocument(voucherId, RcmDocumentKind.SelfInvoice))
         {
             // Registered ⇔ the party carries GST details that are not B2C (a GSTIN + a Regular/Composition type).
             var supplierIsRegistered = shape.Party.PartyGst is { IsB2C: false };
@@ -3421,7 +3422,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 : $"Self-invoice No. {doc.SeriesNumber} generated (Rule 47A).");
         }
 
-        if (GenerateRcmPaymentVoucher)
+        if (GenerateRcmPaymentVoucher && !HasRcmDocument(voucherId, RcmDocumentKind.PaymentVoucher))
         {
             var doc = _rcm.GeneratePaymentVoucher(voucherId, Date, shape.Party.Id);
             undo.Push(() => _company.RemoveRcmDocument(doc));
@@ -3429,6 +3430,34 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         }
 
         return notes.Count == 0 ? string.Empty : " " + string.Join(" ", notes);
+    }
+
+    private bool HasRcmDocument(Guid voucherId, RcmDocumentKind kind) =>
+        _company.RcmDocuments.Any(d => d.SourceVoucherId == voucherId && d.Kind == kind);
+
+    /// <summary>
+    /// T2-214 (wave 18): the self-invoice or payment voucher already raised from the voucher being altered is a numbered
+    /// document, so an alteration keeps it, once. Refused by name: an edit that would leave it describing a supply the
+    /// voucher no longer records, and clearing its box, which cannot withdraw it.
+    /// </summary>
+    private string? RcmDocumentRefusal(Voucher existing, Voucher replacement)
+    {
+        foreach (var doc in _company.RcmDocuments.Where(d => d.SourceVoucherId == existing.Id))
+        {
+            var isSelfInvoice = doc.Kind == RcmDocumentKind.SelfInvoice;
+            var name = $"{(isSelfInvoice ? "Self-invoice" : "Payment voucher")} No. {doc.SeriesNumber}";
+            if (!replacement.Lines.Any(l => l.Gst is { IsReverseCharge: true }))
+                return $"{name} was raised from this voucher for its reverse charge, and this alteration leaves no reverse "
+                     + "charge on it. Undo that change, or cancel this voucher and raise a fresh one.";
+            if (doc.SupplierLedgerId is { } supplier && DetectRcmShape()?.Party.Id != supplier)
+                return $"{name} was raised from this voucher in the name of "
+                     + $"'{_company.FindLedger(supplier)?.Name ?? "another supplier"}'. Put that supplier back, or cancel this "
+                     + "voucher and raise a fresh one.";
+            if (!(isSelfInvoice ? GenerateRcmSelfInvoice : GenerateRcmPaymentVoucher))
+                return $"{name} has already been raised from this voucher, and clearing its box does not withdraw it. Tick "
+                     + "the box again to alter the voucher.";
+        }
+        return null;
     }
 
     // =============================================================== Phase 10.11 S5b — ALTER a posted voucher
@@ -3473,7 +3502,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private bool _rehydratingForDuplicate;
 
     /// <summary>True when this screen is altering a POSTED voucher rather than entering a new one.</summary>
-    public bool IsAltering => _alteringVoucherId != Guid.Empty;
+    public bool IsAltering => _alteringVoucherId != Guid.Empty; private bool IsAlteringInPlace => IsAltering && _memorandumConvertTarget is null;   // nb review: false once a type key makes this screen a memo conversion
 
     /// <summary>The posted voucher being altered, or <see cref="Guid.Empty"/> for a fresh entry.</summary>
     public Guid AlteringVoucherId => _alteringVoucherId;
@@ -3487,7 +3516,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// its type with a voucher-type key; null otherwise. Vendor, by content (<c>help.tallysolutions.com/memorandum-voucher/</c>,
     /// last updated October 22, 2026): <i>"record the actual transaction by changing the voucher type and entering
     /// the required amount"</i>. Set by <see cref="SetMemorandumConvertTarget"/>; read by the shell's Ctrl+A, which
-    /// converts through <c>LedgerService.ConvertToRegular</c> rather than altering.
+    /// converts rather than alters — since wave 18 nb by posting this screen through the target type's ordinary build
+    /// (<see cref="AcceptMemorandumConversion"/>, IV-548), no longer through <c>LedgerService.ConvertToRegular</c>.
     /// </summary>
     public VoucherType? MemorandumConvertTarget => _memorandumConvertTarget;
 
@@ -3508,7 +3538,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     public string? SetMemorandumConvertTarget(VoucherType target)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!IsAltering || _type.BaseType != VoucherBaseType.Memorandum)
+        if (!IsAlteringPostedMemorandum)
             return "Only a memorandum being altered can have its voucher type changed.";
         // Wave 16 lb review 2 (IV-473): Ctrl+J > Cancelled Vouchers lists cancelled memoranda, and Ctrl+Enter (on the
         // row, or on the read-only detail Enter opens) brings one to this screen. Refused at the type key, by name.
@@ -3519,141 +3549,176 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!LedgerService.IsConvertibleTargetBaseType(target.BaseType) || VoucherTypeResolver.IsSpecialisedVariant(target))
             return $"A memorandum cannot be converted into '{target.Name}'; choose an accounting voucher type.";
 
+        // Wave 18 nb: the type is changed from the Dr/Cr grid only. Ctrl+H on a Sales / Purchase target can move this
+        // screen to an item or accounting invoice view, and a second type key from there would leave a Payment in
+        // an invoice grid it has no builder for.
+        if (!IsAsVoucherMode)
+            return "Press Ctrl+H back to the Dr/Cr grid (As Voucher) before changing the voucher type again.";
+
+        // Wave 18 nb (census 4.17, T2-215). Vendor, by content (help.tallysolutions.com/create-memorandum-voucher/,
+        // last updated November 23, 2026): "Select the required voucher type and make the necessary changes." From
+        // this key on, the screen IS the target type's entry screen — its reference capture, its withholding and
+        // reverse-charge panels, its numbering and its advance / §34 pickers — so every change the operator makes is
+        // made as that type allows, and Ctrl+A > Y posts through that type's ordinary build
+        // (AcceptMemorandumConversion). Nothing is posted here.
+        _type = target;
         _memorandumConvertTarget = target;
-        Message = $"Voucher type changed to {target.Name}. Re-enter the amount if it differs, then press Ctrl+A to "
-                + "convert the memorandum (you will be asked Y/N).";
-        OnPropertyChanged(nameof(MemorandumConvertTarget));
-        OnPropertyChanged(nameof(IsConvertingMemorandum));
-        OnPropertyChanged(nameof(MemorandumConvertCaption));
+        VoucherNumber = _service.NextNumber(target.Id);   // the target series' next number, not the memo's
+        Title = $"{target.Name} Voucher";
+        BuildVoucherClassOptions();
+        BuildSection34Pickers();
+        BuildAdvancePickers();
+        RebuildAccountingInvoiceLedgers();
+        Message = $"Voucher type changed to {target.Name}. Make any changes the {target.Name} voucher needs, then "
+                + "press Ctrl+A to convert the memorandum (you will be asked Y/N).";
+        OnPropertyChanged(string.Empty);   // every type-derived gate and caption on the screen
+        Recalculate();
         return null;
     }
 
     /// <summary>
-    /// Reads what this screen asks the conversion to post. The memorandum's ledgers are carried as posted; what the
-    /// screen may change is <b>the amount</b>:
-    /// <list type="bullet">
-    ///   <item>lines identical to the posted memo (ledger, side, amount, in order) → <paramref name="amount"/> null,
-    ///         converted at the memo's own figures (any memo shape);</item>
-    ///   <item>a plain two-line memo (<see cref="LedgerService.AdmitsAmountChange"/>) whose two lines keep their
-    ///         ledgers and sides and now both carry the SAME new amount → that amount (both legs take it);</item>
-    ///   <item>anything else — a ledger, a side, a line count, the date, the narration, the post-dated mark
-    ///         (Ctrl+T; wave 15 kc verifier), a line narration or a
-    ///         bill / cost / bank / forex detail changed (wave 15 kc review R1) — is refused by
-    ///         name, so a conversion never silently drops an edit the operator made (IV-452).</item>
-    /// </list>
+    /// Wave 18 nb — true while this screen is altering a posted MEMORANDUM, before or after its type was changed by a
+    /// voucher-type key (the screen's own <see cref="Type"/> is the target type after the key, so it cannot answer).
     /// </summary>
-    public bool TryReadMemorandumConversion(out VoucherType? target, out Money? amount, out string? refusal)
+    public bool IsAlteringPostedMemorandum =>
+        IsAltering
+        && _company.FindVoucher(_alteringVoucherId) is { } posted
+        && _company.FindVoucherType(posted.TypeId) is { BaseType: VoucherBaseType.Memorandum };
+
+    /// <summary>
+    /// Wave 18 nb (census 4.17, <c>T2-215</c>) — whether this screen can be converted, read when Ctrl+A raises the Y/N
+    /// question. <paramref name="total"/> is the debit total keyed on the grid (what the question names).
+    /// <para>🔴 <b>SUPERSEDES IV-452's amount-only rule.</b> Vendor, by content
+    /// (<c>help.tallysolutions.com/create-memorandum-voucher/</c>, last updated November 23, 2026): <i>"Select the
+    /// required voucher type and make the necessary changes."</i> After the type key this screen IS the target type's
+    /// entry screen, so the date, ledgers, sides, added or removed lines, narrations, bill / cost-centre / bank /
+    /// forex detail, the reference and Ctrl+T are whatever the operator made them, and
+    /// <see cref="AcceptMemorandumConversion"/> posts them through the target type's ordinary build. Nothing is
+    /// compared with the memorandum any more, because nothing is carried from it.</para>
+    /// <para>What is still refused, each by name (<see cref="MemorandumConversionRefusal"/>): no type changed, the
+    /// memorandum gone or cancelled, an item or accounting invoice view (IV-550: a shape this conversion cannot
+    /// take), the Single Entry view, and a grid the ordinary accept would refuse (half-filled, a bad split, out of
+    /// balance).</para>
+    /// </summary>
+    public bool TryReadMemorandumConversion(out VoucherType? target, out Money? total, out string? refusal)
     {
         target = _memorandumConvertTarget;
-        amount = null;
-        refusal = null;
+        total = null;
+        refusal = MemorandumConversionRefusal();
+        if (refusal is not null) return false;
 
-        if (target is null || !IsAltering)
-        {
-            refusal = "The voucher type has not been changed on this screen; nothing to convert.";
-            return false;
-        }
+        total = new Money(Lines.Where(l => l.IsComplete && l.Side == DrCr.Debit).Sum(l => l.ParsedAmount));
+        return true;
+    }
+
+    /// <summary>The named refusal a conversion from this screen meets before anything is posted, or null.</summary>
+    private string? MemorandumConversionRefusal()
+    {
+        if (_memorandumConvertTarget is not { } target || !IsAltering)
+            return "The voucher type has not been changed on this screen; nothing to convert.";
 
         if (_company.FindVoucher(_alteringVoucherId) is not { } memo)
-        {
-            refusal = "The memorandum being converted is no longer in this company's books — it may have been "
-                    + "deleted meanwhile. Nothing was changed.";
-            return false;
-        }
+            return "The memorandum being converted is no longer in this company's books — it may have been "
+                 + "deleted meanwhile. Nothing was changed.";
+
+        if (memo.Cancelled)
+            return "This memorandum is cancelled; a cancelled memorandum is not converted.";
+
+        // IV-550 — the one shape this conversion cannot take: an invoice view. A memorandum carries no stock and no
+        // invoice particulars, and its alteration screen re-keys it on the Dr/Cr grid; Ctrl+H on a Sales / Purchase
+        // target can move the screen to an item or accounting invoice view, whose builders are not wired to retire a
+        // memorandum. Refused by name rather than posted half-built.
+        if (IsItemInvoice)
+            return $"A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a {target.Name} "
+                 + "item invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice.";
+        if (IsAccountingInvoice)
+            return $"A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a {target.Name} "
+                 + "accounting invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice.";
 
         if (!IsAsVoucherMode || IsSingleEntry)
+            return "Switch back to the Dr/Cr grid before converting — the memorandum was not entered in this view.";
+
+        if (HeaderNarrationOrphanedByModeError() is { } orphaned) return orphaned;
+        if (PlainGridRefusal() is { } gridRefusal) return gridRefusal;
+
+        if (!IsBalanced)
+            return $"Voucher is out of balance (Dr {TotalDebitText} ≠ Cr {TotalCreditText}). Nothing was converted.";
+
+        return null;
+    }
+
+    /// <summary>
+    /// The memorandum this screen's accept is converting, or <see cref="Guid.Empty"/>. Set only for the duration of
+    /// <see cref="AcceptMemorandumConversion"/>; read by <see cref="PostAndSave"/>, which retires the memorandum in
+    /// the same guarded window as the post, before the one save.
+    /// </summary>
+    private Guid _convertingMemorandumId;
+
+    /// <summary>
+    /// Wave 18 nb (census 4.17, <c>T2-215</c>) — "Y" on the conversion question. Posts what this screen shows ONCE,
+    /// through the target type's ORDINARY build and validation (<see cref="PostAndSave"/>: the withholding carve-out,
+    /// the reverse-charge pair, the advance lines, the §34 link, the F3 registration and the reference all derived as
+    /// on any fresh entry of that type), then removes the memorandum and writes ONE
+    /// <see cref="VoucherEditVerb.ConvertMemorandum"/> line (<see cref="LedgerService.RetireConvertedMemorandum"/>),
+    /// then saves once. Any refusal or failure, the save included, unwinds the whole window, so the book is left as
+    /// it was: the memorandum on it, no regular voucher, no log line. Returns the converted voucher, or null with
+    /// <see cref="Message"/> set.
+    /// <para>The post-dated mark is the screen's own (Ctrl+T), carried onto the converted voucher, so the engine's
+    /// "a post-dated memorandum loses its mark" refusal (IV-468) does not apply to this route: nothing is lost.</para>
+    /// </summary>
+    public Voucher? AcceptMemorandumConversion()
+    {
+        Message = null;
+        if (MemorandumConversionRefusal() is { } refusal)
         {
-            refusal = "Switch back to the Dr/Cr grid before converting — the memorandum was not entered in this view.";
-            return false;
+            Message = refusal;
+            return null;
         }
 
-        var keepOthers = "A memorandum is converted with its own ledgers, date and narration; only the amount can be "
-                       + "re-entered here. Press Esc to leave this screen, alter the memorandum and save it (Ctrl+A) "
-                       + "first, then change its voucher type.";
-
-        if (Date != memo.Date)
+        var target = _memorandumConvertTarget!;
+        var memoId = _alteringVoucherId;
+        try
         {
-            refusal = "The date was changed. " + keepOthers;
-            return false;
+            _service.EnsureMemorandumConvertible(memoId, target.Id, postDatedMarkCleared: true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Message = $"Cannot convert: {ex.Message}";
+            return null;
         }
 
-        var narration = string.IsNullOrWhiteSpace(Narration) ? null : Narration.Trim();
-        if (!string.Equals(narration, memo.Narration?.Trim() is { Length: > 0 } n ? n : null, StringComparison.Ordinal))
+        if (!ValidateSection34()) return null;
+
+        var voucherId = Guid.NewGuid();
+        var undo = new Stack<Action>();
+        var committed = false;
+        _convertingMemorandumId = memoId;
+        try
         {
-            refusal = "The narration was changed. " + keepOthers;
-            return false;
+            committed = PostAndSave(voucherId, undo);
+            return committed ? _company.FindVoucher(voucherId) : null;
         }
-
-        // Wave 15 kc verifier: the HEADER sibling of review R1. Ctrl+T is live on this screen (an ordinary alteration
-        // carries it through LedgerService.SetPostDated), but ConvertToRegular always posts postDated: false.
-        // Wave 16 lb: the guard used to read `IsPostDated != memo.PostDated`, which was wrong BOTH ways round —
-        //   (a) a post-dated memo UN-marked here (Ctrl+T cleared) was refused, although the conversion posts exactly
-        //       the un-marked voucher the operator asked for; and
-        //   (b) a post-dated memo LEFT marked passed the guard and ConvertToRegular dropped the mark without a word.
-        // The rule is now the screen's own state: whatever the memo held, a conversion that would post a mark the
-        // operator is looking at as SET is refused by name; one the operator has cleared goes through (IV-468).
-        if (IsPostDated)
+        catch (UnbalancedVoucherException)
         {
-            refusal = memo.PostDated
-                ? "This memorandum is marked post-dated (Ctrl+T). A memorandum is converted as a regular voucher, so "
-                  + "the mark would be lost: press Ctrl+T to clear it, convert, then open the converted voucher and "
-                  + "press Ctrl+T there."
-                : "The post-dated mark (Ctrl+T) was set on this screen. A memorandum is converted as a regular "
-                  + "voucher, so the mark would be lost: press Ctrl+T again to clear it, convert, then open the "
-                  + "converted voucher and press Ctrl+T there.";
-            return false;
+            Message = $"Voucher is out of balance (Dr {TotalDebitText} ≠ Cr {TotalCreditText}). Nothing was converted.";
+            return null;
         }
-
-        var keyed = BuildPlainEntryLines();
-        var posted = memo.Lines;
-        var sameShape = keyed.Count == posted.Count
-                        && keyed.Zip(posted).All(p => p.First.LedgerId == p.Second.LedgerId && p.First.Side == p.Second.Side);
-        if (!sameShape)
+        catch (InvalidVoucherException ex)
         {
-            refusal = "A ledger, a side or a line was changed. " + keepOthers;
-            return false;
+            Message = $"Cannot convert: {ex.Message}";
+            return null;
         }
-
-        // Wave 15 kc review (R1): the conversion posts the memo's OWN line detail, so a line narration or a bill /
-        // cost / bank / forex allocation edited here would vanish without a word. Each posted line is rehydrated
-        // through a fresh row view model (the same inverse the alteration screen used to fill this grid) and projected
-        // by the same builder, so an untouched row matches by construction and only a real edit is refused.
-        for (var i = 0; i < posted.Count; i++)
+        catch (InvalidOperationException ex)
         {
-            var baseline = new VoucherLineViewModel(Ledgers, static () => { }, _company, posted[i].Side);
-            baseline.SetVoucherDate(memo.Date);
-            if (baseline.RehydrateFrom(posted[i]) is not null
-                || LineDetailFingerprint(ToPlainEntryLine(baseline)) != LineDetailFingerprint(keyed[i]))
-            {
-                refusal = "A line narration or a bill, cost-centre, bank or currency detail was changed. " + keepOthers;
-                return false;
-            }
+            Message = $"Cannot convert: {ex.Message}";
+            return null;
         }
-
-        if (keyed.Zip(posted).All(p => p.First.Amount == p.Second.Amount))
-            return true;   // the memo's own figures
-
-        if (!LedgerService.AdmitsAmountChange(memo))
+        finally
         {
-            refusal = "The amount can be re-entered only on a two-line memorandum with no allocations; this one is "
-                    + "converted at its own figures. Press Esc and alter the memorandum first, or put its amounts back.";
-            return false;
+            _convertingMemorandumId = Guid.Empty;
+            if (!committed)
+                while (undo.Count > 0) undo.Pop().Invoke();
         }
-
-        if (keyed[0].Amount != keyed[1].Amount)
-        {
-            refusal = $"The two lines must carry the same amount (Dr {TotalDebitText} ≠ Cr {TotalCreditText}).";
-            return false;
-        }
-
-        if (keyed[0].Amount <= Money.Zero || !keyed[0].Amount.IsPaisaExact)
-        {
-            refusal = "The converted amount must be greater than zero and exact to the paisa.";
-            return false;
-        }
-
-        amount = keyed[0].Amount;
-        return true;
     }
 
     // =============================================================== F3 — Company/Tax Registration (census 6.23)
@@ -3740,6 +3805,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         OnPropertyChanged(nameof(SelectedGstRegistrationId));
         OnPropertyChanged(nameof(SelectedGstRegistration));
         OnPropertyChanged(nameof(GstRegistrationCaption));
+        // T2-209: the registration's State decides CGST + SGST or IGST, so the figures on screen are re-derived here,
+        // not at the next keystroke.
+        Recalculate();
         return null;
     }
 
@@ -4069,6 +4137,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             // 🔴 the provisional-state vector — see this method's summary.
             IsOptional = voucher.Optional;
             IsPostDated = voucher.PostDated;
+
+            // T2-214: the boxes say what this voucher HAS. A duplicate is a new document and has neither yet.
+            if (!_rehydratingForDuplicate)
+            {
+                GenerateRcmSelfInvoice = HasRcmDocument(voucher.Id, RcmDocumentKind.SelfInvoice);
+                GenerateRcmPaymentVoucher = HasRcmDocument(voucher.Id, RcmDocumentKind.PaymentVoucher);
+            }
             if (voucher.ApplicableUpto is { } upto) ApplicableUptoText = ApexDate.Format(upto);
 
             // 🔴 Census 4.7/4.8 — THE §34 PANEL, SEEDED FROM THE POSTED LINK. Without this a posted §34 note
@@ -4153,7 +4228,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // refuse an alteration the operator could not fix.
         if (voucher.HasInventoryLines) { Mode = VoucherEntryMode.ItemInvoice; return; }
 
-        // The service-invoice branch is live for SALES since T2-199. A purchase is refused by EntryModeRefusal.
+        // The service-invoice branch is live for SALES since T2-199 and for PURCHASES since T2-214.
         if (voucher.IsAccountingInvoice) { Mode = VoucherEntryMode.AccountingInvoice; return; }
 
         _alteringPostedAsSingleEntry = IsPostedAsSingleEntry(voucher);
@@ -4447,6 +4522,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return false;
         }
 
+        if (RcmDocumentRefusal(existing, replacement) is { } documentRefusal)
+        {
+            Message = documentRefusal;
+            return false;
+        }
+
         // 🔴 THE OPTIONAL DELTA IS SPLIT OUT OF THE ALTERATION AND APPLIED THROUGH ITS OWN VERB, FIRST.
         //
         // WHAT WAS MEASURED HERE BEFORE THIS BLOCK EXISTED: the vendor's documented way to regularise a
@@ -4561,6 +4642,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return false;
         }
 
+        // T2-214: a box ticked in alteration raises its document, as it does on a fresh entry; one already raised is kept.
+        var rcmDocNote = replacement.Lines.Any(l => l.Gst is { IsReverseCharge: true }) && DetectRcmShape() is { } rcmShape
+            ? GenerateRcmDocuments(existing.Id, rcmShape, undoSection34)
+            : string.Empty;
+
         try
         {
             _storage.Save(_company);
@@ -4605,7 +4691,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         SavedNumber = replacement.Number;
         SavedVoucherId = replacement.Id;             // census 5.11 — see SavedVoucherId
-        Message = $"{_type.Name} No. {_company.FormatVoucherNumber(replacement)} altered."
+        Message = $"{_type.Name} No. {_company.FormatVoucherNumber(replacement)} altered." + rcmDocNote
                 + WarningNote(warnings);
         _onSaved();
         return true;
@@ -4758,7 +4844,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var line in voucher.Lines)
         {
             if (ReferenceEquals(line, partyLeg) || ReferenceEquals(line, valueLeg)) continue;
-            if (line.HasGst) continue;                       // re-derived at accept — see this method's summary
+            if (line.HasGst || line.HasTcs) continue;        // re-derived at accept — see this method's summary
             if (line.Side != valueSide)
                 // A downward round-off posted by a voucher class lands here: it is a leg on the side OPPOSITE the
                 // value leg, which no hand-keyed item invoice produces. Refusing is right — this screen has no
@@ -4796,13 +4882,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     /// <summary>
-    /// T2-199 (wave 17, track ma): re-keys the Particulars grid from a posted SALES ACCOUNTING (service) INVOICE — the
-    /// inverse of <see cref="BuildAccountingInvoice"/>. Returns <c>null</c>, or a named refusal.
+    /// T2-199 (wave 17, track ma; purchases T2-214, wave 18 track nc): re-keys the Particulars grid from a posted
+    /// ACCOUNTING (service) INVOICE — the inverse of <see cref="BuildAccountingInvoice"/>. Returns <c>null</c>, or a named
+    /// refusal.
     ///
-    /// <para>The build writes three kinds of leg: the derived party debit, one credit per Particulars row, and the engine's
-    /// tax. The party leg and the tax are NOT re-keyed; they are re-derived at accept, so the party total can never be moved
-    /// off the sum of the rows. Any other leg, and any detail on a leg this screen has no panel for, is refused by name
-    /// rather than dropped.</para>
+    /// <para>The build writes the derived party leg, one leg on the other side per Particulars row, the engine's tax and, on
+    /// a purchase, the TDS Payable leg and the reverse-charge pairs. Only the rows are re-keyed; the rest is re-derived at
+    /// accept, so the party total can never be moved off the sum of the rows. Any other leg, and any detail on a leg this
+    /// screen has no panel for, is refused by name rather than dropped.</para>
     /// </summary>
     private string? RehydrateAccountingInvoiceFrom(Voucher voucher)
     {
@@ -4812,23 +4899,33 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                  + "party leg cannot be rebuilt.";
         SelectedParty = partyOption;
 
-        var debits = voucher.Lines.Where(l => l.Side == DrCr.Debit).ToList();
-        if (debits.Count != 1 || debits[0].LedgerId != partyId || debits[0].HasGst)
-            return $"an accounting invoice debits its party once and nothing else, and this one does not debit only "
+        // On a purchase, take the withholding and the reverse-charge pairs out first; what is left is the same shape as a
+        // sale with the sides exchanged.
+        VoucherAlterationDerivedLegs.Inversion? inverted = null;
+        if (IsPurchaseInvoice
+            && VoucherAlterationDerivedLegs.InvertAccountingInvoice(_company, voucher, out inverted) is { } inversionRefusal)
+            return inversionRefusal;
+        var keyed = inverted?.KeyedLines ?? voucher.Lines;
+        var (partySide, verb) = IsPurchaseInvoice ? (DrCr.Credit, "credit") : (DrCr.Debit, "debit");
+
+        var partyLegs = keyed.Where(l => l.Side == partySide).ToList();
+        if (partyLegs.Count != 1 || partyLegs[0].LedgerId != partyId || partyLegs[0].HasGst)
+            return $"an accounting invoice {verb}s its party once and nothing else, and this one does not {verb} only "
                  + $"'{partyOption.Ledger!.Name}', so it can only have arrived from an import.";
-        var partyLeg = debits[0];
+        var partyLeg = partyLegs[0];
         if (partyLeg.CostAllocations.Count > 0 || partyLeg.BankAllocation is not null || partyLeg.Forex is not null)
             return $"its party leg on '{partyOption.Ledger!.Name}' carries a cost-centre, bank or currency detail this "
                  + "screen has no panel for, so re-accepting would drop it.";
 
-        var serviceLegs = voucher.Lines.Where(l => l.Side == DrCr.Credit && !l.HasGst).ToList();
+        var serviceLegs = keyed.Where(l => l.Side != partySide && !l.HasGst).ToList();
         AccountingInvoiceLines.Clear();
         AddAccountingInvoiceLine();
         foreach (var leg in serviceLegs)
         {
             if (AccountingInvoiceLedgers.FirstOrDefault(l => l.Id == leg.LedgerId) is not { } ledger)
                 return $"its leg on '{_company.FindLedger(leg.LedgerId)?.Name ?? "an unknown ledger"}' is not on a ledger "
-                     + "this grid offers (a service income ledger), so it cannot be re-keyed.";
+                     + $"this grid offers (a service {(IsPurchaseInvoice ? "expense" : "income")} ledger), so it cannot be "
+                     + "re-keyed.";
             if (leg.BillAllocations.Count > 0 || leg.CostAllocations.Count > 0 || leg.BankAllocation is not null
                 || leg.Forex is not null)
                 return $"its leg on '{ledger.Name}' carries a bill-wise, cost-centre, bank or currency detail this grid "
@@ -4842,6 +4939,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             if (leg.Narration is not null) row.ShowLineNarration = true;
         }
 
+        if (inverted is not null) SeedPostedWithholdingAndReverseCharge(inverted);
+
         PartyLineNarration = partyLeg.Narration ?? string.Empty;
         _editableLineNarrations = serviceLegs.Append(partyLeg).Select(l => l.Narration).OfType<string>().ToList();
         if (partyLeg.Narration is not null)
@@ -4851,6 +4950,44 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         }
 
         return RehydrateInvoiceBillWise(partyLeg, partyOption.Ledger!);
+    }
+
+    /// <summary>
+    /// T2-214: sets the TDS and reverse-charge panels to what the posted purchase accounting invoice says, so the build
+    /// derives the same legs. Runs once the rows are keyed.
+    ///
+    /// <para><b>Posted with the family:</b> its section, its supply routing (off the stamped ITC scheme) and the recipient
+    /// qualifiers, which are not stored: the first pair under which exactly the posted rows fire. <b>Posted without it,</b>
+    /// while today's masters would add it: "Not Applicable", so re-opening does not acquire a leg. A duplicate is a new
+    /// document and takes today's masters (<see cref="ForDuplicate"/>).</para>
+    /// </summary>
+    private void SeedPostedWithholdingAndReverseCharge(VoucherAlterationDerivedLegs.Inversion posted)
+    {
+        if (posted.Tds is { } tds)
+            SelectedTdsNature = _company.FindNatureOfPayment(tds.NatureId);
+        else if (!_rehydratingForDuplicate && DetectTdsShape() is not null)
+            SelectedTdsNature = TdsNotApplicable;
+
+        if (posted.Rcm is not { } rcm)
+        {
+            if (!_rehydratingForDuplicate && FiringReverseChargeLedgerIds().Count > 0)
+                SelectedRcmSupplyKind = RcmNotApplicable;
+            return;
+        }
+
+        if (rcm.IsImportOfServices)
+            SelectedRcmSupplyKind = RcmSupplyKinds.First(k => k.Kind == RcmService.SupplyKind.ImportOfServices);
+        foreach (var (promoter, bodyCorporate) in new[] { (false, true), (true, true), (false, false), (true, false) })
+        {
+            (RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate) = (promoter, bodyCorporate);
+            if (FiringTaxables().SequenceEqual(rcm.PostedTaxables!)) return;
+        }
+        (RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate) = (false, true);   // none fits: refused by name at accept
+
+        IEnumerable<decimal> FiringTaxables() =>
+            DetectRcmShape() is { } shape
+                ? shape.Legs.Where(l => ResolveRcm(shape, l).Applies).Select(l => l.Taxable.Amount).OrderBy(a => a)
+                : [];
     }
 
     // ------------------------------------------- the OPTIONAL PAYLOAD on the three DERIVED legs (review item 3)
@@ -5210,18 +5347,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         if (BuildItemInvoice() is not { } built) return false;
 
-        // T2-11: an invoice that already carries a TCS collection is refused at the door (its amount depends on the
-        // year's receipts as they stood at posting). The mirror is refused here: a party or item that became
-        // TCS-applicable since posting must not add a collection to a bill nobody re-priced.
-        if (built.EntryLines.Any(l => l.HasTcs))
-        {
-            Message = "This invoice was posted with no TCS, and accepting it now would collect TCS on it: the customer, "
-                    + "an item, the party or the company's TCS setting has changed. Alteration does not add a "
-                    + "collection. Undo that change, or cancel this invoice and raise a fresh one.";
-            return false;
-        }
-
-        if (EngineTaxDriftRefusal(existing, built.EntryLines, ReDerivedTaxOnPostedRows(existing)) is { } driftRefusal)
+        // T2-213: every figure the engine stamps is judged on the POSTED voucher, re-opened untouched under today's masters.
+        // If those masters still give what was posted, anything else on the replacement is the operator's own edit.
+        if ((ReopenAsPosted(existing, out var asPosted)
+             ?? EngineTaxDriftRefusal(existing, () => asPosted.ReDerivedTaxOnPostedRows(existing))
+             ?? TcsDriftRefusal(existing, built.EntryLines, asPosted)) is { } driftRefusal)
         {
             Message = driftRefusal;
             return false;
@@ -5260,13 +5390,82 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     /// <summary>
-    /// The three tax pins every invoice alteration runs before it replaces the voucher: the cess magnitude, the shape of
-    /// the tax legs, and their magnitude on the POSTED rows. Returns the refusal, or <c>null</c>.
-    /// <paramref name="reDerivedTax"/> is the tax today's masters put on the posted rows (<c>null</c>: not comparable).
+    /// T2-214 (wave 18): whether a MASTER, rather than this screen, would restate the invoice's TCS.
+    /// <paramref name="asPosted"/> is the posted sale re-opened untouched, and assessed under today's masters. If that does not give back what was posted, the customer, an
+    /// item, a nature's rate or the company's TCS setting moved, and the accept is refused by name. If it does, whatever the
+    /// rows on screen now collect is the operator's own edit and posts.
+    ///
+    /// <para>One figure can move with no master moving: the amount, where a threshold or the year's other sales to this
+    /// customer changed. That is refused only while the assessable value is as posted, which is the rule the TDS re-carve
+    /// follows (<see cref="TdsCarveDriftRefusal"/>).</para>
     /// </summary>
-    private static string? EngineTaxDriftRefusal(
-        Voucher existing, List<EntryLine> rebuiltLines, GstService.InvoiceTax? reDerivedTax)
+    private static string? TcsDriftRefusal(
+        Voucher existing, List<EntryLine> rebuiltLines, VoucherEntryViewModel asPosted)
     {
+        static List<TcsLineTax> Stamps(IEnumerable<TcsLineTax?> details) =>
+            details.OfType<TcsLineTax>().OrderBy(t => t.NatureId).ToList();
+        static IEnumerable<(Guid, Guid, int, bool, Money)> Terms(List<TcsLineTax> stamps) =>
+            stamps.Select(t => (t.NatureId, t.CollecteeLedgerId, t.RateBasisPoints, t.PanApplied, t.AssessableValue));
+        static IEnumerable<decimal> Amounts(List<TcsLineTax> stamps) => stamps.Select(t => t.TcsAmount.Amount);
+
+        var posted = Stamps(existing.Lines.Select(l => l.Tcs));
+        var (payable, belowThreshold) = TcsLegs(asPosted.ComputeItemInvoiceTcs());
+        var today = Stamps(payable.Select(l => l.Tcs).Append(belowThreshold));
+
+        if (!Terms(posted).SequenceEqual(Terms(today)))
+            return posted.Count == 0
+                ? "This invoice was posted with no TCS, and today's masters would collect TCS on it: the customer, an item, the "
+                + "sales ledger or the company's TCS setting has changed since. Alteration does not add a collection nobody "
+                + "keyed. Undo that change, or cancel this invoice and raise a fresh one."
+                : "The TCS on this invoice is not what today's masters collect on the same rows: the customer's collectee type "
+                + "or PAN, an item's Nature of Goods, that nature's rate or the company's TCS setting has changed since it was "
+                + "posted. Form 27EQ reads the posted figures, so they are not restated. Undo that change, or cancel this "
+                + "invoice and raise a fresh one.";
+
+        if (!Amounts(posted).SequenceEqual(Amounts(today)) && Terms(posted).SequenceEqual(Terms(Stamps(rebuiltLines.Select(l => l.Tcs)))))
+            return $"This invoice collected {new Money(Amounts(posted).Sum())} of TCS, and the same rows now compute "
+                 + $"{new Money(Amounts(today).Sum())}: the nature's threshold has changed, or another sale to this customer "
+                 + "has been altered, cancelled, re-dated or made Optional or Regular since it was posted. Form 27EQ reads the "
+                 + "posted figure, so it is not restated. Amend the sale if it has changed itself.";
+
+        return null;
+    }
+
+    /// <summary>The posted voucher on a screen of its own, opened under today's masters and touched by nobody: what an
+    /// accept with no edit would build from. Returns the refusal to open it, or <c>null</c>.</summary>
+    private string? ReopenAsPosted(Voucher existing, out VoucherEntryViewModel asPosted)
+    {
+        asPosted = new VoucherEntryViewModel(_company, _type, _storage, onSaved: () => { }, onCancelled: () => { });
+        return asPosted.RehydrateFrom(existing);
+    }
+
+    /// <summary>
+    /// The three tax pins every invoice alteration runs before it replaces the voucher: the cess magnitude, the shape of
+    /// the tax legs, and their magnitude. Returns the refusal, or <c>null</c>.
+    /// <paramref name="reDerive"/> gives the tax today's masters put on the POSTED rows, party and date
+    /// (<see cref="ReopenAsPosted"/>); <c>null</c> when a posted row has no rate any more.
+    ///
+    /// <para>T2-213 (wave 18): the rebuilt voucher is not looked at. It used to be, so an edit that gave the invoice other
+    /// GST legs (a row at another rate, a party in another State, a date under another rate) was refused as if a master had
+    /// moved. Holding rows, party and date at what was posted leaves a master as the only thing that can differ.</para>
+    /// </summary>
+    private static string? EngineTaxDriftRefusal(Voucher existing, Func<GstService.InvoiceTax?> reDerive)
+    {
+        GstService.InvoiceTax? reDerivedTax;
+        try
+        {
+            reDerivedTax = reDerive();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
+        {
+            // A cess that can no longer be valued (no Retail Sale Price) on a posted row the operator has since removed.
+            return $"This invoice cannot be re-priced under today's masters: {ex.Message} Correct the master, or raise a credit "
+                 + "note and a fresh invoice.";
+        }
+
+        // The reverse-charge pairs of a purchase accounting invoice have pins of their own (PurchaseDerivedLegRefusal).
+        var postedLines = existing.Lines.Where(l => l.Gst is not { IsReverseCharge: true }).ToList();
+
         // 🔴 THE COMPENSATION-CESS MAGNITUDE IS PINNED SEPARATELY, AND FIRST — because the shape signature below
         // structurally cannot see it. A Cess leg's stamped rate is a SENTINEL 0 for a Specific (per-unit) cess, an
         // RSP-factor cess and any mixed ad-valorem group, so a cess master moved from one per-unit figure to
@@ -5275,23 +5474,22 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // rates are exactly what did NOT move, and the shape sentence below would say otherwise.
         if (reDerivedTax is { } forCess
             && VoucherAlterationDerivedLegs.CessMagnitudeDriftRefusal(
-                   VoucherAlterationDerivedLegs.StampedCessTotal(existing.Lines), forCess.TotalCess, "invoice")
+                   VoucherAlterationDerivedLegs.StampedCessTotal(postedLines), forCess.TotalCess, "invoice")
                is { } cessRefusal)
             return cessRefusal;
 
-        // 🔴 THE SHAPE OF THE ENGINE'S TAX LEGS IS PINNED — the amounts are not. An alteration is ALLOWED to move
+        // 🔴 THE SHAPE OF THE ENGINE'S TAX LEGS IS PINNED. An alteration is ALLOWED to move
         // a tax figure (that is what amending a quantity does); what it must never do is silently restate the tax
         // because a MASTER moved under a voucher nobody touched. A rate master edited, an item repointed to another
         // HSN, a party's state changed from intra to inter — each of those changes which heads at which rates the
         // re-derivation produces, and each is refused here by name rather than written into a filed return.
-        var postedShape = VoucherAlterationDerivedLegs.TaxHeadSignature(existing.Lines);
-        var rebuiltShape = VoucherAlterationDerivedLegs.TaxHeadSignature(rebuiltLines);
-        if (!postedShape.SequenceEqual(rebuiltShape))
-            return "The GST this invoice would now be taxed under is not the shape it was posted with. Either this screen changed it (a "
-                    + "line at another GST rate added, the last line at a rate removed, a party in another state, or a date when another "
-                    + "rate applied), or a master moved after posting (a GST rate, an HSN or the party's state). Alter re-computes the "
-                    + "AMOUNT of a posted tax leg, never which legs there are, because GSTR-1 and GSTR-3B read the stamped figures. Undo the "
-                    + "change or correct the master, or raise a credit note and a fresh invoice.";
+        var postedShape = VoucherAlterationDerivedLegs.TaxHeadSignature(postedLines);
+        var shapeToday = VoucherAlterationDerivedLegs.TaxHeadSignature(reDerivedTax?.TaxLines ?? []);
+        if (reDerivedTax is null || !postedShape.SequenceEqual(shapeToday))
+            return "The GST this invoice would now be taxed under is not the shape it was posted with: the same rows, party and "
+                    + "date now give other tax heads or rates, so a master moved after posting (a GST rate, an HSN or the party's "
+                    + "State). GSTR-1 and GSTR-3B read the stamped figures, so they are not restated for that. Correct the master, "
+                    + "or raise a credit note and a fresh invoice.";
 
         // 🔴 …AND THE MAGNITUDE OF THOSE LEGS IS PINNED TOO, on the two axes the shape above structurally cannot
         // see: an intra-state rate moved between an even bp and the odd one above it (the CGST/SGST legs carry
@@ -5302,7 +5500,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // an ordinary amendment is not seen here at all.
         if (reDerivedTax is { } forMagnitude
             && VoucherAlterationDerivedLegs.TaxMagnitudeDriftRefusal(
-                   existing.Lines, forMagnitude.TaxLines, "invoice")
+                   postedLines, forMagnitude.TaxLines, "invoice")
                is { } magnitudeRefusal)
             return magnitudeRefusal;
 
@@ -5310,9 +5508,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     }
 
     /// <summary>
-    /// T2-199 (wave 17, track ma): accepts an alteration of a SALES ACCOUNTING (service) INVOICE. The same build the fresh
-    /// accept runs (<see cref="BuildAccountingInvoice"/>), so the party leg is RE-DERIVED from the Particulars rows and the
-    /// tax from the engine; then the same tax pins as an item invoice, and <c>LedgerService.Replace</c>.
+    /// T2-199 (wave 17, track ma; purchases T2-214, wave 18 track nc): accepts an alteration of an ACCOUNTING (service)
+    /// INVOICE. The same build the fresh accept runs (<see cref="BuildAccountingInvoice"/>), so the party leg is RE-DERIVED
+    /// from the Particulars rows and the tax from the engine; then the withholding and reverse-charge pins of a purchase,
+    /// the same GST pins as an item invoice, and <c>LedgerService.Replace</c>.
     /// </summary>
     private bool AcceptAccountingInvoiceAlteration(Voucher existing)
     {
@@ -5324,7 +5523,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         if (BuildAccountingInvoice() is not { } built) return false;
 
-        if (EngineTaxDriftRefusal(existing, built.EntryLines, ReDerivedTaxOnPostedServiceLegs(existing)) is { } driftRefusal)
+        VoucherAlterationDerivedLegs.Inversion? inverted = null;
+        if (((IsPurchaseInvoice
+                ? VoucherAlterationDerivedLegs.InvertAccountingInvoice(_company, existing, out inverted) : null)
+             ?? ReopenAsPosted(existing, out var asPosted)
+             ?? (inverted is null ? null : PurchaseDerivedLegRefusal(existing, built, inverted, asPosted))
+             ?? EngineTaxDriftRefusal(
+                    existing, () => asPosted.ReDerivedTaxOnPostedServiceLegs(inverted?.KeyedLines ?? existing.Lines)))
+            is { } driftRefusal)
         {
             Message = driftRefusal;
             return false;
@@ -5353,21 +5559,63 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             "The altered accounting invoice is out of balance. Not altered.");
     }
 
+    /// <summary>
+    /// T2-214: the withholding and reverse-charge pins of an altered purchase accounting invoice. Returns the refusal, or
+    /// <c>null</c>.
+    ///
+    /// <para><b>TDS</b> follows the Dr/Cr grid's rule (<see cref="ReDeriveEngineLegs"/>): the POSTED voucher decides whether a
+    /// withholding is on it, from whom and under which section; the rows decide how much. <b>Reverse charge</b> is a GST leg
+    /// and follows T2-213's: the posted rows under today's masters (<paramref name="asPosted"/>) must give the posted pairs,
+    /// and then the rows on screen decide. The one thing the screen may not do is decline a reverse charge that was
+    /// posted.</para>
+    /// </summary>
+    private string? PurchaseDerivedLegRefusal(
+        Voucher existing, AccountingInvoiceBuild built, VoucherAlterationDerivedLegs.Inversion inverted,
+        VoucherEntryViewModel asPosted)
+    {
+        if (inverted.Tds is { } tdsPin)
+        {
+            if (TdsContextDriftRefusal(DetectTdsContext(), tdsPin) is { } contextRefusal) return contextRefusal;
+            if (TdsCarveDriftRefusal(DetectTdsContext()!.Value.Gross, built.Carve!, tdsPin) is { } carveRefusal)
+                return carveRefusal;
+        }
+        else if (built.Carve is not null)
+            return "This invoice was posted with no TDS assessment, and accepting it now would add one. Alteration does not "
+                 + "add a withholding. Choose 'Not Applicable' in the TDS panel, or cancel this invoice and raise a fresh one.";
+
+        // Posted without reverse charge, the re-opened invoice is seeded to have none, so there is no master to judge.
+        if (inverted.Rcm is not { } rcmPin) return null;
+
+        if (IsRcmDeclined) return ReverseChargeWithdrawnRefusal(built.RcmShape);
+        if (ReverseChargeWithdrawnRefusal(asPosted.DetectRcmShape()) is { } withdrawn) return withdrawn;
+        var today = asPosted.BuildReverseCharges(asPosted.DetectRcmShape()!.Value, out var buildRefusal);
+        if (buildRefusal is not null) return buildRefusal;
+        if (!rcmPin.Matches(today)) return ReverseChargeShapeMoved;
+
+        // 🔴 The signature cannot see a notified rate that moved by one basis point on an intra-State supply (the two halves
+        // round to the same figure), so the amounts are compared too.
+        return VoucherAlterationDerivedLegs.TaxMagnitudeDriftRefusal(
+            existing.Lines.Where(l => l.Gst is { IsReverseCharge: true }), today, "invoice");
+    }
+
     /// <summary>The GST today's masters put on the POSTED service legs — the accounting-invoice sibling of
     /// <see cref="ReDerivedTaxOnPostedRows"/>: same resolver and engine as <see cref="ComputeAccountingInvoiceGst"/>, over
-    /// the posted credit legs instead of the live rows. <c>null</c> when a posted leg cannot be re-priced.</summary>
-    private GstService.InvoiceTax? ReDerivedTaxOnPostedServiceLegs(Voucher existing)
+    /// the posted service legs instead of the live rows. A reverse-charge leg bears no forward tax, as there. <c>null</c>
+    /// when a posted leg cannot be re-priced.</summary>
+    private GstService.InvoiceTax? ReDerivedTaxOnPostedServiceLegs(IEnumerable<EntryLine> keyedLines)
     {
         if (!IsAccountingGstInvoice) return EmptyInvoiceTax();
 
         var taxable = new List<GstService.TaxableLine>();
-        foreach (var leg in existing.Lines.Where(l => l.Side == DrCr.Credit && !l.HasGst))
+        var serviceSide = IsPurchaseInvoice ? DrCr.Debit : DrCr.Credit;
+        var reverseCharge = FiringReverseChargeLedgerIds();
+        foreach (var leg in keyedLines.Where(l => l.Side == serviceSide && !l.HasGst && !reverseCharge.Contains(l.LedgerId)))
         {
             if (_company.FindLedger(leg.LedgerId) is not { } ledger
                 || !TryAddServiceTaxable(ledger, leg.Amount, taxable)) return null;
         }
         return _gst.ComputeInvoiceTax(
-            taxable, _gst.IsInterState(SelectedParty?.Ledger?.PartyGst?.StateCode), GstDirection);
+            taxable, _gst.IsInterState(SelectedParty?.Ledger?.PartyGst?.StateCode, _gstRegistrationId), GstDirection);
     }
 
     /// <summary>
@@ -5458,21 +5706,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         List<VoucherLineViewModel> sources,
         List<EntryLine> entryLines)
     {
-        if (DetectTdsContext() is not { } ctx)
-            return $"This voucher was posted with a {pin.SectionCode} TDS withholding, and the entry screen no "
-                 + "longer finds one on it — the expense ledger's 'Is TDS Applicable' flag, the party's deductee "
-                 + "status or the section may have been changed since it was posted, or TDS has been switched off. "
-                 + "Accepting would drop the withholding and credit the party the full gross, so it is refused.";
-
-        if (ctx.Deductee.Id != pin.DeducteeLedgerId)
-            return $"This voucher withheld {pin.SectionCode} TDS from a different party than the one the grid now "
-                 + $"shows as the deductee ('{ctx.Deductee.Name}'). Alter does not move a posted withholding to "
-                 + "another party.";
-
-        if (ctx.Nature.Id != pin.NatureId)
-            return $"This voucher was posted under section {pin.SectionCode} and the withholding panel now shows "
-                 + $"{ctx.Nature.SectionCode}. Alter re-computes the AMOUNT of a posted withholding, never its "
-                 + "section — a re-sectioned deduction belongs to a different challan and a different return line.";
+        if (TdsContextDriftRefusal(DetectTdsContext(), pin) is { } contextRefusal) return contextRefusal;
+        var ctx = DetectTdsContext()!.Value;
 
         TdsService.CarveOut carve;
         try
@@ -5512,6 +5747,49 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return $"Cannot re-compute the TDS withholding: {ex.Message}";
         }
 
+        if (TdsCarveDriftRefusal(ctx.Gross, carve, pin) is { } driftRefusal) return driftRefusal;
+
+        // The deductee's leg becomes the DERIVED net (or the full gross carrying the assessment detail, below
+        // threshold) and the TDS-Payable leg is appended — the identical splice PostAndSave makes, over the same
+        // ordered source rows, so no index can drift out of step with the builder.
+        var index = sources.FindIndex(l => ReferenceEquals(l, ctx.PartyLine));
+        if (index < 0)
+            return "The deductee's line is no longer complete on this grid, so the withholding cannot be re-carved "
+                 + "onto it.";
+
+        entryLines[index] = carve.PartyLine;
+        if (carve.TdsPayableLine is { } payableLine) entryLines.Add(payableLine);
+        return null;
+    }
+
+    /// <summary>The withholding pins that can be judged before a carve: still there, same party, same section. Shared by the
+    /// Dr/Cr grid (<see cref="ApplyReCarve"/>) and the purchase accounting invoice (T2-214).</summary>
+    private static string? TdsContextDriftRefusal(TdsContext? context, VoucherAlterationDerivedLegs.TdsPin pin)
+    {
+        if (context is not { } ctx)
+            return $"This voucher was posted with a {pin.SectionCode} TDS withholding, and the entry screen no "
+                 + "longer finds one on it — the expense ledger's 'Is TDS Applicable' flag, the party's deductee "
+                 + "status or the section may have been changed since it was posted, TDS has been switched off, or "
+                 + "the TDS panel is set to 'Not Applicable'. "
+                 + "Accepting would drop the withholding and credit the party the full gross, so it is refused.";
+
+        if (ctx.Deductee.Id != pin.DeducteeLedgerId)
+            return $"This voucher withheld {pin.SectionCode} TDS from a different party than the one the grid now "
+                 + $"shows as the deductee ('{ctx.Deductee.Name}'). Alter does not move a posted withholding to "
+                 + "another party.";
+
+        if (ctx.Nature.Id != pin.NatureId)
+            return $"This voucher was posted under section {pin.SectionCode} and the withholding panel now shows "
+                 + $"{ctx.Nature.SectionCode}. Alter re-computes the AMOUNT of a posted withholding, never its "
+                 + "section — a re-sectioned deduction belongs to a different challan and a different return line.";
+
+        return null;
+    }
+
+    /// <summary>The withholding pins that need the re-computed carve: the rate, the transporter exemption and, while the
+    /// party's gross has not moved, the amount. Shared as <see cref="TdsContextDriftRefusal"/> is.</summary>
+    private static string? TdsCarveDriftRefusal(Money gross, TdsService.CarveOut carve, VoucherAlterationDerivedLegs.TdsPin pin)
+    {
         if (carve.Withholding.RateBasisPoints != pin.RateBasisPoints)
             return $"This voucher withheld {pin.SectionCode} TDS at {pin.RateBasisPoints / 100m:0.##}% and the same "
                  + $"section now resolves to {carve.Withholding.RateBasisPoints / 100m:0.##}% — the section's rate, "
@@ -5547,7 +5825,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // narration-only alteration after the party was marked a transporter re-stamped a posted below-threshold
         // voucher as exempt (it left TDS Not Deducted and joined Form 26Q's Exempt in lieu of PAN block), and the
         // reverse after the flag was removed. A voucher that DEDUCTED and now computes exempt is refused here too.
-        if (ctx.Gross == pin.RestoredGross && carve.Withholding.ExemptInLieuOfPan != pin.PostedExemptInLieuOfPan)
+        if (gross == pin.RestoredGross && carve.Withholding.ExemptInLieuOfPan != pin.PostedExemptInLieuOfPan)
             return pin.PostedExemptInLieuOfPan
                 ? $"This voucher was posted as a {pin.SectionCode} transporter payment reported under Exempt in lieu "
                   + "of PAN, and it no longer computes as one — the party's Transporter flag, its PAN, or the Nature of "
@@ -5560,7 +5838,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                   + "Re-computing would restate a quarter already reported, so it is refused. Amend the gross if the "
                   + "payment itself changed.";
 
-        if (ctx.Gross == pin.RestoredGross && carve.TdsAmount != pin.PostedTdsAmount)
+        if (gross == pin.RestoredGross && carve.TdsAmount != pin.PostedTdsAmount)
             return $"This voucher withheld {pin.PostedTdsAmount} of {pin.SectionCode} TDS. Nothing on this grid has "
                  + $"moved the party's gross of {pin.RestoredGross}, and yet the same section now computes "
                  + $"{carve.TdsAmount} — a voucher cancelled, deleted or re-dated since posting has changed the "
@@ -5573,16 +5851,6 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                  + "Re-computing would restate a deduction that has already been reported, so it is refused. Amend "
                  + "the gross if the supply itself changed.";
 
-        // The deductee's leg becomes the DERIVED net (or the full gross carrying the assessment detail, below
-        // threshold) and the TDS-Payable leg is appended — the identical splice PostAndSave makes, over the same
-        // ordered source rows, so no index can drift out of step with the builder.
-        var index = sources.FindIndex(l => ReferenceEquals(l, ctx.PartyLine));
-        if (index < 0)
-            return "The deductee's line is no longer complete on this grid, so the withholding cannot be re-carved "
-                 + "onto it.";
-
-        entryLines[index] = carve.PartyLine;
-        if (carve.TdsPayableLine is { } payableLine) entryLines.Add(payableLine);
         return null;
     }
 
@@ -5602,17 +5870,48 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// </summary>
     private string? ApplyReStamp(VoucherAlterationDerivedLegs.RcmPin pin, List<EntryLine> entryLines)
     {
+        var found = DetectRcmShape();
+        if (ReverseChargeWithdrawnRefusal(found) is { } withdrawn) return withdrawn;
+        var shape = found!.Value;
+
+        var rebuilt = BuildReverseCharges(shape, out var buildRefusal);
+        if (buildRefusal is not null) return buildRefusal;
+
+        if (!pin.Matches(rebuilt))
+            return ReverseChargeShapeMoved;
+
+        entryLines.AddRange(rebuilt);
+        return null;
+    }
+
+    private string? ReverseChargeWithdrawnRefusal(RcmShape? shape)
+    {
         if (IsRcmDeclined)
             return "This voucher self-accounts reverse charge, and the reverse-charge panel is now set to 'Not "
                  + "Applicable'. Accepting would drop the §49(4) liability and its matching input credit, so it is "
                  + "refused — Alter re-computes a posted reverse charge, it does not withdraw one.";
 
-        if (DetectRcmShape() is not { } shape)
+        if (shape is null)
             return "This voucher self-accounts reverse charge, and the entry screen no longer finds a "
                  + "reverse-charge shape on it — the expense ledger's 'reverse charge applicable' flag or the "
                  + "supplier's identity may have changed since it was posted. Accepting would drop the §49(4) "
                  + "liability and its matching input credit, so it is refused.";
 
+        return null;
+    }
+
+    private const string ReverseChargeShapeMoved =
+        "The reverse-charge tax this voucher self-accounted no longer re-computes to the same shape: "
+        + "the heads, the notified rate or the input-credit scheme have moved since it was posted, or it "
+        + "was posted under a supply routing this screen cannot read back from the voucher (the supply "
+        + "kind, and the promoter / body-corporate qualifiers, are keyed at entry and are not stored on "
+        + "the voucher). Restating an already-reported §49(4) liability is refused.";
+
+    /// <summary>The reverse-charge pairs of every head of <paramref name="shape"/> that fires, under the routing and the
+    /// qualifiers on the panel; or the reason one cannot be computed.</summary>
+    private List<EntryLine> BuildReverseCharges(RcmShape shape, out string? refusal)
+    {
+        refusal = null;
         var rebuilt = new List<EntryLine>();
         foreach (var leg in shape.Legs)
         {
@@ -5622,23 +5921,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 rebuilt.AddRange(_rcm.BuildReverseCharge(
                     leg.Taxable, item: null, leg.Expense, shape.Party.PartyGst, Date,
                     SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-                    RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate).Lines);
+                    RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, registrationId: _gstRegistrationId).Lines);
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
-                return $"Cannot re-compute reverse charge on '{leg.Expense.Name}': {ex.Message}";
+                refusal = $"Cannot re-compute reverse charge on '{leg.Expense.Name}': {ex.Message}";
             }
         }
-
-        if (!pin.Matches(rebuilt))
-            return "The reverse-charge tax this voucher self-accounted no longer re-computes to the same shape: "
-                 + "the heads, the notified rate or the input-credit scheme have moved since it was posted, or it "
-                 + "was posted under a supply routing this screen cannot read back from the voucher (the supply "
-                 + "kind, and the promoter / body-corporate qualifiers, are keyed at entry and are not stored on "
-                 + "the voucher). Restating an already-reported §49(4) liability is refused.";
-
-        entryLines.AddRange(rebuilt);
-        return null;
+        return rebuilt;
     }
 
     /// <summary>
@@ -5730,9 +6020,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         return sources.Select(ToPlainEntryLine).ToList();
     }
 
-    /// <summary>One completed grid row as the plain builders post it — the ONE projection, shared by
-    /// <see cref="BuildPlainEntryLines(out List{VoucherLineViewModel})"/> and the memorandum conversion's
-    /// edit check (<see cref="TryReadMemorandumConversion"/>), so the two can never disagree about what a row carries.</summary>
+    /// <summary>One completed grid row as the plain builders post it — the ONE projection used by
+    /// <see cref="BuildPlainEntryLines(out List{VoucherLineViewModel})"/>. (Wave 15 kc's memorandum-conversion edit check
+    /// and its line fingerprint are gone since wave 18 nb: a conversion now posts the grid itself, IV-548.)</summary>
     private static EntryLine ToPlainEntryLine(VoucherLineViewModel l)
     {
         var billAllocs = l.ToBillAllocations();
@@ -5744,32 +6034,6 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             l.ToBankAllocation(),
             l.ToForexInfo(),
             narration: l.ToLineNarration());
-    }
-
-    /// <summary>
-    /// Wave 15 kc review (R1) — everything a grid row carries BESIDES its ledger, side and amount: the line narration
-    /// and the bill / cost / bank / forex detail. <c>LedgerService.ConvertToRegular</c> posts the memo's OWN lines (or
-    /// bare legs at a re-entered amount), so any of these edited on the alteration screen would be silently dropped by
-    /// a conversion; <see cref="TryReadMemorandumConversion"/> compares this against the posted line rehydrated through
-    /// the very same row view model, so an untouched row always matches.
-    /// </summary>
-    private static string LineDetailFingerprint(EntryLine l)
-    {
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var sb = new System.Text.StringBuilder();
-        sb.Append("n:").Append(l.Narration ?? string.Empty).Append('|');
-        foreach (var b in l.BillAllocations)
-            sb.Append("b:").Append(b.RefType).Append(',').Append(b.Name).Append(',').Append(b.Amount.Amount.ToString(inv))
-              .Append(',').Append(b.DueDate?.ToString("O", inv)).Append(',').Append(b.CreditPeriodDays?.ToString(inv)).Append('|');
-        foreach (var c in l.CostAllocations)
-            sb.Append("c:").Append(c.CategoryId).Append(',').Append(c.CentreId).Append(',').Append(c.Amount.Amount.ToString(inv)).Append('|');
-        if (l.BankAllocation is { } bank)
-            sb.Append("k:").Append(bank.TransactionType).Append(',').Append(bank.InstrumentNumber)
-              .Append(',').Append(bank.InstrumentDate?.ToString("O", inv)).Append('|');
-        if (l.Forex is { } fx)
-            sb.Append("f:").Append(fx.CurrencyId).Append(',').Append(fx.ForexAmount.Amount.ToString(inv))
-              .Append(',').Append(fx.Rate.ToString(inv)).Append('|');
-        return sb.ToString();
     }
 
     /// <summary>
@@ -5960,7 +6224,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                     rcmPostings.Add(_rcm.BuildReverseCharge(
                         leg.Taxable, item: null, leg.Expense, rs.Party.PartyGst, Date,
                         SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate));
+                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, registrationId: _gstRegistrationId));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
                 {
@@ -6064,6 +6328,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // persisted with it in the same aggregate write below.
         if (ShowSection34Details) RegisterSection34Link(posted.Id, undo);
 
+        // Wave 18 nb (census 4.17, T2-215) — a memorandum converted on its alteration screen leaves the book HERE, in
+        // the same guarded window as the post and before the one save: the ConvertMemorandum log line is written and
+        // the memo removed, and the undo puts both back if the save below (or anything after the post) fails.
+        if (_convertingMemorandumId != Guid.Empty)
+        {
+            var retired = _service.RetireConvertedMemorandum(_convertingMemorandumId, posted.Id);
+            undo.Push(() => _service.RestoreUnconvertedMemorandum(retired));
+        }
+
         // The save is INSIDE the guarded window on purpose. A store refusal (a constraint violation, a locked/missing
         // file, a full disk) must never escape Accept as a raw exception: the finally unwinds every mutation above —
         // voucher, documents, §34 link, advance record — so the in-memory company matches the .db that was never
@@ -6080,7 +6353,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         SavedNumber = posted.Number;
         SavedVoucherId = posted.Id;                  // census 5.11 — see SavedVoucherId
-        Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
+        Message = _convertingMemorandumId != Guid.Empty
+            ? $"Memorandum converted to {_type.Name} No. {_company.FormatVoucherNumber(posted)}.{rcmDocNote}"
+            : $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
         _onSaved();
         return true;
     }
@@ -6890,7 +7165,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     /// <summary>
     /// Resolves each complete item line's GST rate + taxability (item → value-ledger → company, most-granular-wins),
-    /// routes intra vs inter from the party's recorded State vs the company home State, and computes the additive
+    /// routes intra vs inter from the party's recorded State vs the State of the registration the voucher is recorded
+    /// under (T2-209: the F3 selection, not the company's first registration), and computes the additive
     /// per-(head,rate) tax via <see cref="GstService.ComputeInvoiceTax"/>. Exempt/Nil/Non-GST lines contribute no
     /// taxable value (zero tax). A taxable line with no resolvable rate is flagged in
     /// <see cref="ItemInvoiceGst.UnresolvedItem"/> so the caller fails fast with a friendly message (never a
@@ -6905,7 +7181,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // anchor rather than an arbitrary one. Without a class this IS SelectedStockLedger (ER-13).
         var valueLedger = GstAnchorLedger;
         var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
 
         var taxable = new List<GstService.TaxableLine>();
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
@@ -6967,7 +7243,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         var valueLedger = SelectedStockLedger;
         var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
 
         var taxable = new List<GstService.TaxableLine>(existing.InventoryLines.Count);
         foreach (var posted in existing.InventoryLines)
@@ -7132,7 +7408,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// <summary>
     /// Resolves each complete Particulars line's GST rate + taxability from the <b>ledger's SAC</b>
     /// (<see cref="GstService.ResolveRate"/> called with <c>item: null</c> ⇒ the ledger <c>SalesPurchaseGst</c> path),
-    /// routes intra CGST/SGST vs inter IGST from the party's recorded State vs the company home State, and computes the
+    /// routes intra CGST/SGST vs inter IGST from the party's recorded State vs the voucher's own registration's State, and computes the
     /// additive per-(head,rate) tax via the SAME <see cref="GstService.ComputeInvoiceTax"/> the item path uses — so it
     /// inherits paisa-exact compute-then-split parity, per-rate grouping, Composition suppression and the ring-fenced
     /// Cess treatment for free. The line amount IS the taxable value (no qty×rate). Exempt/Nil/Non-GST ledgers contribute
@@ -7153,7 +7429,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!IsAccountingGstInvoice) return null;
 
         var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState);
+        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
         var reverseCharge = FiringReverseChargeLedgerIds();
 
         var taxable = new List<GstService.TaxableLine>();
@@ -7314,10 +7590,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (DetectTdsContext() is not { } ctx) return partyTotal;
         try
         {
-            // Same argument as UpdateTdsPanel: one engine, one set of arguments (ER-4). Today's alter path refuses
-            // the accounting-invoice family before this is reachable, but the day that family is lifted a preview
-            // that projected the voucher against itself would target the bill-wise panel at a net Accept does not
-            // post.
+            // Same argument as UpdateTdsPanel: one engine, one set of arguments (ER-4). A preview that projected an
+            // altered purchase against itself would target the bill-wise panel at a net Accept does not post.
             return _tds.BuildCarveOut(
                            ctx.Gross, AssessableExGst(), ctx.Nature, ctx.Deductee, Date, AlterationProjectionMarker,
                            postedRateBasisPoints: AlterationPostedTdsRateBasisPoints,
@@ -7473,7 +7747,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         string? ReferenceNo,
         DateOnly? ReferenceDate,
         List<RcmService.RcmPosting> RcmPostings,
-        RcmShape? RcmShape);
+        RcmShape? RcmShape,
+        TdsService.CarveOut? Carve);
 
     /// <summary>Builds an accounting invoice from the Particulars rows, or returns <c>null</c> with <see cref="Message"/>
     /// set. Shared by <see cref="AcceptAccountingInvoice"/> and <see cref="AcceptAccountingInvoiceAlteration"/>.</summary>
@@ -7563,7 +7838,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         {
             try
             {
-                carve = _tds.BuildCarveOut(tctx.Gross, AssessableExGst(), tctx.Nature, tctx.Deductee, Date);
+                // The posted facts are null on a fresh entry. In alteration they make the same threshold test the posting
+                // made, as the panel and the Bill-wise target already do (PreviewNetPartyAmount).
+                carve = _tds.BuildCarveOut(
+                    tctx.Gross, AssessableExGst(), tctx.Nature, tctx.Deductee, Date, AlterationProjectionMarker,
+                    postedRateBasisPoints: AlterationPostedTdsRateBasisPoints,
+                    postedAssessableValue: AlterationPostedTds?.AssessableValue,
+                    postedTdsAmount: AlterationPostedTds?.TdsAmount);
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
@@ -7590,7 +7871,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                     rcmPostings.Add(_rcm.BuildReverseCharge(
                         leg.Taxable, item: null, leg.Expense, rs.Party.PartyGst, Date,
                         SelectedRcmSupplyKind?.Kind ?? RcmService.SupplyKind.Domestic,
-                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate));
+                        RcmRecipientIsPromoter, RcmRecipientIsBodyCorporate, registrationId: _gstRegistrationId));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
                 {
@@ -7604,7 +7885,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // (Σ income + Σ tax == party). G-1: the Bill-wise allocation rides on it exactly as on the item invoice
         // (SG p.80 step 6 / p.82 step 5); null when the panel is off ⇒ byte-identical leg (ER-13).
         //
-        // When TDS fires the party leg is carved to the NET obligation and carries the withholding detail, so the
+        // When TDS fires the party leg is carved to the NET obligation, so the
         // bill-wise split must foot to that NET figure — it is the amount actually payable to the party, and it is
         // what VoucherValidator reconciles the allocations against.
         var effectivePartyAmount = carve?.NetPartyAmount ?? partyAmount;
@@ -7615,7 +7896,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var partyNarration = NormaliseLegNarration(PartyLineNarration);
         var partyLine = IsPurchaseInvoice
             ? new EntryLine(party.Id, effectivePartyAmount, DrCr.Credit,
-                            billAllocations: invoiceBills, tds: carve?.Detail, narration: partyNarration)
+                            billAllocations: invoiceBills,
+                            // T2-214: the detail rides the party leg only below threshold, where there is no TDS Payable
+                            // leg to carry it (TdsService.BuildCarveOut's own rule). It used to ride both, and Form 26Q
+                            // reported the deduction twice.
+                            tds: carve is { Applies: false } ? carve.Detail : null, narration: partyNarration)
             : new EntryLine(party.Id, partyAmount, DrCr.Debit, billAllocations: invoiceBills,
                             narration: partyNarration);
 
@@ -7636,7 +7921,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // Counterparty captured field (numbering-design-v2 §8) — "Reference No." (Sales) / "Supplier Invoice No.".
         if (!TryResolveReferenceCapture(out var referenceNo, out var referenceDate)) return null;
 
-        return new AccountingInvoiceBuild(entryLines, party.Id, referenceNo, referenceDate, rcmPostings, rcmShape);
+        return new AccountingInvoiceBuild(
+            entryLines, party.Id, referenceNo, referenceDate, rcmPostings, rcmShape, carve);
     }
 
     // =============================================================== TCS additive collection (catalog §13; Phase 7 slice 5)
@@ -7669,7 +7955,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (SelectedParty?.Ledger is not { CollecteeType: not null } collectee) return null;
 
         var salesLedger = SelectedStockLedger;
-        var interState = _gst.IsInterState(collectee.PartyGst?.StateCode);
+        var interState = _gst.IsInterState(collectee.PartyGst?.StateCode, _gstRegistrationId);
 
         // Group the complete, positively-rated item lines by their resolved, date-selectable §206C nature.
         var order = new List<NatureOfGoods>();
@@ -7705,7 +7991,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             var groupGst = IsGstInvoice && taxable[nature.Id].Count > 0
                 ? _gst.ComputeInvoiceTax(taxable[nature.Id], interState, GstTaxDirection.Output).TotalTax
                 : Money.Zero;
-            var post = _tcs.BuildCollection(new Money(value[nature.Id]), groupGst, nature, collectee, Date);
+            var post = _tcs.BuildCollection(
+                new Money(value[nature.Id]), groupGst, nature, collectee, Date, AlterationProjectionMarker);
             posts.Add(post);
             total += post.TcsAmount.Amount;
         }
@@ -7726,6 +8013,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         }
 
         return new ItemInvoiceTcs(posts, new Money(total), code, rateText, order.Count, collectee.Name);
+    }
+
+    /// <summary>What an assessment posts: one TCS Payable leg per nature collected, and the (first) below-threshold detail,
+    /// which rides the party leg.</summary>
+    private static (List<EntryLine> Payable, TcsLineTax? BelowThreshold) TcsLegs(ItemInvoiceTcs? tcs)
+    {
+        var posts = tcs?.Posts ?? [];
+        return (posts.Where(p => p.Applies).Select(p => p.TcsPayableLine).OfType<EntryLine>().ToList(),
+                posts.FirstOrDefault(p => !p.Applies)?.Detail);
     }
 
     /// <summary>Refreshes the TCS band from a computed <see cref="ItemInvoiceTcs"/> (or clears it when null); shown
@@ -8308,20 +8604,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // leg is appended per nature so the sale still balances (Dr Party value+GST+TCS = Cr Sales + Cr Output GST +
         // Cr TCS Payable). A below-threshold nature rides its (TCS 0) detail on the party leg so the §206C(1H)
         // cumulative-FY receipts projection stays exact. Null (no TCS) ⇒ the sale posts byte-identically (ER-13).
-        var tcsPayableLines = new List<EntryLine>();
-        TcsLineTax? belowThresholdDetail = null;
         var tcsResult = ComputeItemInvoiceTcs();
-        if (tcsResult is { } tcs)
-        {
-            foreach (var post in tcs.Posts)
-            {
-                if (post.Applies && post.TcsPayableLine is { } payable)
-                    tcsPayableLines.Add(payable);
-                else if (!post.Applies)
-                    belowThresholdDetail ??= post.Detail; // ride the (first) below-threshold detail on the party leg
-            }
-            partyAmount = new Money(partyAmount.Amount + tcs.TotalTcs.Amount);
-        }
+        var (tcsPayableLines, belowThresholdDetail) = TcsLegs(tcsResult);
+        if (tcsResult is { } tcs) partyAmount = new Money(partyAmount.Amount + tcs.TotalTcs.Amount);
 
         // ═══ CENSUS 2.6 — THE VOUCHER CLASS'S OWN LEGS ═══════════════════════════════════════════════════════
         //

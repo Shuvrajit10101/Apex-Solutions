@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using Apex.Ledger;
 using Apex.Ledger.Domain;
 using Apex.Ledger.Services;
 
@@ -115,7 +116,7 @@ public static class VoucherAlterationEligibility
             ?? OffLineSideEffectRefusal(company, voucher) // then the five untagged families
             ?? StatutoryDocumentRefusal(company, voucher)
             ?? EntryModeRefusal(voucher, type)
-            ?? DerivedLegRefusal(company, voucher)
+            ?? DerivedLegRefusal(company, voucher, type)
             ?? ProvisionalShapeRefusal(voucher, type);
     }
 
@@ -384,8 +385,8 @@ public static class VoucherAlterationEligibility
         // deliberately not read: it says what the company does today, not what this voucher was posted with.
         //
         // What stays refused on a sale is refused by name elsewhere in this chain: a live IRN
-        // (StatutoryDocumentRefusal), a TCS collection (ItemGridDerivedLegRefusal), and an invoice an advance was
-        // adjusted against (OffLineSideEffectRefusal).
+        // (StatutoryDocumentRefusal) and an invoice an advance was adjusted against (OffLineSideEffectRefusal). A TCS
+        // collection is re-derived since T2-214.
 
         // 🔴 CENSUS 4.7/4.8 (T0-10) — THE RETURN-NOTE ITEM-INVOICE ARM IS LIFTED, AND ITS OWN PRECONDITION IS
         // WHAT LIFTED IT. The struck arm read:
@@ -417,12 +418,13 @@ public static class VoucherAlterationEligibility
         // grid would have re-opened its DERIVED party leg as an ordinary editable row. It now re-opens on the Particulars
         // grid it was keyed on, and the party leg is re-derived from the rows on accept.
         //
-        // Row 23 — the purchase arm, DEFER: DetectAccountingTdsShape / DetectAccountingRcmShape are wired to the
-        // Particulars lines, so it is never tax-free by construction the way the sales arm can be.
-        if (voucher.IsAccountingInvoice && type.BaseType != VoucherBaseType.Sales)
-            return "This voucher was entered as an ACCOUNTING (service) INVOICE. Its party leg and tax legs are "
-                 + "derived from the Particulars rows rather than keyed, and the withholding / reverse-charge "
-                 + "detection is wired to those rows. Altering a purchase service invoice arrives in a later slice.";
+        // Row 23 — the PURCHASE accounting invoice opens too (T2-214, wave 18 track nc). Its TDS and reverse-charge legs are
+        // taken apart by VoucherAlterationDerivedLegs.InvertAccountingInvoice and re-derived from the Particulars rows.
+        // Only Sales and Purchase have a Particulars grid (VoucherEntryViewModel.CanBeAccountingInvoice).
+        if (voucher.IsAccountingInvoice && type.BaseType is not (VoucherBaseType.Sales or VoucherBaseType.Purchase))
+            return $"This {type.Name} is marked as an ACCOUNTING (service) INVOICE, and only a Sales or a Purchase is "
+                 + "entered as one, so it can only have arrived from an import. Its legs are derived from Particulars rows "
+                 + "this screen has no grid for.";
 
         return null;
     }
@@ -449,17 +451,20 @@ public static class VoucherAlterationEligibility
     /// which closes that particular gap — but the invariant stays stated as what the code actually guarantees,
     /// because "opens ⇒ correct" is the claim that stopped anyone looking.</para>
     ///
-    /// <para><b>What is still refused, and why each is a real limit rather than a deferral:</b> a TCS collection
+    /// <para><b>What is still refused on the Dr/Cr grid, and why each is a real limit rather than a deferral:</b> a TCS collection
     /// (collected only on the invoice screens, so the Dr/Cr grid has nothing to re-derive it from); a
     /// reverse-charge pair under a COMPOSITION registration (its balancing debit is deliberately untagged and
     /// cannot be told from a keyed expense); a stamped GST figure that is not part of a reverse-charge pair (no
     /// appender on this screen writes one, so it can only have arrived from an import); and every import-shaped
     /// withholding the entry screen cannot produce.</para>
     /// </summary>
-    private static string? DerivedLegRefusal(Company company, Voucher voucher) =>
-        voucher.HasInventoryLines || voucher.IsAccountingInvoice
-            ? ItemGridDerivedLegRefusal(voucher, voucher.HasInventoryLines ? "item" : "accounting")
-            : VoucherAlterationDerivedLegs.Invert(company, voucher, out _);
+    private static string? DerivedLegRefusal(Company company, Voucher voucher, VoucherType type) =>
+        voucher.HasInventoryLines
+            ? ItemGridDerivedLegRefusal(voucher, reDerivesTcs: type.BaseType == VoucherBaseType.Sales)
+            : !voucher.IsAccountingInvoice ? VoucherAlterationDerivedLegs.Invert(company, voucher, out _)
+            : type.BaseType == VoucherBaseType.Purchase
+                ? VoucherAlterationDerivedLegs.InvertAccountingInvoice(company, voucher, out _)
+                : ItemGridDerivedLegRefusal(voucher, "accounting");
 
     /// <summary>
     /// 🔴 <b>The item invoice's own derived-leg question, and it has a DIFFERENT answer from the plain grid's.</b>
@@ -475,9 +480,14 @@ public static class VoucherAlterationEligibility
     /// (<c>TdsPossible</c> is false in item-invoice mode by construction) and a TCS collection is a SALES-side
     /// figure — so on a Purchase item invoice either tag can only have arrived from an import or from a screen
     /// that no longer exists, and there is nothing here that could rebuild it.</para>
+    ///
+    /// <para>T2-214 (wave 18): a SALES item invoice does have the engine (<c>ComputeItemInvoiceTcs</c>), so its collection,
+    /// below-threshold detail included, is re-derived on accept.</para>
     /// </summary>
     /// <param name="kind">"item" or "accounting" — the word the refusal uses for the invoice.</param>
-    public static string? ItemGridDerivedLegRefusal(Voucher voucher, string kind = "item")
+    /// <param name="reDerivesTcs">True for the screen that re-derives a TCS collection: the Sales item invoice. The POS
+    /// bill and every other invoice have no TCS engine.</param>
+    public static string? ItemGridDerivedLegRefusal(Voucher voucher, string kind = "item", bool reDerivesTcs = false)
     {
         if (voucher.Lines.FirstOrDefault(l => l.HasTds) is { } withheld)
             return $"This {kind} invoice carries a {withheld.Tds!.SectionCode} TDS withholding on one of its legs. "
@@ -486,10 +496,21 @@ public static class VoucherAlterationEligibility
                  + "party the full gross.";
 
         if (voucher.Lines.FirstOrDefault(l => l.HasTcs) is { } collected)
-            return $"This {kind} invoice carries a TCS collection ({collected.Tcs!.CollectionCode}). The collected "
-                 + "amount and its assessable value are stamped on the line and read by Form 27EQ, and they "
-                 + "depend on the customer's receipts for the year as they stood when it was posted, which "
-                 + "alteration does not re-derive. Re-accepting could drop or restate the collection.";
+        {
+            if (!reDerivesTcs)
+                return $"This {kind} invoice carries a TCS collection ({collected.Tcs!.CollectionCode}). The collected "
+                     + "amount and its assessable value are stamped on the line and read by Form 27EQ, and only a Sales "
+                     + "item invoice computes them. This screen does not, so re-accepting would drop the collection.";
+
+            // The two shapes that screen posts: a TCS Payable credit of exactly what its detail records, or a detail of
+            // zero riding the customer's own debit.
+            foreach (var line in voucher.Lines.Where(l => l.HasTcs))
+                if (line.Side == DrCr.Credit ? line.Amount != line.Tcs!.TcsAmount
+                        : line.Tcs!.TcsAmount.Amount != 0m || line.LedgerId != voucher.PartyId)
+                    return $"The TCS detail on this invoice ({line.Tcs!.CollectionCode}, {line.Tcs.TcsAmount}) does not agree "
+                         + $"with the leg it sits on ({line.Amount}), so it can only have arrived from an import and cannot "
+                         + "be re-derived.";
+        }
 
         if (voucher.Lines.FirstOrDefault(l => l.Gst is { IsReverseCharge: true }) is not null)
             return $"This {kind} invoice carries a reverse-charge self-accounting pair. The reverse-charge engine is "

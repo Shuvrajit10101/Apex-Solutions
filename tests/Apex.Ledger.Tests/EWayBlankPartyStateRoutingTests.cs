@@ -203,7 +203,7 @@ public sealed class EWayBlankPartyStateRoutingTests
     public void A_real_out_of_state_code_still_covers_both_movements()
     {
         var f = Build(OtherState);
-        Assert.True(GstReportSupport.RoutingOf(f.Company, f.Party.PartyGst!.StateCode));
+        Assert.True(GstReportSupport.RoutingOf(f.Company, f.Party.PartyGst!.StateCode, GstRegistration.PrimaryId));
 
         var big = Movement(f, BigTaxable, new[] { Tax(f, GstTaxHead.Integrated, 1800, BigTaxable, BigIgst) });
         Assert.Equal(new Money(59_374.80m), f.Service.ConsignmentValue(big));

@@ -379,7 +379,7 @@ public static class VoucherPrintProjector
         // forward tax leg. A refusal belongs where a figure is PRODUCED (posting, POS billing, RCM/TCS), not on the
         // reprint of a document that was correct when it was issued. `null` here means "this book cannot route a
         // supply" and is carried, never collapsed into "intra-state".
-        bool? livePartyInterState = GstReportSupport.RoutingOf(company, partyLedger?.PartyGst?.StateCode);
+        bool? livePartyInterState = GstReportSupport.RoutingOf(company, voucher);
 
         // T0-11 slice S4 — a §34 / Rule-53 NOTE. It carries no stock lines (VoucherValidator refuses them on every
         // post) and its value lives in the accounting legs, so both invoice passes would project it empty. Its
@@ -547,7 +547,7 @@ public static class VoucherPrintProjector
         var counterpartyBlock = document.Heads == PartyOrientation.WeAreRecipient
             ? RecordedSupplierBlock(partyLedger)
             : BuyerBlock(company, partyLedger, buyerState);
-        var ourBlock = SellerBlock(company);
+        var ourBlock = SellerBlock(company, voucher);
         bool weAreRecipient = document.Heads == PartyOrientation.WeAreRecipient;
         // T0-11 review C1 — the posted party-side charges that are neither goods nor GST/cess. Read off the POSTED
         // legs like every other figure here, and captioned with the posted ledger's own name (see PostedOtherCharges).
@@ -832,7 +832,7 @@ public static class VoucherPrintProjector
         var counterpartyBlock = weAreRecipient
             ? RecordedSupplierBlock(partyLedger)
             : BuyerBlock(company, partyLedger, buyerState);
-        var ourBlock = SellerBlock(company);
+        var ourBlock = SellerBlock(company, voucher);
         // census T0-9: the IRP artefacts this document carries, if any.
         var eInvoice = EInvoiceArtefacts(company, voucher);
 
@@ -957,7 +957,7 @@ public static class VoucherPrintProjector
         var counterpartyBlock = weAreRecipient
             ? RecordedSupplierBlock(partyLedger)
             : BuyerBlock(company, partyLedger, buyerState);
-        var ourBlock = SellerBlock(company);
+        var ourBlock = SellerBlock(company, voucher);
 
         var link = GstReportSupport.CdnLinkFor(company, voucher);
 
@@ -1198,12 +1198,12 @@ public static class VoucherPrintProjector
     /// one. Logged as UNVERIFIED-and-chosen in <c>docs/w0-2-company-screen-grounding.md</c> §9 item 11 and as a
     /// W0-2b follow-up in <c>plan.md</c>.</para>
     /// </summary>
-    private static InvoicePartyBlock SellerBlock(Company company) => new()
+    private static InvoicePartyBlock SellerBlock(Company company, Voucher voucher) => new()
     {
         Name = ReportPrintProjector.Ascii(CompanyDisplayName(company)),
         AddressLines = SplitAddress(SupplierPostalAddressText(company)),
-        Gstin = ReportPrintProjector.Ascii(company.Gst?.Gstin ?? string.Empty),
-        StateText = StateText(company.Gst?.HomeStateCode),
+        Gstin = ReportPrintProjector.Ascii(GstReportSupport.SupplierGstinOf(company, voucher) ?? string.Empty),   // T2-209: the issuing registration's
+        StateText = StateText(GstReportSupport.SupplierStateCodeOf(company, voucher)),
     };
 
     /// <summary>

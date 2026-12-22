@@ -497,9 +497,8 @@ public sealed class TdsService
             // later posting's threshold. Regularising it does NOT re-carve vouchers posted meanwhile (see IV-411).
             if (v.Cancelled || v.Optional) continue;
             if (v.Date < from || v.Date > to) continue;
-            foreach (var line in v.Lines)
+            foreach (var t in v.TdsAssessments)
             {
-                if (line.Tds is not { } t) continue;
                 if (t.DeducteeLedgerId != deducteeLedgerId || t.NatureId != natureId) continue;
                 sum += t.AssessableValue.Amount;
             }

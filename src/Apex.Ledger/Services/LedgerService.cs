@@ -969,32 +969,7 @@ public sealed class LedgerService
     public Voucher ConvertToRegular(
         Guid memorandumVoucherId, Guid targetTypeId, Money? amount, bool postDatedMarkCleared = false)
     {
-        var memo = _company.FindVoucher(memorandumVoucherId)
-            ?? throw new InvalidOperationException($"Voucher {memorandumVoucherId} not found.");
-
-        var sourceType = _company.FindVoucherType(memo.TypeId)
-            ?? throw new InvalidOperationException($"Voucher {memorandumVoucherId} has unknown type {memo.TypeId}.");
-        if (sourceType.BaseType != VoucherBaseType.Memorandum)
-            throw new InvalidOperationException(
-                $"Voucher {memorandumVoucherId} is a '{sourceType.Name}', not a Memorandum; only memoranda are converted.");
-        // Wave 16 lb review 2: a CANCELLED memo affects nothing, and the regular voucher below is posted live
-        // (cancelled: false) from its lines — converting one would resurrect an entry the operator cancelled as real
-        // money. Ctrl+J > Cancelled Vouchers on the register (IV-473) lists exactly these memos.
-        if (memo.Cancelled)
-            throw new InvalidOperationException(
-                $"Voucher {memorandumVoucherId} is a cancelled memorandum; a cancelled memorandum is not converted.");
-        if (memo.PostDated && !postDatedMarkCleared)
-            throw new InvalidOperationException(
-                $"Voucher {memorandumVoucherId} is a memorandum marked post-dated; clear the mark before converting it.");
-
-        var targetType = _company.FindVoucherType(targetTypeId)
-            ?? throw new InvalidOperationException($"Target voucher type {targetTypeId} not found.");
-        if (!targetType.IsActive)
-            throw new InvalidOperationException(
-                $"'{targetType.Name}' is inactive; activate it before converting a memorandum into it.");
-        if (!IsConvertibleTargetBaseType(targetType.BaseType) || VoucherTypeResolver.IsSpecialisedVariant(targetType))
-            throw new InvalidOperationException(
-                $"A memorandum cannot be converted into '{targetType.Name}'; choose an accounting voucher type.");
+        var memo = EnsureMemorandumConvertible(memorandumVoucherId, targetTypeId, postDatedMarkCleared);
 
         var lines = memo.Lines;
         if (amount is { } newAmount && newAmount != memo.TotalDebit)
@@ -1036,6 +1011,98 @@ public sealed class LedgerService
         RecordEdit(memo, VoucherEditVerb.ConvertMemorandum);
         _company.RemoveVoucherInternal(memo);
         return regular;
+    }
+
+    /// <summary>
+    /// Wave 18 nb (census 4.17, <c>T2-215</c>) — the checks every conversion makes before anything is posted, shared
+    /// by <see cref="ConvertToRegular(Guid, Guid, Money?, bool)"/> (the bare-C chooser) and the alteration screen's
+    /// conversion, which builds the regular voucher through the TARGET type's own entry path and then calls
+    /// <see cref="RetireConvertedMemorandum"/>. Returns the memorandum. Refuses by name: an unknown voucher, a voucher
+    /// that is not a memorandum, a cancelled memorandum, a memorandum marked post-dated (unless
+    /// <paramref name="postDatedMarkCleared"/>), and an unknown, inactive, non-accounting or specialised target type.
+    /// <para><paramref name="postDatedMarkCleared"/> is true for a caller that posts the post-dated mark the operator
+    /// is looking at (the alteration screen carries Ctrl+T onto the converted voucher, so no mark is lost) or that the
+    /// operator cleared (IV-468).</para>
+    /// </summary>
+    public Voucher EnsureMemorandumConvertible(Guid memorandumVoucherId, Guid targetTypeId, bool postDatedMarkCleared)
+    {
+        var memo = _company.FindVoucher(memorandumVoucherId)
+            ?? throw new InvalidOperationException($"Voucher {memorandumVoucherId} not found.");
+
+        var sourceType = _company.FindVoucherType(memo.TypeId)
+            ?? throw new InvalidOperationException($"Voucher {memorandumVoucherId} has unknown type {memo.TypeId}.");
+        if (sourceType.BaseType != VoucherBaseType.Memorandum)
+            throw new InvalidOperationException(
+                $"Voucher {memorandumVoucherId} is a '{sourceType.Name}', not a Memorandum; only memoranda are converted.");
+        // Wave 16 lb review 2: a CANCELLED memo affects nothing, and the regular voucher below is posted live
+        // (cancelled: false) from its lines — converting one would resurrect an entry the operator cancelled as real
+        // money. Ctrl+J > Cancelled Vouchers on the register (IV-473) lists exactly these memos.
+        if (memo.Cancelled)
+            throw new InvalidOperationException(
+                $"Voucher {memorandumVoucherId} is a cancelled memorandum; a cancelled memorandum is not converted.");
+        if (memo.PostDated && !postDatedMarkCleared)
+            throw new InvalidOperationException(
+                $"Voucher {memorandumVoucherId} is a memorandum marked post-dated; clear the mark before converting it.");
+
+        var targetType = _company.FindVoucherType(targetTypeId)
+            ?? throw new InvalidOperationException($"Target voucher type {targetTypeId} not found.");
+        if (!targetType.IsActive)
+            throw new InvalidOperationException(
+                $"'{targetType.Name}' is inactive; activate it before converting a memorandum into it.");
+        if (!IsConvertibleTargetBaseType(targetType.BaseType) || VoucherTypeResolver.IsSpecialisedVariant(targetType))
+            throw new InvalidOperationException(
+                $"A memorandum cannot be converted into '{targetType.Name}'; choose an accounting voucher type.");
+
+        return memo;
+    }
+
+    /// <summary>What <see cref="RetireConvertedMemorandum"/> took off the book: the memorandum, where it stood, and
+    /// the one <see cref="VoucherEditVerb.ConvertMemorandum"/> log line — everything
+    /// <see cref="RestoreUnconvertedMemorandum"/> needs to put it back.</summary>
+    public sealed record MemorandumRetirement(Voucher Memorandum, int Index, VoucherEditLogEntry Entry);
+
+    /// <summary>
+    /// Wave 18 nb (census 4.17, <c>T2-215</c>) — the second half of a conversion made on the memorandum's alteration
+    /// screen. The caller has ALREADY posted <paramref name="regularVoucherId"/> through the target type's ordinary
+    /// build and validation (so its withholding, reverse-charge and advance legs were derived as on any fresh entry);
+    /// this writes the ONE <see cref="VoucherEditVerb.ConvertMemorandum"/> line and removes the memorandum, as
+    /// <see cref="ConvertToRegular(Guid, Guid, Money?, bool)"/> does after its own post.
+    /// <para>Refuses (throws, changing nothing) unless the memorandum is still a memorandum on the book and the regular
+    /// voucher is on the book, is not a memorandum, and is not the memorandum itself.</para>
+    /// </summary>
+    public MemorandumRetirement RetireConvertedMemorandum(Guid memorandumVoucherId, Guid regularVoucherId)
+    {
+        var memo = _company.FindVoucher(memorandumVoucherId)
+            ?? throw new InvalidOperationException($"Voucher {memorandumVoucherId} not found.");
+        if (_company.FindVoucherType(memo.TypeId) is not { BaseType: VoucherBaseType.Memorandum })
+            throw new InvalidOperationException(
+                $"Voucher {memorandumVoucherId} is not a Memorandum; only memoranda are converted.");
+        if (regularVoucherId == memorandumVoucherId)
+            throw new InvalidOperationException("A memorandum cannot be converted into itself.");
+        var regular = _company.FindVoucher(regularVoucherId)
+            ?? throw new InvalidOperationException(
+                $"The converted voucher {regularVoucherId} is not on the book; the memorandum is kept.");
+        if (_company.FindVoucherType(regular.TypeId) is not { } regularType
+            || !IsConvertibleTargetBaseType(regularType.BaseType))
+            throw new InvalidOperationException(
+                "The converted voucher is not of an accounting voucher type; the memorandum is kept.");
+
+        var index = _company.IndexOfVoucherInternal(memo);
+        var entry = RecordEdit(memo, VoucherEditVerb.ConvertMemorandum);
+        _company.RemoveVoucherInternal(memo);
+        return new MemorandumRetirement(memo, index, entry);
+    }
+
+    /// <summary>
+    /// Undoes <see cref="RetireConvertedMemorandum"/> because the save that would have made the conversion durable did
+    /// not commit: drops its log line (it must still be the most recent, see
+    /// <see cref="DiscardUncommittedEditLogEntry"/>) and puts the memorandum back where it stood.
+    /// </summary>
+    public void RestoreUnconvertedMemorandum(MemorandumRetirement retirement)
+    {
+        ArgumentNullException.ThrowIfNull(retirement);
+        DiscardUncommittedEditLogEntry(retirement.Entry);
+        _company.InsertVoucherInternal(retirement.Index, retirement.Memorandum);
     }
 
     /// <summary>

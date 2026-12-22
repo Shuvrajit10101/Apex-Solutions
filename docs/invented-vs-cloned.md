@@ -4949,8 +4949,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 | | |
 |---|---|
-| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
-| **What TallyPrime does** | "entering the required amount" after changing the type. Nothing about other fields. |
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** 🔴 **CORRECTED 2026-12-21 (wave 18, track nb, `T2-215`): the premise and the amount-only rule are SUPERSEDED on the alteration route — see `IV-548`.** The newer vendor page (`help.tallysolutions.com/create-memorandum-voucher/`, last updated November 23, 2026, read by content) says *"Select the required voucher type and make the necessary changes."*, so "nothing about other fields" is no longer true. The alteration screen now takes every change the target type allows and posts it through that type's own entry; the refusals below (date, narration, ledger, side, line count, line detail, Ctrl+T) are gone there. What still stands: the bare-C chooser and the T2-189 items. |
+| **What TallyPrime does** | "entering the required amount" after changing the type. Nothing about other fields. *(Superseded: see the correction above and `IV-548`.)* |
 | **What we ship** | `VoucherEntryViewModel.TryReadMemorandumConversion`: the memo converts with its own ledgers, date and narration. Lines identical to the posted memo → its own figures (any shape); a plain two-line memo whose two legs carry the same new amount → that amount (IV-430 rule); a changed date, narration, ledger, side or line count is **refused by name** so a conversion never silently drops an edit (alter and save first, then change the type). **Wave 15 kc review R1:** a changed **line narration or bill / cost-centre / bank / forex detail** is refused by name too — the builder's check compared only ledger, side and amount, so such an edit was silently dropped (the converted voucher carried the memo's own detail); each posted line is now rehydrated through the same row view model and compared, so an untouched line always matches. **Wave 15 kc verifier:** the header sibling — **Ctrl+T (post-dated) pressed on the memo's alteration screen** — was dropped the same way (`ConvertToRegular` always posts `postDated: false`); a changed post-dated mark is now refused by name too (press Ctrl+T again, convert, then mark the converted voucher). **Superseded in part by IV-468 (wave 16 lb):** the comparison `IsPostDated != memo.PostDated` refused an un-marking and let a memo left marked lose its mark; the rule is now "refuse while the screen shows the mark set". **The bare-C Convert Memorandum chooser (IV-428) is KEPT** as a second route; IV-428's sentence "this build has no voucher-type change inside alteration" is superseded by IV-450. T2-189: **F3** the dead `IsActive` re-check in `ConfirmConvertMemorandumChoice` is DELETED (any screen change closes the chooser; the engine refuses an inactive target, IV-432); **F4** Up/Down and the C-open now scroll the chooser's highlighted row into its 260px viewport (`ScrollConvertMemoSelectionIntoView`, twin of the Go To fix); **F6** the hint reads "Enter to confirm (Y/N)" instead of "Enter to convert". Bare C on a month row says to drill the month first. |
 | **Tests** | `MemorandumVendorRouteTests.An_edited_narration_is_refused_by_name_rather_than_dropped_by_the_conversion` (K5), `The_chooser_keeps_the_highlight_in_view_and_its_hint_says_Enter_asks` (rendered geometry after Down×30 / Up×30 with 20+ targets; K6, K8), `Bare_C_on_a_month_row_names_the_drill_instead_of_doing_nothing` (K16), `A_three_line_memo_changed_to_Journal_converts_at_its_own_figures` (K7); `MemorandumConversionEditGuardTests.P1_an_edited_line_narration_is_not_silently_dropped_by_the_conversion` (R1), `P3_an_untouched_memo_with_a_bill_allocation_still_converts_and_keeps_its_bill` (no false refusal), `P2_each_type_key_converts_and_the_balance_sheet_balances` (F4/F6/F8/F9/Alt+F5 by keys, Balance Sheet balanced on the reloaded book); `MemorandumConversionVerifierTests` — one refusal per fingerprint arm (`An_edited_bank_instrument_number_…`, `An_edited_cost_centre_…`, `An_edited_forex_rate_that_keeps_the_base_amount_…`, `An_edited_bill_reference_…`), `An_untouched_memo_of_each_detail_shape_converts_and_keeps_its_detail` (bank/cost/forex/bill, no false refusal), `A_reentered_amount_on_a_cost_applicable_plain_memo_converts_and_keeps_the_line_narration`, `Ctrl_T_on_the_memo_alteration_screen_is_refused_by_name_rather_than_dropped_by_the_conversion`, `Ctrl_T_pressed_twice_converts_normally`. |
 
@@ -5137,6 +5137,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
 | **What TallyPrime does** | Nothing on this page about a post-dated memorandum beyond listing it under Ctrl+J. |
+| **Correction** | 🔴 **SUPERSEDED 2026-12-21 (wave 18, track nb, `T2-215`) — see `IV-552`.** The alteration route no longer posts through `ConvertToRegular`; it posts the screen, so the mark the screen shows is CARRIED onto the converted voucher instead of being refused. The text below is the wave-16 rule, kept for the record. |
 | **What we ship** | `VoucherEntryViewModel.TryReadMemorandumConversion` refuses by name whenever `IsPostDated` is true — a memo still marked post-dated ("This memorandum is marked post-dated (Ctrl+T) … press Ctrl+T to clear it, convert, then open the converted voucher and press Ctrl+T there") or one marked on this screen. A post-dated memo whose mark the operator CLEARS with Ctrl+T converts, as an un-marked voucher. Before: the guard was `IsPostDated != memo.PostDated`, so (a) clearing the mark was falsely refused and (b) a memo left marked passed and `ConvertToRegular` (which always posts `postDated: false`) dropped the mark silently. We refuse rather than carry the mark through, because carrying it would change `LedgerService.ConvertToRegular`'s contract for every caller. |
 | **Tests** | `MemorandumPostDatedConversionGuardTests.A_post_dated_memo_unmarked_with_Ctrl_T_converts_to_an_unmarked_journal`, `A_post_dated_memo_left_marked_is_refused_by_name_and_survives_marked` (both read off a fresh store). Mutation M1 (restore `IsPostDated != memo.PostDated`) reddens both. The kc verifier's two Ctrl+T tests stay green. |
 
@@ -5408,6 +5409,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 ### IV-500 · **Alteration does not add, drop or restate a TCS collection** (wave 17, track ma, T2-11)
 
+> 🟢 **SUPERSEDED 2026-12-20 (wave 18, track `nc`, T2-214): see IV-560.** The test named below is now `Alteration_keeps_a_tcs_collection_and_does_not_acquire_one`.
+
 | | |
 |---|---|
 | **Severity** | **MEDIUM. Class: ours where the vendor is silent. Area: VCH / TCS.** |
@@ -5417,6 +5420,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 ### IV-501 · **A sales accounting invoice re-opens on its Particulars grid; a purchase one is still refused** (wave 17, track ma, T2-199)
 
+> 🟢 **THE PURCHASE HALF IS SUPERSEDED 2026-12-20 (wave 18, track `nc`, T2-214): see IV-558.**
+
 | | |
 |---|---|
 | **Severity** | **MEDIUM. Class: the sales half follows the vendor; the purchase half is an open gap. Area: VCH.** |
@@ -5425,6 +5430,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Tests** | `SalesAccountingInvoiceAlterationTests`; the purchase refusal is `VoucherAlterRefusalTests.A_Purchase_accounting_invoice_is_refused_with_its_own_message`. |
 
 ### IV-502 · **An alteration that changes which GST legs an invoice has is refused** (wave 17, track ma review, T2-11, T2-199)
+
+> 🟢 **SUPERSEDED 2026-12-20 (wave 18, track `nc`, T2-213): see IV-561.** The tests named below were replaced by the ones named there.
 
 | | |
 |---|---|
@@ -5552,7 +5559,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW here. 🔴 It exposes a filed-field defect elsewhere, not fixed by this track. Area: GST.** |
 | **What TallyPrime does** | A place of supply or supply-type breakup from any Liability category. The page does not say which category gets which. |
-| **What we ship** | Below the months of a section or category: for **4** and **5** one row per **place of supply** (State code and name), for **4G** one row per **supply type** (inter-State / intra-State, read from the tax posted). Each opens its vouchers for the year. The split between the two is ours. **The State compared with is the issuing registration's own.** `GstReportSupport.IssuedPlaceOfSupply`, which GSTR-1 and the printed invoice use, compares with the company's FIRST registration's State; measured on the base commit with this book, the Gujarat branch's local invoice (CGST and SGST, buyer in Gujarat) is filed in its GSTR-1 B2B rows with place of supply **27** (Maharashtra). That reader is not changed here; it needs its own entry. |
+| **What we ship** | Below the months of a section or category: for **4** and **5** one row per **place of supply** (State code and name), for **4G** one row per **supply type** (inter-State / intra-State, read from the tax posted). Each opens its vouchers for the year. The split between the two is ours. **The State compared with is the issuing registration's own.** `GstReportSupport.IssuedPlaceOfSupply`, which GSTR-1 and the printed invoice use, compares with the company's FIRST registration's State; measured on the base commit with this book, the Gujarat branch's local invoice (CGST and SGST, buyer in Gujarat) is filed in its GSTR-1 B2B rows with place of supply **27** (Maharashtra). That reader is not changed here; it needs its own entry. **CLOSED 2026-12-20 by `IV-538` (wave 18):** the two now share one rule. |
 | **Tests** | `Breakup_rows_name_the_place_of_supply_from_the_issuing_registrations_state` (M3); `A_category_drills_to_months_place_of_supply_and_vouchers_by_keys` (M13, M16). |
 
 ### IV-521 · **Table 7 shows its tax heads and drills by rule to the voucher** (wave 17, track mc — T2-200 (4))
@@ -5597,7 +5604,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM for the first point (a filed return omits it), LOW for the rest. Class: known gaps. Area: GST.** |
 | **What TallyPrime does** | Advances on which tax was paid but no invoice was issued, and outward supplies subject to reverse charge, are rows of the report. |
-| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track). (7) On a printed page a long category caption is cut to the column's width. |
+| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track); **closed 2026-12-20 by `IV-541` (wave 18)**. (7) On a printed page a long category caption is cut to the column's width. |
 | **Tests** | n/a (record). |
 
 ## 2BA. ADDED 2026-12-20 — WAVE 17 TRACK `md`: THE COLUMNAR OPTIONS STEP (census 4.17, T2-198), THE REPORT HIGHLIGHT ON EVERY REPORT (T2-195), E-WAY RESIDUALS (T2-202), THE POST-DATED MEMO IN THE ENGINE (T2-204) (IV-528..IV-532)
@@ -5757,6 +5764,225 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM (vendor-attested, unbuilt). Class: not built. Area: GST.** |
 | **What we ship** | Nothing for: (4) the **Rule 39** ISD-credit-note row (always nil; nothing records one); (5) Ctrl+J's **stored lists** of vouchers accepted as valid / conflicts ignored, and including or excluding a voucher by hand (needs a stored per-voucher flag; v75 was spent on the party type and import flag); (6) an Alt+J **liability** adjustment. Row 6.12 therefore does not close this wave. |
+| **Tests** | n/a (record). |
+
+## 2BC. ADDED 2026-12-21 — WAVE 18 TRACK `nb`: A MEMORANDUM IS CONVERTED WITH ANY CHANGE ITS NEW TYPE ALLOWS (census 4.17, T2-215), EFFECTIVE DATE DISCLOSED (census 14.4), F4 AND THE POST-DATED NOTE ON THE OUTSTANDINGS VIEWS (T2-216 (5)(6)), FULL-WIDTH ROWS IN THE PRINT PREVIEW (T2-217 (1)), THE CARET AFTER GO TO (T2-220 (1)) (IV-548..IV-556)
+
+> **This track's block is IV-548..IV-557**; IV-557 is unused. No schema change.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-21:
+> - `help.tallysolutions.com/create-memorandum-voucher/` (last updated November 23, 2026), under "Can I convert a
+>   Memorandum voucher into a regular voucher?": *"Press Alt+G (Go To) > type or select Memorandum Register."*,
+>   *"Select the required Memorandum voucher and press Enter."*, **"Select the required voucher type and make the
+>   necessary changes."**, *"Press Ctrl+A to save."* The same page: **"To enter the Effective Date for your voucher,
+>   press Ctrl+I (More Details)"**, then *"select Effective Date"*. The page does not mention post-dated vouchers.
+> - `help.tallysolutions.com/outstandings-tally/` (last updated December 14, 2022), "Button options in Ledger
+>   Outstanding report": **"Press F4 (Ledger): change the party to view the Outstanding details for a different
+>   Party."** The newer `help.tallysolutions.com/manage-receivables-outstanding-tally/` (last updated December 16,
+>   2026) does not mention F4 or post-dated vouchers.
+>
+> **Corrections made by this block:** `IV-452` (its premise that the vendor names only the amount is no longer true,
+> and its refusals are gone on the alteration route) and `IV-468` (a post-dated mark is now carried, not refused, on
+> the alteration route). Both entries carry a pointer here.
+
+### IV-548 · **The alteration screen converts a memorandum by posting the screen through the new type's own entry** (wave 18, track nb; T2-215; supersedes the refusals of IV-452 and IV-468 on this route)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closes the clause that held 4.17). Class: cloned where the vendor speaks; the Y/N question is ours (IV-450). Area: ENT.** |
+| **What TallyPrime does** | Memorandum Register > the memo > Enter > *"Select the required voucher type and make the necessary changes."* > Ctrl+A. |
+| **What we ship** | From the voucher-type key on, the memo's alteration screen **is the target type's entry screen** (`VoucherEntryViewModel.SetMemorandumConvertTarget` sets the screen's type, the target series' next number, its reference capture, its withholding, reverse-charge, advance and §34 panels). The date, ledgers, sides, added or removed lines, header and line narrations, bill, cost-centre, bank and forex detail, the Supplier Invoice No. / Reference and Ctrl+T are taken as that type allows. Ctrl+A raises the same Y/N question as before (naming the debit total keyed); **Y posts the screen ONCE through that type's ordinary build and validation** (`AcceptMemorandumConversion` → `PostAndSave`), so its own TDS carve-out and reverse-charge pair are derived as on a fresh entry; then `LedgerService.RetireConvertedMemorandum` writes **one** `ConvertMemorandum` edit-log line (its before-snapshot is the memo as it stood) and removes the memo, inside the same guarded window, before the one save. **Any refusal or failure, the save included, unwinds the window**: the memo is put back at its own position, the log line is dropped, no regular voucher remains. Unchanged: a cancelled memo, an inactive or non-accounting target (each refused by name), and a memo altered without a type key (an ordinary memo alteration). The bare-C chooser (`IV-428`) still converts a memo at its own lines or a new amount through `ConvertToRegular`. |
+| **Tests** | `MemorandumConversionAnyEditTests` (a three-line odd-paisa memo with every field changed, made a Purchase by F9: one Purchase on the reloaded book, Day Book on the new date, one log line; the Journal's TDS carve-out; a target-refused date leaves the book unchanged; F5 then F7 re-targets), `MemorandumConversionNbFinishTests` (a failed save puts memo and log back; the Purchase's RCM pair 1,800.00 on 10,000.01), and the superseded refusal tests turned to carry-tests (`MemorandumConversionVerifierTests`, `MemorandumConversionEditGuardTests.P1_…`, `MemorandumVendorRouteTests.An_edited_narration_is_carried_…`, `MemorandumPostDatedConversionGuardTests.A_post_dated_memo_left_marked_converts_to_a_post_dated_journal`). Mutations (log `Apex-Review-Artifacts/w18/nbmut/log.txt`): N0 (Y takes the chooser route), N1 (the type key leaves the screen's type alone), N2 (the conversion drops the post-dated mark), N3b (the memo is not retired), N4 (no undo for the retirement) each redden by test name. |
+
+### IV-549 · **What the converted screen does NOT let the operator change: the GST registration, and the view it is keyed in** (wave 18, track nb; T2-215)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: ENT.** |
+| **What TallyPrime does** | Says to make the necessary changes; names no field that cannot be changed. |
+| **What we ship** | (a) **F3 (Company/Tax Registration)** stays locked on the converted screen, as on every alteration screen (`RegistrationLockedOnAlterationRefusal`): the converted voucher carries the memo's registration. (b) The type is changed from the Dr/Cr grid only: a second type key from an invoice view is refused by name ("Press Ctrl+H back to the Dr/Cr grid …"), because the Payment it would make has no invoice builder. (c) The number is the target series' next number (a Manual series takes the keyed number, as on a fresh entry). (d) Ctrl+A > Y, not Ctrl+A alone: the question is kept from `IV-450`. |
+| **Tests** | `MemorandumConversionAnyEditTests.An_item_invoice_view_is_refused_by_name_and_the_memo_survives` (the second type key), `A_second_type_key_retargets_the_conversion`. |
+
+### IV-550 · **A memorandum is not converted from an item or accounting invoice view** (wave 18, track nb; T2-215)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent; it MAY hold row 4.17 (A12's call). Area: ENT.** |
+| **What TallyPrime does** | Says to make the necessary changes after selecting the type. It does not say whether the converted voucher can be keyed as an item invoice. |
+| **What we ship** | After F8 / F9, Ctrl+H can move the screen to the Item Invoice or Accounting Invoice view. Ctrl+A there is **refused by name** ("A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a Purchase accounting invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice."), no question rises, and the memo is untouched. A memorandum carries no stock lines and its screen re-keys it on the Dr/Cr grid; the invoice builders are not wired to retire a memo. Single Entry is refused the same way. **Reported as the one shape this conversion cannot take.** |
+| **Tests** | `MemorandumConversionAnyEditTests.An_item_invoice_view_is_refused_by_name_and_the_memo_survives`, `MemorandumConversionNbFinishTests.An_accounting_invoice_view_is_refused_by_name_and_the_memo_survives`. Mutations N5 (item arm) and N5b (accounting arm) each redden. |
+
+### IV-551 · **Effective Date is disclosed on Ctrl+I, not built** (wave 18, track nb; census 14.4, T2-215)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: vendor-attested and not built; disclosed. Area: ENT.** |
+| **What TallyPrime does** | *"To enter the Effective Date for your voucher, press Ctrl+I (More Details)"*, then *"select Effective Date"*. |
+| **What we ship** | `MoreDetailsViewModel.WithheldFields` names it — "Effective Date — not stored; a voucher has no effective date apart from its own date" — so the panel's realised footnote says so on every voucher, the converted memo's screen included. `Voucher` has no such field, and storing one is a schema migration; this wave's only migration (v75) belongs to track `nd`. Effective Date sits on row 14.4, not 4.17. |
+| **Tests** | `MemorandumConversionNbFinishTests.Ctrl_I_on_the_conversion_screen_discloses_that_Effective_Date_is_not_available` (real Ctrl+I, the realised footnote), `MoreDetailsTests.The_footnote_names_every_vendor_field_this_build_cannot_reach` (count 3 → 4). Mutation N6 (entry dropped) reddens both. |
+
+### IV-552 · **The post-dated mark is carried onto the converted voucher on the alteration route** (wave 18, track nb; T2-215; corrects IV-468, leaves IV-532)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent (the page does not mention post-dated vouchers). Area: ENT.** |
+| **What we ship** | Ctrl+T is one of the changes the screen takes: whatever the screen shows when Y is pressed is posted on the converted voucher (marked or not). `IV-468`'s refusal ("press Ctrl+T to clear it, convert, then mark the converted voucher") is gone on this route, because the conversion no longer goes through `ConvertToRegular`, whose post is always un-marked. The engine guard of `IV-532` stays for the bare-C chooser, which still uses `ConvertToRegular`; the alteration route calls the shared checks (`LedgerService.EnsureMemorandumConvertible`) with `postDatedMarkCleared: true` because nothing is lost. |
+| **Tests** | `MemorandumConversionVerifierTests.Ctrl_T_on_the_memo_alteration_screen_is_carried_onto_the_converted_voucher`, `Ctrl_T_pressed_twice_converts_normally`, `MemorandumPostDatedConversionGuardTests.A_post_dated_memo_left_marked_converts_to_a_post_dated_journal`, the headline any-edit test. Mutation N2 reddens three. |
+
+### IV-553 · **F12 on the outstandings views says when Include Post-Dated can list nothing** (wave 18, track nb; T2-216 (5))
+
+| | |
+|---|---|
+| **Severity** | **LOW (no wrong figure). Class: ours where the vendor is silent. Area: RPT.** |
+| **What TallyPrime does** | The 2022 page says post-dated vouchers can be included (*"Ctrl+B (Basis of Values) > set Include Post-dated Vouchers as Yes"*, on Ledger Vouchers). No page found says how the report date and post-dated vouchers interact. |
+| **What we ship** | A report opens as at the last voucher's date, post-dated ones included (unchanged), so every post-dated voucher on or before that date is counted as an ordinary entry and the option lists nothing. The F12 panel of the six outstandings views now says so under the switch: "N post-dated vouchers on this book are dated on or before this report's date (…), so they are counted as ordinary entries and Include Post-Dated Transactions does not list them. To see post-dated vouchers listed, press F2 and set a date before …" (the earliest such date). The count is the whole book's (`OutstandingsDisplay.IsPostDatedAfter`'s kinds: not cancelled, optional or provisional). The note is absent once F2 puts every post-dated voucher after the date. **The opening date itself is NOT changed** — that touches every report. |
+| **Tests** | `NbOutstandingsLedgerKeyTests.F12_says_why_Include_Post_Dated_lists_nothing_at_the_opening_date` (realised text block, then gone after F2). Mutation N8 reddens it. |
+
+### IV-554 · **F4 (Ledger) on Ledger Outstandings changes the party in place** (wave 18, track nb; T2-216 (6))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: cloned (the 2022 page); the list and what carries are ours. Area: RPT.** |
+| **What TallyPrime does** | *"Press F4 (Ledger): change the party to view the Outstanding details for a different Party."* |
+| **What we ship** | On Ledger Outstandings the button bar's F4 reads *Ledger* (it opened a Contra voucher before). F4 opens a *List of Ledgers* column with the party on view highlighted; Enter re-projects **the same view** for the chosen party: its as-at date, F6 basis and windows and F12 values stay; an Alt+F12 range is cleared, as on a change of Group level (`IV-511`). The list is the parties Outstandings > Ledger lists (`IV-457`). F4 everywhere else is unchanged (Contra, or Voucher Type on the Day Book family). |
+| **Tests** | `NbOutstandingsLedgerKeyTests.F4_on_Ledger_Outstandings_changes_the_party_in_place_rather_than_opening_a_Contra` (CSV of the re-scoped view byte-identical to a fresh view of that party at the same date), `F4_elsewhere_is_still_Contra`. Mutations N7 (the button arm) and N7b (the pick does not re-scope) each redden. |
+
+### IV-555 · **The print preview draws a full-width prose row across the whole line** (wave 18, track nb; T2-217 (1))
+
+| | |
+|---|---|
+| **Severity** | **LOW (the PDF was right). Class: ours (layout). Area: PRT.** |
+| **What we ship** | `PrintPreviewViewModel.BuildPreviewPage` lays a `PrintRow.FullWidth` row out as ONE cell as wide as the sheet's header band, as `ReportPdf` draws it across the content width. Before, it sat in column 0 beside empty cells, so a footnote the projector wraps to the page width (the ageing basis on Bills Receivable) showed as pieces each clipped to that column. |
+| **Tests** | `NbPrintPreviewFullWidthTests.A_wrapped_footnote_is_previewed_across_the_whole_line_piece_by_piece` (realised text blocks after Ctrl+P). Mutation N10 reddens it. |
+
+### IV-556 · **Closing Go To over the Columnar options step puts the caret back in its box** (wave 18, track nb; T2-220 (1))
+
+| | |
+|---|---|
+| **Severity** | **LOW (keyboard-first; no wrong figure). Class: ours (keys, IV-528). Area: RPT.** |
+| **What we ship** | Alt+G over the Columnar options step (or the bare-C convert chooser) took the caret into Go To's search box; closing Go To (Esc, or Alt+G again) left nothing focused, so typed letters were lost. `MainWindow.RestoreOverlayCaretAfterGoTo` puts the caret back into the step's account box (or the chooser's amount box) whenever Go To closes with one of them still up. |
+| **Tests** | `NbColumnarGoToCaretTests.Alt_G_then_Esc_over_the_account_line_puts_the_caret_back_in_the_account_box`, `Alt_G_pressed_twice_…`. Mutations N9 (Esc arm) and N9b (Alt+G arm) each redden. |
+
+## 2BD. ADDED 2026-12-20 — WAVE 18 TRACK `nc`: ALTERING A PURCHASE ACCOUNTING INVOICE, A SALE CARRYING TCS, AND THE GST LEGS OF ANY INVOICE (T2-214, T2-199, T2-213; census 11.13, 11.9, 5.1), AND TDS COUNTED TWICE ON FORM 26Q (IV-558..IV-563)
+
+> **This track's block is IV-558..IV-567**, assigned by the wave-18 build task. IV-558..IV-563 are used. No schema change.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-20: `help.tallysolutions.com/manage-receivables-outstanding-tally/`
+> (last updated December 16, 2026). In the Bills Receivable, Payables and Ledger-wise sections: "Press **Enter** on the
+> transaction details to view the voucher in alteration mode." The page names no voucher type that is excluded. It says
+> nothing about how TDS, reverse charge, TCS, a self-invoice or a moved rate is treated in alteration. Those parts are ours.
+
+### IV-558 · **A purchase accounting invoice opens in alteration; its TDS and reverse-charge legs are worked out again from the rows** (wave 18, track nc, T2-214, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: the opening follows the vendor; the re-derivation is ours where the vendor is silent. Area: VCH. Supersedes the purchase half of IV-501.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode from a bill under Payables. |
+| **What we ship** | The invoice re-opens on its Particulars grid with the rows as keyed. The party's net, the TDS Payable leg, the reverse-charge pairs, the input tax and the default bill are worked out again from the rows on accept. An unchanged accept changes nothing. An import of services and a composition dealer's non-creditable pair open too. **Not stored, so inferred:** the "promoter" and "body corporate" boxes re-open on the first combination under which exactly the posted rows attract reverse charge. **Still refused by name:** a cost-centre, bank or currency detail on a leg (an import can carry one; this grid has no panel for it). On the plain Dr/Cr grid an import of services and a composition pair are still refused, as before. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.An_unchanged_accept_is_byte_identical_on_the_reloaded_book`, `.Enter_on_an_overdue_payables_detail_alters_the_purchase_invoice`, `.Enter_on_an_overdue_payables_detail_alters_a_reverse_charge_invoice` (GSTR-3B 3.1(d) and 4(A)(3) read back after Ctrl+A). |
+
+### IV-559 · **Alteration restates the amount of a TDS withholding, not its party, its section or its existence** (wave 18, track nc, T2-214)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: VCH / TDS.** |
+| **What TallyPrime does** | Not stated on the page above. |
+| **What we ship** | The Dr/Cr grid's rule, now on the service invoice too. The year's threshold is tested as it stood when the invoice was posted: without this invoice, and without anything posted after it. A changed fee can therefore cross the threshold or fall below it. Moving the withholding to another party or section, choosing Not Applicable, or adding a withholding to an invoice posted without one is refused by name. If a party or an expense ledger became TDS-applicable after posting, the invoice opens on Not Applicable and does not acquire a deduction. A moved rate, PAN or flag is refused by name. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.The_threshold_is_tested_as_it_stood_when_the_invoice_was_posted`, `.A_posted_withholding_keeps_its_party_and_section`, `.A_family_switched_on_after_posting_is_not_acquired`, `.A_moved_master_is_refused_by_name`, `.A_sibling_moved_since_posting_does_not_restate_an_unchanged_withholding` (a sibling deleted or cancelled since posting: a narration-only accept is refused by name while the restored gross is unchanged). |
+
+### IV-560 · **A sale carrying TCS opens in alteration and its collection follows the rows** (wave 18, track nc, T2-214, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: the opening follows the vendor; the rest is ours where the vendor is silent. Area: VCH / TCS. Supersedes IV-500.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode from a bill under Receivables. |
+| **What we ship** | A sales item invoice with a collection, or with a below-threshold assessment, opens. On accept the collection and its assessable value are worked out again. The year's receipts under 206C(1H) are those before the sale was posted. A row the operator adds or removes can start or end a collection. The posted sale is first re-opened untouched under today's masters: if they would collect something else on the same rows (PAN, collectee type, an item's nature, the nature's rate, the company's TCS setting), the accept is refused by name. If only the amount differs, because the threshold or another sale of the year changed, it is refused while the assessable value is as posted. **Not covered:** a POS bill has no TCS engine, so one carrying TCS (an import) is still refused. One below-threshold detail is recorded per invoice, as at entry. |
+| **Tests** | `TcsSaleAlterationTests`, `SalesItemInvoiceAlterationTests.Alteration_keeps_a_tcs_collection_and_does_not_acquire_one`, `NatureAlterationCountResidualTests.The_tcs_count_tests_each_sales_year_as_it_stood_when_the_sale_was_posted` (the same rule in the Nature of Goods Alteration's count of sales a new rate would have assessed differently: before, a below-threshold sale counted itself as prior and was reported as moved). |
+
+### IV-561 · **An edit that changes which GST legs an invoice has is posted; a moved master is still refused** (wave 18, track nc, T2-213)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: closes the gap of IV-502; the refusal that remains is ours. Area: VCH / GST.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode; the page above states no limit on what may then be changed. |
+| **What we ship** | On sales and purchase invoices and POS bills, a row at another GST rate, removing the last row at a rate, a party in another State, and a date under another rate all post, and the tax follows. On a purchase accounting invoice a reverse-charge row can be added or removed. To tell this from a moved master, the posted voucher is re-opened untouched under today's masters, with its own party and date: if they no longer give the posted tax, the accept is refused by name, whatever else was edited. A posted reverse charge cannot be declined on its panel. |
+| **Tests** | `SalesItemInvoiceAlterationTests.An_edit_that_changes_which_gst_legs_the_sale_has_is_posted`, `.A_moved_gst_master_is_refused_whatever_else_was_edited`, `PurchaseAndPosAlterationTests.A_pos_bill_moved_to_a_party_in_another_state_posts_igst`, `PurchaseAccountingInvoiceAlterationTests.A_reverse_charge_row_can_be_added_and_removed_but_not_declined`. |
+
+### IV-562 · **A self-invoice or payment voucher already raised is kept, once, when its purchase is altered** (wave 18, track nc, T2-214)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: VCH / GST.** |
+| **What TallyPrime does** | Not stated on the page above. |
+| **What we ship** | The two boxes re-open ticked when the document exists, and it keeps its number and its date. Ticking a box in alteration raises the document then; before, the box was ignored in alteration. Clearing the box of a document already raised, moving the voucher to another supplier, or leaving no reverse charge on it is refused by name. If the voucher date moves, the document keeps its own date and the existing warning says so. This holds on the Dr/Cr grid as well. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.The_self_invoice_is_kept_once`, `.A_self_invoice_can_be_raised_in_alteration`. |
+
+### IV-563 · **TDS on a purchase accounting invoice was counted twice; each withholding is now read once** (wave 18, track nc)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: our defect, a filed figure. Area: TDS. It came in with the purchase accounting invoice (G-7).** |
+| **What TallyPrime does** | Not a fidelity question. |
+| **What we ship** | The screen recorded the withholding on the party leg as well as on the TDS Payable leg, and the readers walk the legs. Form 26Q, the challan reconciliation, TDS Outstandings and the year's threshold total all showed double the deduction and double the amount paid. New invoices carry one record. A book written earlier still holds both, and every reader now skips the party's copy (`Voucher.TdsAssessments`). Altering such an invoice leaves one. The canonical export of an untouched old invoice still shows both records. |
+| **Tests** | `AccountingInvoiceTdsCountedOnceTests` (Form 26Q, the challan reconciliation, TDS Outstandings, the threshold total, and Ledgers without PAN for a no-PAN deduction), `PurchaseAccountingInvoiceAlterationTests.An_invoice_stamped_on_both_legs_by_an_earlier_build_opens_and_keeps_one_stamp`. The Supplier Payment Advice reads `TdsAssessments` too, for consistency only: it reads payment vouchers, which never carried the party's copy. |
+
+## 2BB. ADDED 2026-12-20 — WAVE 18 TRACK `na`: FILED GST FIGURES — A BRANCH'S STATE (T2-209), A 0% ITEM (T2-208), A SERVICE LEDGER ON AN ITEM INVOICE (T2-210) (census 6.8, 6.12, 6.14, 6.15, 6.23; IV-538..IV-542)
+
+> **This track's block is IV-538..IV-547**; IV-543..IV-547 are unused. No schema change.
+>
+> **Ground, opened BY CONTENT 2026-12-20.** Vendor, `help.tallysolutions.com/tally-prime/gst-regular-sales/gst-sales-tally/`
+> (last updated November 22, 2026): **"If you have multiple registrations, press F3 (Company/Tax Registration)"** "and
+> select the registration under which you want to create the voucher." and **"The Place of supply of the consignee
+> determines whether the sale is treated as a local (intra-state)"** "or interstate (inter-state) transaction." It does not
+> say whose State the place of supply is compared with. The law does: CGST Act s.25(4)
+> (`taxinformation.cbic.gov.in`, section 25), a person with more than one registration shall, **"in respect of each such
+> registration, be treated as distinct persons"**. For Table 12: CBIC's CGST Rules Part B forms (01-06-2021), FORM
+> GSTR-1 Table 12 *"HSN-wise summary of outward supplies"*, whose columns include the rate of tax and whose instruction 16
+> reads "Summary of supplies effected against a particular HSN code"; the GSTR-9 instruction says Table 12 "may be used for
+> filling up details in Table 17". The vendor's GSTR-1 page says of its HSN/SAC Summary: "displays the tax details for all
+> the HSNs/SACs used in your transactions."
+
+### IV-538 · **A document is taxed, filed and printed from the State of the registration it is recorded under** (wave 18, track na; T2-209, closes the defect `IV-520` exposed)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: wrong tax POSTED and a wrong filed field. Area: GST / ENT.** |
+| **What TallyPrime does** | F3 chooses the registration the voucher is created under (above). |
+| **What we ship** | F3 only stamped the voucher; posting and every reader compared the party with the company's FIRST registration. 🔴 **Measured by keys on the base commit: a Gujarat branch's sale of 1,234.11 to a Gujarat buyer POSTED IGST 222.14.** It now posts CGST 111.07 + SGST 111.07, and the same buyer billed from Maharashtra still gets IGST. One rule, `GstReportSupport.RoutingOf`, now takes the registration as a required argument. It is read by item, accounting and reverse-charge posting, the TCS base, GSTR-1's place of supply, the printed invoice (place of supply, our GSTIN and State), INV-01 (seller GSTIN and State), the e-Way Bill (threshold test, ship-from, EWB-01 from-GSTIN and State) and the annual computation. Picking F3 after the lines are keyed re-derives the tax on screen at once. **Found beside it and fixed:** a branch's GSTR-3B JSON carried the first registration's GSTIN. A company with one registration files and prints byte-identical documents. |
+| **Tests** | `BranchRegistrationRoutingTests` (real keys, a reloaded book, JSON bytes, the printed model), `OneRegistrationFiledOutputTests` (hashes taken on the base commit). Mutations M1 to M8b (log `Apex-Review-Artifacts/w18/na-mutations.log`) each redden. |
+
+### IV-539 · **What a branch document still takes from the first registration, and branch sales taxed wrongly before this** (wave 18, track na)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: known gaps, ours. Area: GST.** |
+| **What we ship** | (1) The registration master holds no address, so a branch's invoice prints, and its EWB-01 states, the **company's** address and PIN beside the branch's GSTIN and State. The portal may refuse a PIN from another State. It needs storage. (2) **A branch sale an earlier build posted with IGST to a local buyer stays as posted.** GSTR-1 files it with an empty place of supply, because IGST in the branch's own State has none, and altering it is refused with the existing message (raise a credit note and a fresh invoice). (3) POS billing and the job-work challan have no F3 choice, so they use the first registration. |
+| **Tests** | (2) `BranchRegistrationRoutingTests.Altering_a_branch_sale_keeps_its_heads_and_a_wrongly_taxed_older_one_is_refused`. |
+
+### IV-540 · **An item taxable at 0% is in no posted rate group** (wave 18, track na; T2-208)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: wrong filed figures. Area: GST.** |
+| **What the sources say** | Table 12 states value, rate and tax per HSN. Neither source says how a 0% line is shown. |
+| **What we ship** | Measured before, Pump 50,001.03 at 18% beside Salt 20,000.05 at 0%: Table 12 filed IGST **2,571.45** on Salt and 6,428.74 on Pump; **INV-01 stated GstRt 18 and the same 2,571.45 on Salt** (not measured until now); EWB-01 stated `igstRate` 18 on it. Beside two posted rates the 0% value was missing from Table 12. Now the whole 9,000.19 is Pump's in all three, and Salt stands at rate 0 with its value. One rule, `ItemInvoiceTaxSplit`, is read by all three. **It is not treated as exempt** (`IsNonTaxableStockLine` is unchanged). **Ours:** the posted taxable value decides membership, so an item set to 0% *after* posting keeps the tax it was sold with, and an invoice whose every line now reads 0% keeps its tax on those lines. With two posted rates that check is not made, and an item set to 0% afterwards leaves its old rate's tax off Table 12, as it did before. |
+| **Tests** | `MixedItemInvoiceFiledFiguresTests` (JSON bytes off a reloaded book; the first case by real keys). Mutations M9, M10, M15, M16 and M20 each redden. |
+
+### IV-541 · **A service ledger beside stock has its own SAC row** (wave 18, track na; T2-210, closes `IV-525` (6))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: filed omission. Area: GST.** |
+| **What we ship** | A service ledger (freight, packing) on an item invoice is a Table 12 row under its own SAC with its own value and tax, so Table 17 foots to Tables 4 and 5, and an INV-01 line of its own, so `TotInvVal` is what the party owes (1,515.31; it read 1,465.26). An **exempt** one is in GSTR-1's exempt figure, GSTR-3B 3.1(c) and GSTR-9 Table 5; it was on no return. 🔴 **Worse than filed, also closed:** when the sales ledger had no GST block, the freight's was read for the **goods** — 1,234.11 of pumps filed under SAC 996511, and an exempt training ledger made a taxed sale of 1,000.01 exempt. An item invoice's value ledger is now the one carrying the stock. **Ours:** a taxable service ledger is listed only when the posted taxable value includes it; one that bore no tax is in no taxable figure and stays off Table 12 too. *Included in HSN/SAC Summary* now tests the value as well as the tax, so that voucher reads *Incomplete: Part of the value is not on the HSN/SAC summary*. Cess stays on the goods. |
+| **Tests** | `MixedItemInvoiceFiledFiguresTests`; `GstAnnualComputationSectionsTests` (its incomplete case now uses a ledger with no SAC). Mutations M11 to M14 and M17 to M19 each redden. |
+
+### IV-542 · **Found by this track and not changed** (wave 18, track na)
+
+| | |
+|---|---|
+| **Severity** | **HIGH for (1) and (2) (a filed omission; tax not charged), LOW for (3). Class: known gaps. Area: GST / ENT / PRT.** |
+| **What TallyPrime does** | On (2), `help.tallysolutions.com/tcs-transactions-tally/` (last updated November 18, 2026, opened by content 2026-12-20): "Use additional ledgers when you need to record items such as discounts or freight charges and calculate GST and TCS on them." |
+| **What we ship** | (1) **The value of a 0% item beside a taxed one is in neither GSTR-3B 3.1(a) nor 3.1(c)**, so not in GSTR-9 Table 4 or 5: on the book of `IV-540`, 3.1(a) 50,001.03, 3.1(c) 0.00 and GSTR-9C 5R **20,000.05**. An invoice of 0% items alone does reach 3.1(c). Which box it belongs in is a decision on a filed figure, so it is reported, not taken. Table 17 is above Tables 4 + 5 by that value. (2) **The item-invoice screen charges no GST on a voucher class's additional ledger** even when that ledger declares a rate (read in `ComputeItemInvoiceGst`, which walks the item lines only). So from the keyboard a service ledger on an item invoice bears no tax, and the taxed shape of `IV-541` reaches a book by import. (3) An item invoice carrying a service ledger is refused the invoice print, which has no line for it, and prints as a plain voucher. |
 | **Tests** | n/a (record). |
 
 ## 3. Grouped by area

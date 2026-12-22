@@ -4023,7 +4023,7 @@ itself a fixture-backed unit test** (a fresh company must contain exactly these)
     wrong tax head**. The **company** side **already has exactly that duplication**: postal `companies.state`
     alongside GST `companies.gst_home_state` (both in the `companies` DDL), **with the printer reading ONLY the
     GST one** — `src/Apex.Desktop/Services/VoucherPrintProjector.cs:1206` is
-    `StateText = StateText(company.Gst?.HomeStateCode)`.
+    `StateText = StateText(GstReportSupport.SupplierStateCodeOf(company, voucher))` (wave 18: the issuing GST registration's State, still never the postal one).
     **🔴 CORRECTION 2026-08-15 — this gate previously told you the column was DEAD. It is not.** The sentence
     *"a postal State typed into `Company.State` goes nowhere"* was **wrong**, and it is the sentence the choice
     below was being made against. `Company.State` (`src/Apex.Ledger/Domain/Company.cs:85`) **and `Company.Pin`

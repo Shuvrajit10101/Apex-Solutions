@@ -83,7 +83,11 @@ public sealed class TcsService
     /// §206C(1H) one, which charges only receipts <b>exceeding</b> its ₹50-lakh threshold (see
     /// <see cref="ChargeableBase"/>). Pure and total; posts nothing.
     /// </summary>
-    public Collection Compute(Money value, Money gstAmount, NatureOfGoods nature, Domain.Ledger collectee, DateOnly date)
+    /// <param name="asPostedBefore">The sale being ALTERED: see <see cref="ProjectPriorCumulative"/>. <c>null</c> for a
+    /// fresh sale.</param>
+    public Collection Compute(
+        Money value, Money gstAmount, NatureOfGoods nature, Domain.Ledger collectee, DateOnly date,
+        Guid? asPostedBefore = null)
     {
         ArgumentNullException.ThrowIfNull(nature);
         ArgumentNullException.ThrowIfNull(collectee);
@@ -102,7 +106,7 @@ public sealed class TcsService
         var panApplied = Pan.IsValid(collectee.PartyPan);
         var rateBp = panApplied ? nature.RateWithPanBp : nature.RateWithoutPanBp;
 
-        var prior = ProjectPriorCumulative(collectee.Id, nature.Id, date);
+        var prior = ProjectPriorCumulative(collectee.Id, nature.Id, date, asPostedBefore);
         if (!ThresholdCrossed(nature, assessable, prior))
             return new Collection(false, assessable, rateBp, Money.Zero, panApplied, prior);
 
@@ -161,12 +165,17 @@ public sealed class TcsService
     /// Deterministic and order-independent for a fixed voucher set; the not-yet-posted current transaction is
     /// naturally excluded. Mirrors <see cref="TdsService.ProjectPriorCumulative"/>.
     /// </summary>
-    public Money ProjectPriorCumulative(Guid collecteeLedgerId, Guid natureId, DateOnly date)
+    /// <param name="asPostedBefore">T2-214 (wave 18): the sale being altered. The projection is then over what was in the
+    /// book when it was posted, i.e. everything before it in <c>Company.Vouchers</c>, so neither the sale itself nor one
+    /// posted after it counts as prior. The same rule, for the same measured reason, as the TDS projection's.</param>
+    public Money ProjectPriorCumulative(
+        Guid collecteeLedgerId, Guid natureId, DateOnly date, Guid? asPostedBefore = null)
     {
         var (fyStart, _) = TdsService.FinancialYearOf(date);
         var sum = 0m;
         foreach (var v in _company.Vouchers)
         {
+            if (v.Id == asPostedBefore) break;
             // T2-174 sweep II (IV-411): an Optional voucher is not on the books until Ctrl+L, so it does not count toward a
             // later posting's threshold. Regularising it does NOT re-carve vouchers posted meanwhile (see IV-411).
             if (v.Cancelled || v.Optional) continue;
@@ -212,9 +221,10 @@ public sealed class TcsService
     /// enabled (the auto-created "TCS Payable" ledger).
     /// </summary>
     public CollectionPost BuildCollection(
-        Money value, Money gstAmount, NatureOfGoods nature, Domain.Ledger collectee, DateOnly date)
+        Money value, Money gstAmount, NatureOfGoods nature, Domain.Ledger collectee, DateOnly date,
+        Guid? asPostedBefore = null)
     {
-        var col = Compute(value, gstAmount, nature, collectee, date);
+        var col = Compute(value, gstAmount, nature, collectee, date, asPostedBefore);
         var detail = new TcsLineTax(
             nature.Id, nature.CollectionCode, col.AssessableValue, col.RateBasisPoints, col.TcsAmount,
             collectee.Id, col.PanApplied);

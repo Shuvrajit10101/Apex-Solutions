@@ -679,9 +679,10 @@ public sealed class VoucherAlterRefusalTests
             StringComparison.Ordinal);
     }
 
-    /// <summary>Row 23 — the purchase arm of the accounting invoice, refused with its own (DEFER) sentence.</summary>
+    /// <summary>Row 23 — the purchase arm, lifted by T2-214 (wave 18): the family is eligible, and this import shape is
+    /// refused for what it lacks. What opens is in <see cref="PurchaseAccountingInvoiceAlterationTests"/>.</summary>
     [Fact]
-    public void A_Purchase_accounting_invoice_is_refused_with_its_own_message()
+    public void A_Purchase_accounting_invoice_is_eligible_and_needs_the_party_it_was_raised_on()
     {
         using var book = AlterationBook.New("acctinv-purchase");
         var creditor = book.Ledger("Service Supplier", "Sundry Creditors");
@@ -690,8 +691,9 @@ public sealed class VoucherAlterRefusalTests
         var posted = PostRaw(book, book.Type(VoucherBaseType.Purchase),
             PlainLegs(expense, creditor, 18000.18m), isAccountingInvoice: true);
 
-        var refusal = AssertRefused(book, posted.Id, "ACCOUNTING (service) INVOICE", "Particulars");
-        Assert.Contains("reverse-charge detection", refusal, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(VoucherAlterationEligibility.RefusalFor(book.Company, posted.Id));
+        Assert.Contains("the party it was raised on is not recorded", book.ForAlter(posted.Id).Refusal!,
+            StringComparison.Ordinal);
     }
 
     // ================================================================ (F) the stamped-tax families

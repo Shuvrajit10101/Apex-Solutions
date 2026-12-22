@@ -223,67 +223,77 @@ public sealed class SalesItemInvoiceAlterationTests
 
     // ================================================================ what stays refused
 
-    /// <summary>IV-502: an edit that gives the invoice a GST rate it did not carry is refused, and the sentence names the
-    /// edit. It used to blame a rate master nobody had touched. A line at a rate it already carries is accepted.</summary>
-    [Fact]
-    public void Adding_a_line_at_another_gst_rate_is_refused_by_a_sentence_that_names_the_edit()
-    {
-        using var k = new MaBook("salerateadd");
-        var entry = k.NewInvoice(VoucherBaseType.Sales);
-        MaBook.Key(entry, 0, k.BoltId, "3", "411.17");
-        var id = k.Accept(entry);
-        var export = CanonicalXml.Export(k.Reload().Company);
-
-        var (open, _) = k.Alter(id);
-        MaBook.Key(open.Entry!, 1, k.NutId, "2", "19.93");
-        Assert.False(open.Entry!.AcceptAlteration());
-        Assert.Contains("a line at another GST rate added", open.Entry.Message!, StringComparison.Ordinal);
-        Assert.Equal(export, CanonicalXml.Export(k.Reload().Company));
-
-        (open, _) = k.Alter(id);
-        MaBook.Key(open.Entry!, 1, k.BoltId, "2", "19.93");
-        Assert.True(open.Entry!.AcceptAlteration(), open.Entry.Message);
-        Assert.Equal(2, k.Reload().Company.FindVoucher(id)!.InventoryLines.Count);
-    }
-
-    /// <summary>IV-502: the other ways the tax legs can change. Each is refused, the sentence names that cause, and the
-    /// book keeps its figures. "party state master" and "rate master" are edits made elsewhere after posting.</summary>
+    /// <summary>🔴 T2-213: an edit that changes which GST legs the sale has is posted, and the tax follows it. The sale is 3
+    /// Bolts at 411.17 (18%: 222.03) and 2 Nuts at 19.93 (12%: 4.78). Read off the reloaded book, with the GSTR-1 totals.</summary>
     [Theory]
-    [InlineData("last line", "the last line at a rate removed")]
-    [InlineData("party", "a party in another state")]
-    [InlineData("date", "a date when another rate applied")]
-    [InlineData("party state master", "or the party's state)")]
-    [InlineData("rate master", "a master moved after posting (a GST rate")]
-    public void Each_cause_of_a_changed_gst_shape_is_refused_by_a_sentence_that_names_it(string cause, string named)
+    [InlineData("another rate added", "Central 900 1233.51 111.02|State 900 1233.51 111.01|Central 600 39.86 2.39|State 600 39.86 2.39")]
+    [InlineData("last line at a rate removed", "Central 900 1233.51 111.02|State 900 1233.51 111.01")]
+    [InlineData("party in another state", "Integrated 1800 1233.51 222.03|Integrated 1200 39.86 4.78")]
+    [InlineData("date under another rate", "Central 250 1273.37 31.84|State 250 1273.37 31.83")]
+    public void An_edit_that_changes_which_gst_legs_the_sale_has_is_posted(string edit, string legs)
     {
-        using var k = new MaBook("saleshape" + cause.Replace(" ", ""));
+        using var k = new MaBook("saleshape" + edit.Replace(" ", ""));
         var c = k.Book.Company;
         k.Book.Ledger("Delhi Traders", "Sundry Debtors", billWise: true).PartyGst =
             new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "07" };
-        if (cause == "date")
-            c.Gst!.AddRateHistory(new GstRateHistoryEntry(Guid.NewGuid(), "731815", 500, GstRateClass.Merit,
-                k.Book.On(20), null, GstValuationBasis.TransactionValue, "5% from day 20"));
+        c.Gst!.AddRateHistory(new GstRateHistoryEntry(Guid.NewGuid(), "731815", 500, GstRateClass.Merit,
+            k.Book.On(20), null, GstValuationBasis.TransactionValue, "5% from day 20"));
         k.Save();
         var entry = k.NewInvoice(VoucherBaseType.Sales);
         MaBook.Key(entry, 0, k.BoltId, "3", "411.17");
-        if (cause == "last line") MaBook.Key(entry, 1, k.NutId, "2", "19.93");
+        if (edit != "another rate added") MaBook.Key(entry, 1, k.NutId, "2", "19.93");
         var id = k.Accept(entry);
-        if (cause == "party state master")
+
+        var (open, _) = k.Alter(id);
+        var screen = open.Entry!;
+        if (edit == "another rate added") MaBook.Key(screen, 1, k.NutId, "2", "19.93");
+        if (edit == "last line at a rate removed") screen.RemoveInventoryLine(screen.InventoryLines[1]);
+        if (edit == "party in another state") screen.SelectedParty = screen.Parties.Single(p => p.Ledger?.Name == "Delhi Traders");
+        if (edit == "date under another rate") screen.Date = k.Book.On(25);
+        Assert.True(screen.AcceptAlteration(), screen.Message);
+
+        var after = k.Reload().Company;
+        var v = after.FindVoucher(id)!;
+        Assert.Equal(legs.Split('|').OrderBy(x => x), v.Lines.Where(l => l.HasGst)
+            .Select(l => $"{l.Gst!.TaxHead} {l.Gst.RateBasisPoints} {l.Gst.TaxableValue.Amount} {l.Amount.Amount}").OrderBy(x => x));
+        var tax = v.Lines.Where(l => l.HasGst).Sum(l => l.Amount.Amount);
+        var returned = Apex.Ledger.Reports.Gstr3b.Build(after, after.FinancialYearStart, after.FinancialYearStart.AddDays(29));
+        Assert.Equal(tax, returned.TotalOutwardTax.Amount);
+        var party = v.Lines.Single(l => l.Side == DrCr.Debit);
+        Assert.Equal(v.PartyId, party.LedgerId);
+        Assert.Equal(v.InventoryLines.Sum(l => l.Value.Amount) + tax, party.Amount.Amount);
+        Assert.Equal(party.Amount, party.BillAllocations.Single().Amount);
+    }
+
+    /// <summary>T2-213: a master that moved is still refused, by a sentence that names it, also when the operator changed
+    /// something on the screen as well. The book keeps its figures.</summary>
+    [Theory]
+    [InlineData("party state", false)]
+    [InlineData("party state", true)]
+    [InlineData("rate", false)]
+    [InlineData("rate", true)]
+    public void A_moved_gst_master_is_refused_whatever_else_was_edited(string master, bool editedToo)
+    {
+        using var k = new MaBook("salemaster" + master.Length + editedToo);
+        var c = k.Book.Company;
+        var entry = k.NewInvoice(VoucherBaseType.Sales);
+        MaBook.Key(entry, 0, k.BoltId, "3", "411.17");
+        var id = k.Accept(entry);
+        if (master == "party state")
             c.FindLedger(k.CustomerId)!.PartyGst =
                 new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "07" };
-        if (cause == "rate master") c.FindStockItem(k.BoltId)!.Gst!.RateBasisPoints = 1200;
+        else c.FindStockItem(k.BoltId)!.Gst!.RateBasisPoints = 1200;
         k.Save();
         var export = CanonicalXml.Export(k.Reload().Company);
 
         var (open, _) = k.Alter(id);
         Assert.False(open.IsRefused, open.Refusal);
-        var screen = open.Entry!;
-        if (cause == "last line") screen.RemoveInventoryLine(screen.InventoryLines[1]);
-        if (cause == "party") screen.SelectedParty = screen.Parties.Single(p => p.Ledger?.Name == "Delhi Traders");
-        if (cause == "date") screen.Date = k.Book.On(25);
-        Assert.False(screen.AcceptAlteration());
-        Assert.Contains("not the shape it was posted with", screen.Message!, StringComparison.Ordinal);
-        Assert.Contains(named, screen.Message!, StringComparison.Ordinal);
+        if (editedToo) MaBook.Key(open.Entry!, 1, k.NutId, "2", "19.93");
+        else open.Entry!.Narration = "Second";
+        Assert.False(open.Entry!.AcceptAlteration());
+        Assert.Contains("not the shape it was posted with", open.Entry.Message!, StringComparison.Ordinal);
+        Assert.Contains("a master moved after posting (a GST rate, an HSN or the party's State)", open.Entry.Message!,
+            StringComparison.Ordinal);
         Assert.Equal(export, CanonicalXml.Export(k.Reload().Company));
     }
 
@@ -299,12 +309,13 @@ public sealed class SalesItemInvoiceAlterationTests
         Assert.Contains("live IRN", k.Book.ForAlter(id).Refusal!, StringComparison.Ordinal);
     }
 
-    /// <summary>🔴 TCS in both directions. A sale posted WITH a collection is refused at the door. A sale posted without one
-    /// opens, and is refused on accept if today's masters would add a collection; the book keeps its figures.</summary>
+    /// <summary>🔴 TCS in both directions. A sale posted WITH a collection opens since T2-214 and keeps it. A sale posted
+    /// without one opens, and is refused on accept if today's masters would add a collection; the book keeps its figures.
+    /// More in <see cref="TcsSaleAlterationTests"/>.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Alteration_neither_restates_nor_adds_a_tcs_collection(bool collectedAtPosting)
+    public void Alteration_keeps_a_tcs_collection_and_does_not_acquire_one(bool collectedAtPosting)
     {
         using var k = new MaBook("saletcs" + collectedAtPosting);
         SeedPriceList(k);
@@ -328,7 +339,8 @@ public sealed class SalesItemInvoiceAlterationTests
         var (open, _) = k.Alter(id);
         if (collectedAtPosting)
         {
-            Assert.Contains("TCS collection", open.Refusal!, StringComparison.Ordinal);
+            Assert.False(open.IsRefused, open.Refusal);
+            Assert.True(open.Entry!.AcceptAlteration(), open.Entry.Message);
         }
         else
         {

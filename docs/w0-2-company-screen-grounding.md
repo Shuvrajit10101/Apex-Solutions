@@ -421,8 +421,8 @@ comments and `EnsureValid` to `Company.cs`; see §7.7.)*
   `SupplierPostalAddressText` (`VoucherPrintProjector.cs:1220-1223`) returns `null` unless `company.Address` is
   non-blank, and otherwise defers to the shared `PostalAddressText` (`VoucherPrintProjector.cs:1321-1328`),
   which appends Country then `"PIN: " + Pin`, each skipped when blank.
-- `Gstin` = `company.Gst?.Gstin ?? ""`
-- `StateText` = `StateText(company.Gst?.HomeStateCode)`
+- `Gstin` = `GstReportSupport.SupplierGstinOf(company, voucher) ?? ""` (wave 18, `IV-538`: the issuing registration's)
+- `StateText` = `StateText(GstReportSupport.SupplierStateCodeOf(company, voucher))`
   (`VoucherPrintProjector.cs:1206`) — **unchanged; still never `company.State`.**
 
 Called from `VoucherPrintProjector.cs:550` on the item pass,
@@ -459,7 +459,7 @@ The address `foreach` (`InvoicePdf.cs:945`) never executes when the list is empt
 ### 7.3 🔴 Two findings the census does not record
 
 **(i) `Company.State` is never printed on an invoice — and as of W0-2a, `Company.Pin` and `Company.Country`
-ARE.** `SellerBlock` takes its State from `company.Gst?.HomeStateCode`
+ARE.** `SellerBlock` takes its State from the GST registration (`GstReportSupport.SupplierStateCodeOf`)
 (`VoucherPrintProjector.cs:1206`), **not** from `company.State`.
 The **buyer** side has appended Country and PIN since WI-4 — **[V]** `BuyerAddressText`
 (`VoucherPrintProjector.cs:1297-1301`) routes through the shared `PostalAddressText`

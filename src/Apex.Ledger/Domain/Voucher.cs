@@ -110,6 +110,24 @@ public sealed class Voucher
     public IReadOnlyList<EntryLine> Lines => _lines;
 
     /// <summary>
+    /// The withholdings this voucher records, <b>each one once</b> (T2-214, wave 18). Every return, reconciliation and
+    /// threshold aggregate reads this, not the lines.
+    ///
+    /// <para>Until wave 18 a purchase accounting invoice was posted with the same <see cref="TdsLineTax"/> on the party leg
+    /// as on the TDS Payable leg, so a reader of the lines reported the deduction twice. Books written then still hold both
+    /// copies, so the party's copy is skipped when a leg on another ledger carries the same withheld amount. A
+    /// below-threshold detail (TDS 0) lives on the party leg alone and is always kept.</para>
+    /// </summary>
+    public IEnumerable<TdsLineTax> TdsAssessments =>
+        _lines.Where(l => l.Tds is not null && !IsPartyLegCopyOfWithholding(l)).Select(l => l.Tds!);
+
+    private bool IsPartyLegCopyOfWithholding(EntryLine line) =>
+        line.Tds is { } t && t.TdsAmount.Amount != 0m && line.LedgerId == t.DeducteeLedgerId
+        && _lines.Any(o => o.Tds is { } p && o.LedgerId != t.DeducteeLedgerId
+                           && p.DeducteeLedgerId == t.DeducteeLedgerId && p.NatureId == t.NatureId
+                           && p.TdsAmount == t.TdsAmount && p.AssessableValue == t.AssessableValue);
+
+    /// <summary>
     /// The <b>Item-Invoice</b> stock lines (catalog §10; phase3-inventory-requirements RQ-16/RQ-17; slice
     /// 3.3b) — present ONLY on a Purchase/Sales voucher run in item-invoice mode. Empty for every other
     /// voucher, so an ordinary accounting voucher behaves exactly as before. When present, the voucher both
