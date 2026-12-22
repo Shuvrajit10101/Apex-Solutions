@@ -71,6 +71,35 @@ public sealed class PdReviewerCoverageTests : IDisposable
         Assert.True(BalanceSheet.Build(Reload(), FyTo).Balanced);
     }
 
+    /// <summary>R5: removing the Rule 39 arm of <c>Gstr3b.Table4bBucketOf</c> turns this red. The ISD credit note is
+    /// reversed in GSTR-3B 4(B)(2) (GST portal GSTR-2B advisory, Part B Section I: credit notes filed in "GSTR-1/IFF,
+    /// GSTR-5 and 6" — "Such credit shall be reversed under Table 4(B)(2) of FORM GSTR-3B."), so 4(C) moves exactly as
+    /// the electronic credit ledger does, and the filed 3B JSON carries it. November's return, reloaded book.</summary>
+    [Fact]
+    public void An_isd_credit_note_is_reversed_in_gstr3b_4b2_and_4c_moves_with_the_credit_ledger()
+    {
+        var nov = (From: new DateOnly(2025, 11, 1), To: new DateOnly(2025, 11, 30));
+        var b0 = Gstr3b.Build(Reload(), nov.From, nov.To, GstRegistration.PrimaryId);
+        var el0 = ElectronicLedgersView.Build(Reload(), FyFrom, FyTo);
+        PostIsdCreditNote();
+        var c = Reload();
+        var b = Gstr3b.Build(c, nov.From, nov.To, GstRegistration.PrimaryId);
+        var el = ElectronicLedgersView.Build(c, FyFrom, FyTo);
+        Assert.Equal(b0.ItcReversed4B2Cgst.Amount + 5.07m, b.ItcReversed4B2Cgst.Amount);
+        Assert.Equal(b0.ItcReversed4B2Sgst.Amount + 5.09m, b.ItcReversed4B2Sgst.Amount);
+        Assert.Equal(b0.ItcReversed4B1Cgst.Amount, b.ItcReversed4B1Cgst.Amount);
+        Assert.Equal(b0.Itc4A4IsdCgst.Amount, b.Itc4A4IsdCgst.Amount);
+        Assert.Equal(el.CreditCgst.Amount - el0.CreditCgst.Amount, b.NetItcAvailableCgst.Amount - b0.NetItcAvailableCgst.Amount);
+        Assert.Equal(el.CreditSgst.Amount - el0.CreditSgst.Amount, b.NetItcAvailableSgst.Amount - b0.NetItcAvailableSgst.Amount);
+        var json = System.Text.Encoding.UTF8.GetString(GstReturnJsonOf(c, nov));
+        Assert.Contains($"\"tbl4b2_camt_paisa\": {(long)(b.ItcReversed4B2Cgst.Amount * 100)}", json);
+        Assert.Contains($"\"tbl4b2_samt_paisa\": {(long)(b.ItcReversed4B2Sgst.Amount * 100)}", json);
+        Assert.Equal(507L, (long)((b.ItcReversed4B2Cgst.Amount - b0.ItcReversed4B2Cgst.Amount) * 100));
+    }
+
+    private static byte[] GstReturnJsonOf(Company c, (DateOnly From, DateOnly To) p) =>
+        Apex.Ledger.Io.GstReturnJson.Gstr3b(c, p.From, p.To, GstRegistration.PrimaryId);
+
     /// <summary>R2: restoring <c>Gstr9ReportViewModel.cs</c> to its pre-track text turns this red — the GSTR-9 print /
     /// export snapshot draws 4D before 4F, and a 7B line with the note's total directly after rule 37.</summary>
     [AvaloniaFact]

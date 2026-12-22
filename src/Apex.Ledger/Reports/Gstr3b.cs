@@ -420,10 +420,17 @@ public sealed record Gstr3b(
 
     /// <summary>Maps a posted line's <see cref="GstAdjustmentKind"/> to its GSTR-3B Table-4 reversal bucket, or
     /// <c>null</c> for a set-off / cash-payment tag (Table 6.1, not a 4(B)/4(D) reversal). A14-CONFIRMED §11.5:
-    /// Rule 37/37A ⇒ 4(B)(2); Rule 42/43/§17(5)/Ineligible/CreditNote ⇒ 4(B)(1); a reclaim ⇒ 4(D)(1).</summary>
+    /// Rule 37/37A ⇒ 4(B)(2); Rule 42/43/§17(5)/Ineligible/CreditNote ⇒ 4(B)(1); a reclaim ⇒ 4(D)(1).
+    /// <para>Wave 19 pd review (T2-212 (4)): an ISD credit note received (<see cref="GstAdjustmentKind.ReversalRule39"/>)
+    /// ⇒ 4(B)(2). Official ground, read by content: the GST portal's GSTR-2B advisory
+    /// (<c>tutorial.gst.gov.in/offlineutilities/returns/GSTR2B/GSTR-2B_Advisory.pdf</c>, PDF metadata 2024-04-22), Part B
+    /// Section I, credit notes "declared and filed by your suppliers or ECOs in their FORM GSTR-1/IFF, GSTR-5 and 6" —
+    /// "Such credit shall be reversed under Table 4(B)(2) of FORM GSTR-3B." Without this arm the note reduced the
+    /// electronic credit ledger and GSTR-9 Table 7 but no 3B box, so 4(C) overstated net ITC by the note.</para></summary>
     private static Table4bBucket? Table4bBucketOf(GstAdjustmentKind adj) => adj switch
     {
-        GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A => Table4bBucket.Table4B2,
+        GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A
+            or GstAdjustmentKind.ReversalRule39 => Table4bBucket.Table4B2,
         GstAdjustmentKind.ReversalRule42 or GstAdjustmentKind.ReversalRule43
             or GstAdjustmentKind.ReversalSection17_5 or GstAdjustmentKind.ReversalIneligible
             or GstAdjustmentKind.ReversalCreditNote => Table4bBucket.Table4B1,
