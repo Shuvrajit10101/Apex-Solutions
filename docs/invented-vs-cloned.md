@@ -5984,6 +5984,64 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime does** | On (2), `help.tallysolutions.com/tcs-transactions-tally/` (last updated November 18, 2026, opened by content 2026-12-20): "Use additional ledgers when you need to record items such as discounts or freight charges and calculate GST and TCS on them." |
 | **What we ship** | (1) **The value of a 0% item beside a taxed one is in neither GSTR-3B 3.1(a) nor 3.1(c)**, so not in GSTR-9 Table 4 or 5: on the book of `IV-540`, 3.1(a) 50,001.03, 3.1(c) 0.00 and GSTR-9C 5R **20,000.05**. An invoice of 0% items alone does reach 3.1(c). Which box it belongs in is a decision on a filed figure, so it is reported, not taken. Table 17 is above Tables 4 + 5 by that value. (2) **The item-invoice screen charges no GST on a voucher class's additional ledger** even when that ledger declares a rate (read in `ComputeItemInvoiceGst`, which walks the item lines only). So from the keyboard a service ledger on an item invoice bears no tax, and the taxed shape of `IV-541` reaches a book by import. (3) An item invoice carrying a service ledger is refused the invoice print, which has no line for it, and prints as a plain voucher. |
 | **Tests** | n/a (record). |
+| **Wave 19 (pb)** | (2) and (3) are **closed by `IV-588` and `IV-589`**; (1) is track `pa`'s (T2-222). |
+
+## 2BG. ADDED 2026-12-22 — WAVE 19 TRACK `pb`: GST ON A VOUCHER CLASS'S CHARGE LEDGER (T2-223), A SUPPLY TO OR BY AN SEZ UNIT IS INTER-STATE (T2-226), THE BRANCH VOUCHERS THE OLDER RULE TAXED WITH IGST (T2-227) (census 6.5, 6.8, 6.21, 6.23; IV-588..IV-592)
+
+> **This track's block is IV-588..IV-597**; IV-593..IV-597 are unused. No schema change.
+>
+> **Ground, opened BY CONTENT 2026-12-22.** Vendor, `help.tallysolutions.com/tcs-transactions-tally/` (last updated
+> November 18, 2026): "Use additional ledgers when you need to record items such as discounts or freight charges and
+> calculate GST and TCS on them.", "Ensure that these ledgers are enabled for GST and TCS applicability." and "The tax
+> values are calculated automatically."; of the voucher class, "If you regularly need to select an additional ledger, such
+> as packing charges, you can also define it under **Additional Accounting Entries** in the voucher class with the
+> required **Type of Calculation**." The page does not say how a charge prints. Law: IGST Act 2017 s.7(5), CBIC tax
+> information portal (`taxinformation.cbic.gov.in/content/html/tax_repository/gst/acts/2017_IGST_Act/active/chapteriv/section7_v1.00.html`;
+> the page shows no version date): "Supply of goods or services or both,-" … "(b) to or by a Special Economic Zone
+> developer or a Special Economic Zone unit;" … "shall be treated to be a supply of goods or services or both in the
+> course of inter-State trade or commerce."
+
+### IV-588 · **A voucher class's charge ledger is taxed at its own rate** (wave 19, track pb; T2-223, closes `IV-542` (2))
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: vendor-attested tax not charged. Area: GST / ENT.** |
+| **What TallyPrime does** | Above: GST is calculated on additional ledgers such as freight, which must be enabled for GST. |
+| **What we ship** | 🔴 **Measured by keys on the base commit `1a866c0e`** (Ctrl+H, the Voucher Class picker by Enter / Down / Enter, Ctrl+A; `Apex-Review-Artifacts/w19/pb/T2-223-keyed-measurement-on-1a866c0e.txt`): 3 Pumps at 411.37 to a Surat buyer under a class whose additional entry posts 3 × 12.35 = 37.05 of Freight (SAC 996511, 18%) **posted the freight with no tax: the party owed 1,493.30 and the IGST was 222.14**; under a class with Packing at 5% and a rupee round-off, the invoice rounded 1,194.26 to 1,194.00. Now every Additional Accounting Entry except the round-off, on a ledger that carries a GST block, is taxed at that ledger's rate (the Accounting Invoice's own rule, `TryAddServiceTaxable`) in the same engine call as the goods: a same-rate charge joins the goods' group, another rate has its own (Freight: IGST 228.81 on 1,271.16, party 1,499.97; Packing: CGST 0.36 / SGST 0.35 beside 90.01 / 90.01). **The round-off is still taken last**, on the invoice with that tax in it (1,194.97 → 1,195.00, 0.03 on Round Off). GSTR-1 Table 12 files the charge under its own SAC with its share of the group's tax, and GSTR-3B 3.1(a) carries its value and tax. **Ours:** a class ledger with **no** GST block is not taxed (the vendor's step is to enable it; nothing tells us what an un-enabled one means), so a book whose class ledgers carry no block posts as before; a GST-enabled class ledger with no rate at any level refuses the invoice by name; a charge's tax is not added to the TCS base; cess is resolved for it as for an accounting-invoice service line. A posted class invoice is still refused alteration at open, by name, as before (measured). |
+| **Tests** | `VoucherClassLedgerGstTests` (three cases, each keyed on the real window, read off a reloaded book). Mutations M1, M5, M6 (log `Apex-Review-Artifacts/w19/pb/mutations.log`) each redden. |
+
+### IV-589 · **A service ledger beside the stock prints as a row of the invoice** (wave 19, track pb; T2-223 (3), closes `IV-542` (3))
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: document refused. Area: PRT.** |
+| **What we ship** | An item invoice carrying a service ledger (the class freight above, or any taxed / exempt service ledger on the value side) used to fall short of the party leg by the charge and was refused the invoice print (`FootingRefusal`), printing as a plain voucher. The item pass now lists each such ledger as a row — its name, its SAC, no quantity, no rate, its value — from the same set GSTR-1 Table 12 and INV-01 read (`ItemInvoiceTaxSplit.ServiceLedgerLegs`); the tax breakup already carried its tax. **Ours:** the row's layout (the vendor page does not show the print); an additional cost of purchase is not listed again (it stays under other charges); a class round-off on a ledger other than *Round Off* still cannot be stated and is still refused. An invoice with no service ledger prints byte-identically. |
+| **Tests** | `VoucherClassLedgerGstTests` (`Printed`: rows and Grand Total = party leg). Mutation M2 reddens. |
+
+### IV-590 · **A supply to or by an SEZ unit is inter-State** (wave 19, track pb; T2-226, closes the open clause of `IV-573`)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: wrong tax heads posted. Area: GST.** |
+| **What the law says** | IGST Act s.7(5)(b), above. |
+| **What we ship** | `GstReportSupport.RoutingOf` has a party form that reads the v75 party type: a party typed **SEZ** is inter-State whatever its State. Every posting screen that taxes a party (item invoice, accounting invoice, the alteration re-derivations, the TCS base, reverse charge, POS billing) and every reader that routes a voucher (print, GSTR-1's issued place of supply, e-Way) now use it. Measured before (by the `nd` review, R3): a same-State SEZ sale posted CGST / SGST. Now 3 Pumps at 411.37 from Maharashtra to a Maharashtra SEZ unit post **IGST 222.14**, GSTR-1 files it with IGST under place of supply 27, GSTR-9 states it in **4D** (1,234.11 / 222.14) and INV-01 is **SEZWP**; a purchase **from** a Maharashtra SEZ unit takes IGST input (36.02 on 200.10). **Ours:** the rule follows the party master's type alone — a party typed SEZ but registered Unregistered or Consumer is routed inter-State too (the statute is about the recipient's being an SEZ unit, not its GSTIN), while the annual computation still states such a party as B2C (`IV-575`); a registration of our own that is itself an SEZ unit is not modelled; GSTR-1 has no Table 6B and files the SEZ invoice in B2B as before. Deemed exports are unaffected (s.7(5) does not name them). A party not typed SEZ is routed exactly as before. |
+| **Tests** | `SezRoutingAndBranchExceptionTests.A_same_State_supply_to_or_by_an_SEZ_unit_is_taxed_as_inter_State_and_files_as_SEZ_with_payment` (keyed; posted heads, GSTR-1, GSTR-9 and INV-01 bytes of a reloaded book). Mutation M3 reddens. |
+
+### IV-591 · **Branch Vouchers Taxed as Inter-State, and a refusal that names the branch** (wave 19, track pb; T2-227, closes `IV-539` (2)'s missing list)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: ours (no vendor page speaks of a voucher another build taxed). Area: GST / RPT / ENT.** |
+| **What we ship** | Gateway > Exception Reports > **Branch Vouchers Taxed as Inter-State** (offered to a Regular dealer with a second registration): every voucher recorded under a registration other than the first that posted IGST, that the rule today routes intra-State under its own registration, and that the same rule under the first registration routes inter-State — the IGST an earlier build posted. Columns: date, type, number, party, party State, the registration (name and GSTIN), IGST; a total; Enter opens the voucher. Whole book, every registration. Altering such a voucher (item or accounting invoice) is refused with a sentence that names the branch registration and its GSTIN and the remedy (a credit note and a fresh invoice under it), where it used to say "a master moved after posting (a GST rate, an HSN or the party's State)". Nothing posted or filed changes; GSTR-1 still files such a voucher with no place of supply (`IV-539` (2)). **Ours:** the list, its name, place and columns. |
+| **Tests** | `SezRoutingAndBranchExceptionTests.An_older_branch_sale_taxed_by_the_first_registration_is_listed_and_its_refusal_names_the_branch` (reloaded book; the menu reached by arrows and Enter). Mutations M4a, M4b redden. |
+
+### IV-592 · **Found by this track and not changed** (wave 19, track pb)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps. Area: GST.** |
+| **What we ship** | (1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen. (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
+| **Tests** | n/a (record). |
 
 ## 3. Grouped by area
 
