@@ -100,6 +100,51 @@ public sealed class PdReviewerCoverageTests : IDisposable
     private static byte[] GstReturnJsonOf(Company c, (DateOnly From, DateOnly To) p) =>
         Apex.Ledger.Io.GstReturnJson.Gstr3b(c, p.From, p.To, GstRegistration.PrimaryId);
 
+    /// <summary>R6: dropping the <c>IsItemInvoice</c> guard of the import-of-goods default turns this red. The vendor's
+    /// "Import of goods" row needs "Type of Supply: Goods in ledger or journal voucher" as well as the SEZ / overseas party
+    /// (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, read by content 2026-12-23): an
+    /// accounting (service) invoice from an SEZ unit is NOT defaulted; the item invoice from the same party is.</summary>
+    [AvaloniaFact]
+    public void The_import_box_defaults_on_an_sez_item_invoice_but_not_on_an_sez_service_invoice()
+    {
+        var seed = Reload();
+        seed.AddLedger(new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), "SEZ Unit Supplier",
+            seed.FindGroupByName("Sundry Creditors")!.Id, Money.Zero, false)
+        {
+            PartyGst = new PartyGstDetails
+            {
+                RegistrationType = GstRegistrationType.Regular, StateCode = Maharashtra, PartyType = GstPartyType.Sez,
+                Gstin = GstinFor(Maharashtra, "AAACS1234K"),
+            },
+        });
+        new CompanyStorage(_dir).Save(seed);
+        SqliteConnection.ClearAllPools();
+
+        var vm = new MainWindowViewModel(new CompanyStorage(_dir));
+        vm.ShowCompanySelect();
+        for (var i = 0; i < vm.Menu.Count + 2 && vm.Company is null; i++)
+        {
+            if (vm.Menu[vm.SelectedIndex].Label == Name) vm.Menu[vm.SelectedIndex].Activate();
+            else vm.MoveDown();
+        }
+        Assert.NotNull(vm.Company);
+
+        vm.OpenVoucher(VoucherBaseType.Purchase);
+        var entry = vm.VoucherEntry!;
+        for (var i = 0; i < 4 && !entry.IsAccountingInvoice; i++) entry.ChangeMode();
+        Assert.True(entry.IsAccountingInvoice);
+        Assert.True(entry.ShowImportOfGoods);
+        entry.SelectedParty = entry.Parties.Single(p => p.Ledger?.Name == "SEZ Unit Supplier");
+        Assert.False(entry.IsImportOfGoods, "A service invoice from an SEZ unit was defaulted to an import of goods.");
+
+        vm.OpenVoucher(VoucherBaseType.Purchase);
+        entry = vm.VoucherEntry!;
+        for (var i = 0; i < 4 && !entry.IsItemInvoice; i++) entry.ChangeMode();
+        Assert.True(entry.IsItemInvoice);
+        entry.SelectedParty = entry.Parties.Single(p => p.Ledger?.Name == "SEZ Unit Supplier");
+        Assert.True(entry.IsImportOfGoods, "An item invoice from an SEZ unit did not default the import-of-goods box.");
+    }
+
     /// <summary>R2: restoring <c>Gstr9ReportViewModel.cs</c> to its pre-track text turns this red — the GSTR-9 print /
     /// export snapshot draws 4D before 4F, and a 7B line with the note's total directly after rule 37.</summary>
     [AvaloniaFact]

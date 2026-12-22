@@ -6792,9 +6792,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // is other than India" (help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/, read by content
         // 2026-12-22). A DEFAULT, not a rule: the box stays the operator's to untick, a box ticked by hand is never cleared
         // here, and an alteration keeps what was posted.
+        // Reviewer fix (wave 19 pd): the same vendor row ALSO requires "Type of Supply: Goods in ledger or journal voucher"
+        // / "Capital Goods in ledger". An accounting (service) invoice from an SEZ unit is not an import of goods, so the
+        // box is defaulted only on the item invoice, whose lines are stock items; on the accounting invoice it stays the
+        // operator's to tick.
         if (ShowImportOfGoods && !IsAltering)
         {
-            if (GstAnnualComputation.IsImportOfGoodsParty(value?.Ledger?.PartyGst))
+            if (IsItemInvoice && GstAnnualComputation.IsImportOfGoodsParty(value?.Ledger?.PartyGst))
             {
                 IsImportOfGoods = true;
                 _importOfGoodsDefaulted = true;
