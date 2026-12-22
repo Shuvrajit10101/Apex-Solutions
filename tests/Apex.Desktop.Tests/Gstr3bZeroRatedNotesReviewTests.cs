@@ -4,12 +4,14 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using Avalonia.Headless.XUnit;
 using Apex.Ledger;
 using Apex.Ledger.Domain;
 using Apex.Ledger.Io;
 using Apex.Ledger.Services;
 using Apex.Desktop.Services;
 using Apex.Desktop.ViewModels;
+using Apex.Desktop.Views;
 using DomainLedger = Apex.Ledger.Domain.Ledger;
 using Path = System.IO.Path;
 using Xunit;
@@ -230,5 +232,54 @@ public sealed class Gstr3bZeroRatedNotesReviewTests : IDisposable
                 "T17 1077.78 / 180.00 T4+T5 1077.78 / 180.00", "9C 5R 0.00",
             ],
             Filed(c));
+    }
+
+    /// <summary>RM6 / RM7: on the GSTR-3B screen, reached by keys (Gateway &gt; GST Reports &gt; GSTR-3B), the two total rows
+    /// carry the 3.1(b) IGST. The export's 800.00 of net IGST moved from 3.1(a) to 3.1(b); it is still tax payable, so
+    /// "Total tax payable" and "Payable other than reverse charge" both read IGST 800.00 beside CGST / SGST 90.00.</summary>
+    [AvaloniaFact]
+    public void The_screen_totals_keep_the_zero_rated_IGST_payable()
+    {
+        var c = Seed();
+        var export = Post(c, VoucherBaseType.Sales, "Dubai Buyer", [], [("Consulting", 5_555.55m)], [("Consulting", 1800)], 5);
+        Post(c, VoucherBaseType.Sales, "Pune Buyer", [], [("Consulting", 1_000.01m)], [("Consulting", 1800)], 6);
+        LinkedNote(c, export, "Dubai Buyer", "Consulting", 1_111.11m, 1800, 9);
+        new CompanyStorage(_dir).Save(c);
+
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        var vm = new MainWindowViewModel(new CompanyStorage(_dir));
+        vm.ShowCompanySelect();
+        var bound = vm.Menu.Count + 2;
+        for (var i = 0; i < bound && vm.Company is null; i++)
+        {
+            if (vm.Menu[vm.SelectedIndex].Label == Book) vm.Menu[vm.SelectedIndex].Activate();
+            else vm.MoveDown();
+        }
+        Assert.NotNull(vm.Company);
+        var w = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
+        try
+        {
+            w.Show();
+            vm.ShowGateway();
+            KdKeys.Pump(w);
+            KdKeys.ArrowToAndEnter(w, vm, "GST Reports");
+            KdKeys.ArrowToAndEnter(w, vm, "GSTR-3B");
+            Assert.Equal(ReportKind.Gstr3b, vm.Reports!.Kind);
+            var rows = vm.Reports.Rows
+                .Where(r => r.Col1.StartsWith("(a) Outward", StringComparison.Ordinal)
+                    || r.Col1.StartsWith("(b) Outward", StringComparison.Ordinal)
+                    || r.Col1.StartsWith("Total tax payable", StringComparison.Ordinal)
+                    || r.Col1.StartsWith("Payable other than reverse charge", StringComparison.Ordinal))
+                .Select(r => $"{r.Col1.Split("  ")[0]}|{r.Col2}|{r.Col3}|{r.Col4}|{r.Col5}").ToArray();
+            Assert.Equal(
+                [
+                    "(a) Outward taxable supplies (other than zero rated, nil rated and exempted)|1,000.01|90.00|90.00|",
+                    "(b) Outward taxable supplies (zero rated)|4,444.44|||800.00",
+                    "Total tax payable||90.00|90.00|800.00",
+                    "Payable other than reverse charge||90.00|90.00|800.00",
+                ],
+                rows);
+        }
+        finally { w.Close(); }
     }
 }
