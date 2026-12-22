@@ -15,9 +15,11 @@ namespace Apex.Desktop.Tests;
 /// purchase item invoice takes the same path, <c>AcceptItemInvoiceAlteration</c>).
 /// <para>A PURCHASE item invoice is keyed through the real entry screen, posted, re-opened on a book loaded by a fresh
 /// store, edited so its GST legs change shape, and accepted; the reloaded voucher carries the new legs, the supplier's
-/// credit is the stock value plus the tax, and GSTR-3B's input tax is that tax.</para>
-/// <para>Mutation T1 (judge the drift on the EDITED screen — <c>ReDerivedTaxOnPostedRows</c> called on <c>this</c> rather
-/// than on <c>asPosted</c> in <c>AcceptItemInvoiceAlteration</c>, the shape of R10) reddens every row at the accept.</para>
+/// credit is the stock value plus the tax, and its bill carries that figure.</para>
+/// <para>Mutation T2 (re-derive the drift on the EDITED rows, party and date — a <c>Voucher</c> built from the screen's
+/// rows handed to <c>ReDerivedTaxOnPostedRows</c> in <c>AcceptItemInvoiceAlteration</c>, the pre-T2-213 check) reddens all
+/// four rows at the accept. Mutation T1 (<c>ReDerivedTaxOnPostedRows</c> on <c>this</c> rather than <c>asPosted</c>: the
+/// edited party and date, the posted rows) reddens the State and date rows only.</para>
 /// </summary>
 public sealed class PurchaseItemInvoiceLegShapeAlterationTests
 {
