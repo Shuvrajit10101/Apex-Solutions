@@ -6787,9 +6787,31 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // G-1: the party drives the Bill-wise gate (layer 3 — Maintain balances bill-by-bill), so the ACCOUNTING
         // path must recalc through its own routine too. Previously this always ran the item recalc, which in
         // accounting mode returns before the Accept gate and would have stamped the panel from an item total of ₹0.
+        // Wave 19 pd (T2-230 (2)): the import-of-goods box defaults from the party, as the vendor draws the annual
+        // computation's "Import of goods" row for "Registration type – Regular with party type set to SEZ or party country
+        // is other than India" (help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/, read by content
+        // 2026-12-22). A DEFAULT, not a rule: the box stays the operator's to untick, a box ticked by hand is never cleared
+        // here, and an alteration keeps what was posted.
+        if (ShowImportOfGoods && !IsAltering)
+        {
+            if (GstAnnualComputation.IsImportOfGoodsParty(value?.Ledger?.PartyGst))
+            {
+                IsImportOfGoods = true;
+                _importOfGoodsDefaulted = true;
+            }
+            else if (_importOfGoodsDefaulted)
+            {
+                IsImportOfGoods = false;
+                _importOfGoodsDefaulted = false;
+            }
+        }
         if (IsAccountingInvoice) RecalculateAccountingInvoice();
         else RecalculateItemInvoice();
     }
+
+    /// <summary>True while <see cref="IsImportOfGoods"/> holds the party's default rather than a tick by hand (T2-230 (2)).</summary>
+    private bool _importOfGoodsDefaulted;
+
     partial void OnSelectedStockLedgerChanged(DomainLedger? value) => RecalculateItemInvoice();
 
     /// <summary>

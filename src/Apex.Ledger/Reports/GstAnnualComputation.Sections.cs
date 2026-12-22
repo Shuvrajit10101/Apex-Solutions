@@ -496,6 +496,17 @@ public static partial class GstAnnualComputation
     }
 
     /// <summary>
+    /// Wave 19 pd (T2-230 (2)) — true for a supplier the vendor's annual computation treats as an import-of-goods source:
+    /// <i>"Registration type – Regular with party type set to SEZ or party country is other than India"</i>
+    /// (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, read by content 2026-12-22). The
+    /// country is read off the party's State code (96 / 99 "Other Countries"), the test the export rows already use. The
+    /// purchase screen defaults its import-of-goods box from it; the stored flag stays what every return reads.
+    /// </summary>
+    public static bool IsImportOfGoodsParty(PartyGstDetails? party) =>
+        party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez }
+        || GstReportSupport.IsOverseasStateCode(party?.StateCode);
+
+    /// <summary>
     /// Wave 19 pd (census 6.12, T2-212 (5)) — sets, or clears, a voucher's hand mark on the annual computation: if the
     /// voucher already carries <paramref name="mark"/> it is cleared (<see cref="GstAnnualOverride.None"/>); otherwise it is
     /// set, but only on a voucher with a conflict to accept or ignore — one the computation finds uncertain, or one already

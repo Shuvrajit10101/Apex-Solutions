@@ -307,6 +307,185 @@ public sealed class GstAnnualRule39AndExceptionListsTests : IDisposable
         Assert.Empty(RawMarks());
     }
 
+    // ======================================================================== T2-212 (6) — the liability adjustment
+
+    /// <summary>
+    /// 🔴 T2-212 (6) BY KEYS: Alt+J on the report → GST Liability Adjustment. "Increase of Tax Liability &amp; Input Tax
+    /// Credit" with "Import of services" (IGST 18.19 on 101.05) and then "Increase of Tax Liability" with "Purchase from
+    /// Unregistered dealer" (CGST / SGST 1.01) are picked on the REALISED combos and posted with Ctrl+A. On the reloaded book
+    /// GSTR-9 4G moves by both, Table 6 by the first only (as import of services), and the report's 4G row shows them when
+    /// Esc returns. A mixed IGST + CGST entry is refused on screen and posts nothing.
+    /// </summary>
+    [AvaloniaFact]
+    public void A_liability_adjustment_keyed_from_alt_j_moves_4g_and_table_6()
+    {
+        var before = Gstr9.Build(Reload(), FyFrom, FyTo, GstRegistration.PrimaryId);
+        var (vm, w) = OpenReport();
+        try
+        {
+            var summary = vm.Reports!;
+            KdKeys.Press(w, PhysicalKey.J, RawInputModifiers.Alt);
+            KdKeys.ArrowToAndEnter(w, vm, "GST Liability Adjustment");
+            Assert.Equal(Screen.RecordLiabilityAdjustment, vm.CurrentScreen);
+            var form = vm.RecordLiabilityAdjustment!;
+            ComboBox Box(string name) => w.GetVisualDescendants().OfType<ComboBox>()
+                .Single(c => c.Name == name && c.IsEffectivelyVisible);
+            Assert.Equal(["Increase of Tax Liability", "Increase of Tax Liability & Input Tax Credit"],
+                Box("LiabilityNatureBox").Items.Cast<string>().ToArray());
+            Assert.Equal(["Purchase under reverse charge", "Purchase from Unregistered dealer", "Import of services"],
+                Box("LiabilityAdditionalNatureBox").Items.Cast<string>().ToArray());
+
+            // A mixed entry is refused on screen.
+            form.IgstText = "1.00";
+            form.CgstText = "1.00";
+            var count = vm.Company!.Vouchers.Count;
+            KdKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.False(form.LastActionSucceeded);
+            Assert.Contains("not both", form.Message);
+            Assert.Equal(count, vm.Company.Vouchers.Count);
+
+            Box("LiabilityNatureBox").SelectedIndex = 1;
+            Box("LiabilityAdditionalNatureBox").SelectedIndex = 2;
+            KdKeys.Pump(w);
+            Assert.Contains(w.GetVisualDescendants().OfType<TextBlock>(), t => t.IsEffectivelyVisible
+                && t.Text == "Increase of Tax Liability & Input Tax Credit  >  Import of services");
+            form.CgstText = string.Empty;
+            form.IgstText = "18.19";
+            form.TaxableText = "101.05";
+            form.ReferenceText = "Cloud invoice 9";
+            KdKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(form.LastActionSucceeded, form.Message);
+
+            Box("LiabilityNatureBox").SelectedIndex = 0;
+            Box("LiabilityAdditionalNatureBox").SelectedIndex = 1;
+            KdKeys.Pump(w);
+            Assert.True(form.TakesCounterpart);
+            form.SelectedCounterpart = form.CounterpartOptions.Single(l => l.Name == "Head Office Account");
+            form.CgstText = "1.01";
+            form.SgstText = "1.01";
+            KdKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(form.LastActionSucceeded, form.Message);
+            KdKeys.Press(w, PhysicalKey.Escape);
+
+            Assert.Same(summary, vm.Reports);
+            var row = Row(summary, GstAnnualComputation.CaptionOf(GstAnnualSection.InwardReverseCharge));
+            Assert.Equal(IndianFormat.Amount(before.Table4RcmIgst.Amount + 18.19m), row.Col3);
+            Assert.Equal(IndianFormat.Amount(before.Table4RcmCgst.Amount + 1.01m), row.Col4);
+        }
+        finally { w.Close(); }
+
+        var c = Reload();
+        var after = Gstr9.Build(c, FyFrom, FyTo, GstRegistration.PrimaryId);
+        Assert.Equal(before.Table4RcmIgst.Amount + 18.19m, after.Table4RcmIgst.Amount);
+        Assert.Equal(before.Table4RcmCgst.Amount + 1.01m, after.Table4RcmCgst.Amount);
+        Assert.Equal(before.Table4RcmSgst.Amount + 1.01m, after.Table4RcmSgst.Amount);
+        Assert.Equal(before.Table6Igst.Amount + 18.19m, after.Table6Igst.Amount);
+        Assert.Equal(before.Table6Cgst.Amount, after.Table6Cgst.Amount);
+        var imports = GstAnnualComputation.Select(
+            GstAnnualComputation.Contributions(c, FyFrom, FyTo, GstRegistration.PrimaryId, GstAnnualSection.ItcAvailed),
+            GstAnnualCategory.ImportOfServices, null, null);
+        Assert.Contains(imports, x => x.Figures.Igst.Amount == 18.19m);
+        var liabilityOnly = c.Vouchers.Single(v => v.Narration is { } n && n.Contains("Purchase from Unregistered dealer"));
+        Assert.Equal("Head Office Account", c.FindLedger(liabilityOnly.Lines.Single(l => l.Side == DrCr.Debit).LedgerId)!.Name);
+        Assert.All(liabilityOnly.Lines.Where(l => l.Gst is not null), l => Assert.True(l.Gst!.IsReverseCharge));
+    }
+
+    // ======================================================================== T2-230 (2) and (4)
+
+    /// <summary>T2-230 (2): on a GST Purchase the import-of-goods box on the REALISED band ticks itself when the party's
+    /// country is other than India, unticks when a domestic party replaces it, and the posted flag is read back off a fresh
+    /// store.</summary>
+    [AvaloniaFact]
+    public void The_import_box_defaults_from_an_overseas_party_and_is_stored()
+    {
+        var seed = Reload();
+        var overseas = new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), "Dubai Supplier", seed.FindGroupByName("Sundry Creditors")!.Id,
+            Money.Zero, false)
+        { PartyGst = new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "96" } };
+        seed.AddLedger(overseas);
+        new CompanyStorage(_dir).Save(seed);
+
+        SqliteConnection.ClearAllPools();
+        var vm = new MainWindowViewModel(new CompanyStorage(_dir));
+        vm.ShowCompanySelect();
+        for (var i = 0; i < vm.Menu.Count + 2 && vm.Company is null; i++)
+        {
+            if (vm.Menu[vm.SelectedIndex].Label == Name) vm.Menu[vm.SelectedIndex].Activate();
+            else vm.MoveDown();
+        }
+        var w = new MainWindow { DataContext = vm, Width = 1440, Height = 900 };
+        w.Show();
+        try
+        {
+            vm.OpenVoucher(VoucherBaseType.Purchase);
+            KdKeys.Pump(w);
+            var entry = vm.VoucherEntry!;
+            if (!entry.IsItemInvoice) { entry.ChangeMode(); KdKeys.Pump(w); }
+            var box = w.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Name == "ImportOfGoodsBox");
+            Assert.True(box.IsEffectivelyVisible);
+            Assert.False(box.IsChecked);
+            entry.SelectedParty = entry.Parties.Single(p => p.Ledger?.Name == "Dubai Supplier");
+            KdKeys.Pump(w);
+            Assert.True(box.IsChecked, "The box did not default from a party whose country is other than India.");
+            entry.SelectedParty = entry.Parties.Single(p => p.Ledger?.Name == "Nashik Vendor");
+            KdKeys.Pump(w);
+            Assert.False(box.IsChecked, "A domestic party kept the overseas party's default.");
+            entry.SelectedParty = entry.Parties.Single(p => p.Ledger?.Name == "Dubai Supplier");
+            KdKeys.Pump(w);
+            Assert.True(box.IsChecked);
+
+            for (var i = 0; i < 4 && (entry.IsItemInvoice || entry.IsAccountingInvoice); i++) { entry.ChangeMode(); KdKeys.Pump(w); }
+            var company = vm.Company!;
+            entry.Lines[0].SelectedLedger = company.FindLedgerByName("Purchases") ?? company.Ledgers.First(l =>
+                company.FindGroup(l.GroupId)?.Name == "Purchase Accounts");
+            entry.Lines[0].Side = DrCr.Debit;
+            entry.Lines[0].AmountText = "432.10";
+            entry.Lines[1].SelectedLedger = company.FindLedgerByName("Dubai Supplier");
+            entry.Lines[1].Side = DrCr.Credit;
+            entry.Lines[1].AmountText = "432.10";
+            entry.Narration = "Import default by party";
+            KdKeys.Press(w, PhysicalKey.A, RawInputModifiers.Control);
+            if (company.Vouchers.All(v => v.Narration != "Import default by party")) KdKeys.Press(w, PhysicalKey.Y);
+            Assert.True(company.Vouchers.Any(v => v.Narration == "Import default by party"),
+                $"not posted: screen={vm.CurrentScreen} message={entry.Message} mode={entry.Mode}");
+        }
+        finally { w.Close(); }
+
+        Assert.True(Reload().Vouchers.Single(v => v.Narration == "Import default by party").IsImportOfGoods);
+    }
+
+    /// <summary>T2-230 (4): the GSTR-9 screen, reached by keys, draws 4D, then 4E, then 4F — the form's order — on a reloaded
+    /// book with an SEZ supply and an unadjusted advance.</summary>
+    [AvaloniaFact]
+    public void The_gstr9_screen_draws_4d_before_4f()
+    {
+        var c = Reload();
+        c.FindLedgerByName("Surat Buyer")!.PartyGst!.PartyType = GstPartyType.Sez;
+        var bank = new Apex.Ledger.Domain.Ledger(Guid.NewGuid(), "Advance Bank", c.FindGroupByName("Bank Accounts")!.Id, Money.Zero, true);
+        c.AddLedger(bank);
+        var pune = c.FindLedgerByName("Pune Buyer")!;
+        var receiptId = Guid.NewGuid();
+        var posting = new AdvanceReceiptService(c).BuildAdvanceReceipt(receiptId, true, new Money(2_345.67m), 1800, false, Maharashtra);
+        var gross = 2_345.67m + posting.AdvanceTax.Amount;
+        new LedgerService(c).Post(new Voucher(receiptId, c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Receipt).Id,
+            new DateOnly(2025, 10, 20),
+            new EntryLine[] { new(bank.Id, new Money(gross), DrCr.Debit), new(pune.Id, new Money(gross), DrCr.Credit) }
+                .Concat(posting.TaxLines).ToList(), partyId: pune.Id));
+        new CompanyStorage(_dir).Save(c);
+
+        var (vm, w) = OpenCompany();
+        try
+        {
+            KdKeys.ArrowToAndEnter(w, vm, "GSTR-9");
+            var labels = vm.Reports!.PayrollRows.Select(r => r.Cells[0].Text).ToList();
+            var d = labels.FindIndex(l => l.StartsWith("4D ", StringComparison.Ordinal));
+            var f = labels.FindIndex(l => l.StartsWith("4F ", StringComparison.Ordinal));
+            Assert.True(d >= 0 && f >= 0, string.Join(" / ", labels));
+            Assert.True(d < f, $"4D at {d} is drawn after 4F at {f}.");
+        }
+        finally { w.Close(); }
+    }
+
     private string[] RawMarks()
     {
         SqliteConnection.ClearAllPools();
