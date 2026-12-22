@@ -1819,6 +1819,11 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // exactly as it does on a fresh Payment / Receipt / Contra; the vendor names no limit on the changes.
         if (IsAlteringInPlace && !_alteringPostedAsSingleEntry) return;
 
+        // Wave 19 pc review R1: nor on a conversion whose memorandum lines cannot be put in Single Entry order without
+        // reversing one (see PrepareConversionSingleEntry). The view stays a pure view switch, as L1-02's is, and the
+        // conversion is refused from it by name (MemorandumConversionRefusal).
+        if (_conversionSingleEntryUnstamped) return;
+
         if (_syncingSingleEntry) return;
         _syncingSingleEntry = true;
         try
@@ -1841,6 +1846,42 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     /// <summary>Re-entrancy guard: stamping a side/amount raises change notifications that re-enter Recalculate.</summary>
     private bool _syncingSingleEntry;
+
+    /// <summary>
+    /// Wave 19 pc review R1 — true while a memorandum CONVERSION screen is in Single Entry and its keyed lines could
+    /// not be put in Single Entry order without reversing one. <see cref="SyncSingleEntrySides"/> does not stamp while
+    /// it is set, and <see cref="MemorandumConversionRefusal"/> refuses the conversion from that view by name.
+    /// </summary>
+    private bool _conversionSingleEntryUnstamped;
+
+    /// <summary>
+    /// 🔴 Wave 19 pc review R1 — the Single Entry stamp makes line 0 the Account and puts EVERY other line on the
+    /// opposite side. A memorandum arrives on the conversion screen already keyed on the Dr/Cr grid, usually debit
+    /// first (Dr Travel / Cr Petty Cash), so one Ctrl+H into Single Entry on a Payment made Travel the Account and
+    /// posted Dr Petty Cash / Cr Travel — cash UP on a payment, an expense credited — under a question naming the same
+    /// total either way (measured by the reviewer on a reloaded book). That is finding L1-02's defect, whose guard the
+    /// conversion route had lifted. Called on every mode change, before the stamp can run: on a conversion entering
+    /// Single Entry, the ONE keyed line already on the Account's side is moved to the top, so the stamp reverses
+    /// nothing; when there is no such single line (two cash lines, say), the stamp is withheld instead.
+    /// </summary>
+    private void PrepareConversionSingleEntry()
+    {
+        _conversionSingleEntryUnstamped = false;
+        if (!IsSingleEntry || !IsConvertingMemorandum) return;
+
+        bool InOrder() => Lines.Select((l, i) => (l, i)).All(x =>
+            x.l.IsBlank || x.l.Side == (x.i == 0 ? SingleEntryAccountSide : SingleEntryParticularsSide));
+        if (InOrder()) return;
+
+        var onAccountSide = Lines.Where(l => !l.IsBlank && l.Side == SingleEntryAccountSide).ToList();
+        if (onAccountSide.Count == 1)
+        {
+            // Polarity already holds once it is on top: the move itself can only re-stamp what is already right.
+            if (Lines.IndexOf(onAccountSide[0]) is var from and > 0) Lines.Move(from, 0);
+            if (InOrder()) return;
+        }
+        _conversionSingleEntryUnstamped = true;
+    }
 
     /// <summary>Removes a line (keeping a minimum of two); recomputes the balance.</summary>
     public void RemoveLine(VoucherLineViewModel line)
@@ -3652,6 +3693,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                      + "complete yet — it needs its party and at least one complete line. Nothing was converted.";
             return null;
         }
+
+        // Wave 19 pc review R1: Single Entry has ONE Account line; a memorandum with more than one line on the Account's
+        // side cannot be shown in it without reversing a line, so the stamp was withheld and the conversion is refused.
+        if (IsSingleEntry && _conversionSingleEntryUnstamped)
+            return $"This memorandum does not have exactly one {(SingleEntryAccountSide == DrCr.Credit ? "Cr" : "Dr")} line, so it "
+                 + "has no single Account for Single Entry. Press Ctrl+H back to As Voucher to convert it to "
+                 + $"{target.Name}. Nothing was converted.";
 
         if (HeaderNarrationOrphanedByModeError() is { } orphaned) return orphaned;
         if (PlainGridRefusal() is { } gridRefusal) return gridRefusal;
@@ -6940,6 +6988,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     partial void OnModeChanged(VoucherEntryMode value)
     {
+        // Wave 19 pc review R1 — FIRST, before anything below can re-enter the Single Entry stamp.
+        PrepareConversionSingleEntry();
+
         // Leaving accounting mode must not leave its band behind. ItemsTotalText / the GST texts / PartyTotalText /
         // DerivedSummary are SHARED with the item path, and the plain As-Voucher branch of Recalculate() writes none
         // of them — so without this the service invoice's CGST 450.00 and "Cr Services …" summary survived a Ctrl+H
