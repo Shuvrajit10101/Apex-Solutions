@@ -153,7 +153,9 @@ public sealed class NbOutstandingsLedgerKeyTests : IDisposable
             KdKeys.Press(w, PhysicalKey.F12);
             var note = NoteText(w);
             Assert.NotNull(note);                                                      // N8 reddens here
-            Assert.StartsWith("3 post-dated vouchers on this book are dated on or before this report's date ("
+            // Wave 19 pc (T2-232 (4)): Zeta's own TWO post-dated vouchers (days 100 and 102), not the book's three —
+            // Alpha's day-101 receipt is not on this report. Mutation P16 (drop the ledger filter) reddens here.
+            Assert.StartsWith("2 post-dated vouchers for this report's ledgers are dated on or before this report's date ("
                 + ApexDate.Format(_book.S.AddDays(102)) + ")", note, StringComparison.Ordinal);
             Assert.EndsWith("press F2 and set a date before " + ApexDate.Format(_book.S.AddDays(100)) + ".", note,
                 StringComparison.Ordinal);
@@ -163,6 +165,39 @@ public sealed class NbOutstandingsLedgerKeyTests : IDisposable
             KdKeys.Press(w, PhysicalKey.F2);
             vm.ReportConfig!.AsOfText = ApexDate.Format(_book.AsOf);
             Apply(w, vm);
+            KdKeys.Press(w, PhysicalKey.F12);
+            Assert.Null(NoteText(w));
+        }
+        finally { w.Close(); }
+    }
+
+    /// <summary>
+    /// Wave 19 pc (<c>T2-232</c> (4), IV-603): the note is the PARTY's. Ledger Outstandings for Alpha Mart, whose one
+    /// post-dated voucher is the day-101 receipt: F12 says ONE post-dated voucher and names day 101 as the date to set
+    /// before — not the book's three and not Zeta's day 100. Dollar Buyer, who has none, gets no note at all.
+    /// <para>Mutation P16 (drop the ledger filter in <c>PostDatedAsOfNote</c>) reddens it.</para>
+    /// </summary>
+    [AvaloniaFact]
+    public void F12_counts_only_this_partys_post_dated_vouchers()
+    {
+        var (w, vm) = _book.OpenInWindow();
+        try
+        {
+            OpenLedgerOutstandings(w, vm, "Alpha Mart");
+            KdKeys.Press(w, PhysicalKey.F12);
+            var note = NoteText(w);
+            Assert.NotNull(note);
+            Assert.StartsWith("1 post-dated voucher for this report's ledgers is dated on or before", note, StringComparison.Ordinal);
+            Assert.EndsWith("press F2 and set a date before " + ApexDate.Format(_book.S.AddDays(101)) + ".", note,
+                StringComparison.Ordinal);
+            KdKeys.Press(w, PhysicalKey.Escape);
+        }
+        finally { w.Close(); }
+
+        (w, vm) = _book.OpenInWindow();
+        try
+        {
+            OpenLedgerOutstandings(w, vm, "Dollar Buyer");
             KdKeys.Press(w, PhysicalKey.F12);
             Assert.Null(NoteText(w));
         }
