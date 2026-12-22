@@ -226,7 +226,7 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
 
     /// <summary>The shapes the main book does not hold, on their own reloaded book: an import of services and an inter-State
     /// reverse charge (the two ITC rows and the Inter-State supply type), an outward reverse-charge supply and a taxed
-    /// advance (uncertain, each with its reason), and an invoice whose freight tax is on no HSN/SAC row (incomplete).</summary>
+    /// advance (uncertain, each with its reason), and an invoice whose freight ledger declares no SAC (incomplete).</summary>
     [Fact]
     public void Import_of_services_inter_state_reverse_charge_advance_and_part_taxed_hsn_stand_where_they_should()
     {
@@ -274,7 +274,8 @@ public sealed class GstAnnualComputationSectionsTests : IDisposable
         Post(VoucherBaseType.Sales, new DateOnly(2025, 11, 5), pune, new EntryLine[]
         {
             new(pune.Id, new Money(450.09m + tax.TotalTax.Amount), DrCr.Debit), new(L("Goods Sales").Id, new Money(400.04m), DrCr.Credit),
-            new(Add("Freight Out", "Indirect Incomes", false, Sac("996511", 500)).Id, new Money(50.05m), DrCr.Credit),
+            // No GST block on the ledger: one that declares a SAC has its own row since wave 18 (T2-210).
+            new(Add("Freight Out", "Indirect Incomes", false).Id, new Money(50.05m), DrCr.Credit),
         }.Concat(tax.TaxLines), [new(c.StockItems.Single(i => i.Name == "Widget Std").Id, c.MainLocation!.Id, 1m, new Money(400.04m))]);
         new CompanyStorage(_dir).Save(c);
 

@@ -434,9 +434,14 @@ public static partial class GstAnnualComputation
             .Where(l => l.Gst is { Adjustment: null } g && g.TaxHead != GstTaxHead.Cess
                 && company.FindLedger(l.LedgerId)?.GstClassification is not { IsReverseCharge: true })
             .Sum(l => l.Amount.Amount);
-        return onSummary == posted
-            ? (GstAnnualHsnStatus.Included, string.Empty)
-            : (GstAnnualHsnStatus.Incomplete, "Part of the tax is not on the HSN/SAC summary");
+        if (onSummary != posted) return (GstAnnualHsnStatus.Incomplete, "Part of the tax is not on the HSN/SAC summary");
+        // T2-210: the VALUE too. A service ledger at the items' own rate used to leave every rupee of tax on the item rows and
+        // its own value nowhere, and read as included. What is left here is a service ledger that bore no GST at all.
+        if (v.HasInventoryLines
+            && Math.Abs(rows.Sum(r => r.TaxableValue.Amount)) != v.InventoryLinesValue.Amount
+                + ItemInvoiceTaxSplit.ServiceLedgerLegs(company, v).Sum(l => l.Value))
+            return (GstAnnualHsnStatus.Incomplete, "Part of the value is not on the HSN/SAC summary");
+        return (GstAnnualHsnStatus.Included, string.Empty);
     }
 
     private static (GstAnnualVoucherStatus, string) StandingOfAVoucherNoFigureReads(
@@ -506,15 +511,18 @@ public static partial class GstAnnualComputation
             foreach (var il in v.InventoryLines)
                 if (untaxed || GstReportSupport.IsNonTaxableStockLine(company, v, valueLedger, il))
                     Add(Labelled(company.FindStockItem(il.StockItemId), valueLedger), il.Value.Amount);
+            foreach (var (ledger, value) in ItemInvoiceTaxSplit.ExemptServiceLegs(company, v)) Add(ServiceLabel(ledger), value);
         }
         else
         {
             foreach (var (ledger, value, _) in Gstr1.ServiceLegs(company, v))
                 if (Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
-                    Add(ledger.SalesPurchaseGst is { IsTaxable: false } block
-                        ? UntaxedCategoryOf(GstService.RateResolution.NonTaxable(block.Taxability))
-                        : Labelled(null, ledger), value);
+                    Add(ServiceLabel(ledger), value);
         }
+
+        GstAnnualCategory ServiceLabel(Domain.Ledger ledger) => ledger.SalesPurchaseGst is { IsTaxable: false } block
+            ? UntaxedCategoryOf(GstService.RateResolution.NonTaxable(block.Taxability))
+            : Labelled(null, ledger);
         if (total != 0m) Add(GstAnnualCategory.UntaxedRateNotResolved, total);
         return parts.Where(p => p.Value != 0m).Select(p => (p.Key, p.Value)).ToList();
     }
@@ -572,16 +580,9 @@ public static partial class GstAnnualComputation
     /// The place of supply of an outward document, judged from the State of the registration that ISSUED it: the party's
     /// recorded State where the posted tax agrees with it; that registration's own State where CGST and SGST were posted
     /// against an out-of-State party, or the party has no State; and nothing where IGST was posted but the party's State is
-    /// the registration's own. It is <c>GstReportSupport.IssuedPlaceOfSupply</c>'s ladder, which compares with the
-    /// company's FIRST registration's State and so gives a branch's local sale the head office's State (IV-520).
+    /// the registration's own. Wave 18 (T2-209, IV-538): GSTR-1's own rule, which now reads the issuing registration's
+    /// State too, so the two cannot name different States for one document.
     /// </summary>
-    private static string PlaceOfSupplyOf(Company company, Voucher v)
-    {
-        static bool Statable(string? code) => IndianState.IsValidCode(code) || GstReportSupport.IsOverseasStateCode(code);
-        var home = company.Gst?.FindRegistration(GstReportSupport.RegistrationOf(v))?.StateCode ?? company.Gst?.HomeStateCode;
-        var party = PartyGstOf(company, v)?.StateCode;
-        var posted = GstReportSupport.PostedForwardRouting(v);
-        if (Statable(party) && (posted is null || home is null || posted == (party != home))) return party!;
-        return posted is true || !Statable(home) ? string.Empty : home!;
-    }
+    private static string PlaceOfSupplyOf(Company company, Voucher v) =>
+        GstReportSupport.IssuedPlaceOfSupply(company, v) ?? string.Empty;
 }

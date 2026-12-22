@@ -1,0 +1,145 @@
+using Apex.Ledger.Domain;
+using Apex.Ledger.Services;
+
+namespace Apex.Ledger.Reports;
+
+/// <summary>
+/// <b>Which lines of an item invoice belong to which posted rate group</b> — the one rule GSTR-1 Table 12 (and so GSTR-9
+/// Tables 17/18), INV-01 and EWB-01 read (wave 18, track na; T2-208, T2-210; IV-540, IV-541). A voucher stores its tax
+/// per rate group, not per line, so each reader has to put the lines back; they used to put <b>every</b> line of a
+/// one-rate invoice in the one group, and no service ledger in any.
+///
+/// <para><b>A line TAXABLE AT 0% is in no posted group.</b> <c>GstService</c> writes no tax leg for a zero amount, so the
+/// line gave nothing to the posted taxable value and takes no share of the tax. It is not exempt either
+/// (<see cref="GstReportSupport.IsNonTaxableStockLine"/> stays false for it); its value is reported at rate 0.</para>
+///
+/// <para><b>A service ledger beside the stock is in a group when the posted taxable value says so.</b> The group's taxable
+/// value is a posted fact: if it equals the group's stock plus the ledger, the ledger was taxed there; if it equals the
+/// stock alone, the ledger bore no tax and is on no table of the return, so listing it here would take Table 17 away from
+/// Tables 4 and 5.</para>
+///
+/// <para>The same fact settles a master edited after posting: an item since made 0% is kept in the group when only its
+/// value makes the posted figure come out. Where nothing adds up the masters as they stand decide, and an invoice whose
+/// every line now reads 0% keeps its posted tax on those lines rather than on none.</para>
+/// </summary>
+public static class ItemInvoiceTaxSplit
+{
+    /// <summary>A service ledger posted beside the stock lines.</summary>
+    /// <param name="Rate">The posted rate group it was taxed in; 0 for one taxable at 0%; <c>null</c> for an exempt, nil-rated
+    /// or non-GST one.</param>
+    public readonly record struct ServiceLeg(Domain.Ledger Ledger, decimal Value, int? Rate);
+
+    /// <param name="ZeroRated">The stock lines taxable at 0%: members of no posted group.</param>
+    /// <param name="ServiceLegs">The service ledgers the return carries, in voucher order.</param>
+    public sealed record Result(IReadOnlySet<VoucherInventoryLine> ZeroRated, IReadOnlyList<ServiceLeg> ServiceLegs);
+
+    /// <summary>Splits an item invoice that posted tax.</summary>
+    /// <param name="valueLedger">From <see cref="GstReportSupport.BucketingValueLedger"/>.</param>
+    /// <param name="posted">Each posted rate group's integrated rate and taxable value.</param>
+    public static Result Of(
+        Company company, Voucher voucher, Domain.Ledger? valueLedger, IReadOnlyList<(int Rate, decimal Taxable)> posted)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(voucher);
+        ArgumentNullException.ThrowIfNull(posted);
+
+        var taxable = voucher.InventoryLines
+            .Where(l => !GstReportSupport.IsNonTaxableStockLine(company, voucher, valueLedger, l)).ToList();
+        var zero = taxable.Where(l => GstReportSupport.IsTaxableAtZero(
+            company, voucher, company.FindStockItem(l.StockItemId), valueLedger)).ToHashSet();
+
+        var legs = new List<ServiceLeg>();
+        var taxed = new List<(int Index, Domain.Ledger Ledger, decimal Value, int Rate)>();
+        foreach (var (ledger, value) in ServiceLedgerLegs(company, voucher))
+        {
+            if (Gstr1.IsNonTaxableServiceLedger(company, voucher, ledger)) legs.Add(new(ledger, value, null));
+            else if (GstReportSupport.IsTaxableAtZero(company, voucher, null, ledger)) legs.Add(new(ledger, value, 0));
+            else
+            {
+                taxed.Add((legs.Count, ledger, value, GstReportSupport.BucketingRateOf(company, voucher, null, ledger)));
+                legs.Add(default);
+            }
+        }
+
+        var inGroup = new Dictionary<int, int>();   // index in legs => posted rate
+        var zeroInGroup = false;
+        if (posted.Count == 1)
+        {
+            var (rate, value) = posted[0];
+            var stock = taxable.Where(l => !zero.Contains(l)).Sum(l => l.Value.Amount);
+            var zeroValue = zero.Sum(l => l.Value.Amount);
+            var sameRate = taxed.Where(l => l.Rate == rate).ToList();
+            List<(int Index, Domain.Ledger Ledger, decimal Value, int Rate)>[] choices = [sameRate, taxed, []];
+
+            var found = false;
+            foreach (var withZero in new[] { false, true })
+                foreach (var choice in choices)
+                {
+                    if (found || stock + (withZero ? zeroValue : 0m) + choice.Sum(l => l.Value) != value) continue;
+                    found = true;
+                    zeroInGroup = withZero;
+                    foreach (var leg in choice) inGroup[leg.Index] = rate;
+                }
+            if (!found && taxable.Count == zero.Count)   // nothing adds up, and no stock line is left to bear the tax
+            {
+                zeroInGroup = sameRate.Count == 0 && zero.Count > 0;
+                if (!zeroInGroup)
+                    foreach (var leg in sameRate.Count > 0 ? sameRate : taxed) inGroup[leg.Index] = rate;
+            }
+        }
+        else
+        {
+            foreach (var (rate, value) in posted)
+            {
+                var members = taxed.Where(l => l.Rate == rate).ToList();
+                if (members.Count == 0) continue;
+                var stock = taxable.Where(l => GstReportSupport.BucketingRateOf(
+                    company, voucher, company.FindStockItem(l.StockItemId), valueLedger) == rate).Sum(l => l.Value.Amount);
+                if (stock == 0m || stock + members.Sum(l => l.Value) == value)
+                    foreach (var leg in members) inGroup[leg.Index] = rate;
+            }
+        }
+
+        foreach (var leg in taxed)
+            if (inGroup.TryGetValue(leg.Index, out var rate)) legs[leg.Index] = new(leg.Ledger, leg.Value, rate);
+        return new Result(
+            zeroInGroup ? new HashSet<VoucherInventoryLine>() : zero,
+            legs.Where(l => l.Ledger is not null).ToList());
+    }
+
+    /// <summary>The exempt, nil-rated and non-GST service ledgers on an item invoice, whether or not it posted tax: their value
+    /// belongs to the exempt bucket (GSTR-1), 3.1(c) (GSTR-3B) and Table 5 (GSTR-9), as an accounting invoice's does.</summary>
+    public static IEnumerable<(Domain.Ledger Ledger, decimal Value)> ExemptServiceLegs(Company company, Voucher voucher) =>
+        ServiceLedgerLegs(company, voucher).Where(l => Gstr1.IsNonTaxableServiceLedger(company, voucher, l.Ledger));
+
+    /// <summary>
+    /// Every service ledger on an item invoice: <see cref="Gstr1.ServiceLegs"/> on the side that adds to the document, less the
+    /// ledgers that carry the stock itself (the pairing invariant's own test, <c>VoucherValidator</c>). Empty for a voucher
+    /// with no stock lines, whose service legs the accounting-invoice path reads.
+    /// </summary>
+    public static IEnumerable<(Domain.Ledger Ledger, decimal Value)> ServiceLedgerLegs(Company company, Voucher voucher)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(voucher);
+        if (!voucher.HasInventoryLines) yield break;
+        var natural = Gstr1.NaturalServiceLegSide(company, voucher);
+        foreach (var (ledger, value, side) in Gstr1.ServiceLegs(company, voucher))
+            if (side == natural && !IsStockLeg(company, ledger))
+                yield return (ledger, value);
+    }
+
+    /// <summary>Whether a ledger carries an item invoice's stock value: under Sales Accounts, Purchase Accounts or
+    /// Stock-in-Hand.</summary>
+    internal static bool IsStockLeg(Company company, Domain.Ledger ledger)
+    {
+        try
+        {
+            return VoucherValidator.IsStockLegLedger(ledger, company, isPurchaseSide: false)
+                || VoucherValidator.IsStockLegLedger(ledger, company, isPurchaseSide: true);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;   // a cyclic chart says nothing about the ledger
+        }
+    }
+}

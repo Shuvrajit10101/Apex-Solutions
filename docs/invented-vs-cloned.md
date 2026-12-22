@@ -5409,6 +5409,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 ### IV-500 · **Alteration does not add, drop or restate a TCS collection** (wave 17, track ma, T2-11)
 
+> 🟢 **SUPERSEDED 2026-12-20 (wave 18, track `nc`, T2-214): see IV-560.** The test named below is now `Alteration_keeps_a_tcs_collection_and_does_not_acquire_one`.
+
 | | |
 |---|---|
 | **Severity** | **MEDIUM. Class: ours where the vendor is silent. Area: VCH / TCS.** |
@@ -5418,6 +5420,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 ### IV-501 · **A sales accounting invoice re-opens on its Particulars grid; a purchase one is still refused** (wave 17, track ma, T2-199)
 
+> 🟢 **THE PURCHASE HALF IS SUPERSEDED 2026-12-20 (wave 18, track `nc`, T2-214): see IV-558.**
+
 | | |
 |---|---|
 | **Severity** | **MEDIUM. Class: the sales half follows the vendor; the purchase half is an open gap. Area: VCH.** |
@@ -5426,6 +5430,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Tests** | `SalesAccountingInvoiceAlterationTests`; the purchase refusal is `VoucherAlterRefusalTests.A_Purchase_accounting_invoice_is_refused_with_its_own_message`. |
 
 ### IV-502 · **An alteration that changes which GST legs an invoice has is refused** (wave 17, track ma review, T2-11, T2-199)
+
+> 🟢 **SUPERSEDED 2026-12-20 (wave 18, track `nc`, T2-213): see IV-561.** The tests named below were replaced by the ones named there.
 
 | | |
 |---|---|
@@ -5553,7 +5559,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW here. 🔴 It exposes a filed-field defect elsewhere, not fixed by this track. Area: GST.** |
 | **What TallyPrime does** | A place of supply or supply-type breakup from any Liability category. The page does not say which category gets which. |
-| **What we ship** | Below the months of a section or category: for **4** and **5** one row per **place of supply** (State code and name), for **4G** one row per **supply type** (inter-State / intra-State, read from the tax posted). Each opens its vouchers for the year. The split between the two is ours. **The State compared with is the issuing registration's own.** `GstReportSupport.IssuedPlaceOfSupply`, which GSTR-1 and the printed invoice use, compares with the company's FIRST registration's State; measured on the base commit with this book, the Gujarat branch's local invoice (CGST and SGST, buyer in Gujarat) is filed in its GSTR-1 B2B rows with place of supply **27** (Maharashtra). That reader is not changed here; it needs its own entry. |
+| **What we ship** | Below the months of a section or category: for **4** and **5** one row per **place of supply** (State code and name), for **4G** one row per **supply type** (inter-State / intra-State, read from the tax posted). Each opens its vouchers for the year. The split between the two is ours. **The State compared with is the issuing registration's own.** `GstReportSupport.IssuedPlaceOfSupply`, which GSTR-1 and the printed invoice use, compares with the company's FIRST registration's State; measured on the base commit with this book, the Gujarat branch's local invoice (CGST and SGST, buyer in Gujarat) is filed in its GSTR-1 B2B rows with place of supply **27** (Maharashtra). That reader is not changed here; it needs its own entry. **CLOSED 2026-12-20 by `IV-538` (wave 18):** the two now share one rule. |
 | **Tests** | `Breakup_rows_name_the_place_of_supply_from_the_issuing_registrations_state` (M3); `A_category_drills_to_months_place_of_supply_and_vouchers_by_keys` (M13, M16). |
 
 ### IV-521 · **Table 7 shows its tax heads and drills by rule to the voucher** (wave 17, track mc — T2-200 (4))
@@ -5598,7 +5604,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM for the first point (a filed return omits it), LOW for the rest. Class: known gaps. Area: GST.** |
 | **What TallyPrime does** | Advances on which tax was paid but no invoice was issued, and outward supplies subject to reverse charge, are rows of the report. |
-| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track). (7) On a printed page a long category caption is cut to the column's width. |
+| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track); **closed 2026-12-20 by `IV-541` (wave 18)**. (7) On a printed page a long category caption is cut to the column's width. |
 | **Tests** | n/a (record). |
 
 ## 2BA. ADDED 2026-12-20 — WAVE 17 TRACK `md`: THE COLUMNAR OPTIONS STEP (census 4.17, T2-198), THE REPORT HIGHLIGHT ON EVERY REPORT (T2-195), E-WAY RESIDUALS (T2-202), THE POST-DATED MEMO IN THE ENGINE (T2-204) (IV-528..IV-532)
@@ -5759,6 +5765,127 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Alt+G over the Columnar options step (or the bare-C convert chooser) took the caret into Go To's search box; closing Go To (Esc, or Alt+G again) left nothing focused, so typed letters were lost. `MainWindow.RestoreOverlayCaretAfterGoTo` puts the caret back into the step's account box (or the chooser's amount box) whenever Go To closes with one of them still up. |
 | **Tests** | `NbColumnarGoToCaretTests.Alt_G_then_Esc_over_the_account_line_puts_the_caret_back_in_the_account_box`, `Alt_G_pressed_twice_…`. Mutations N9 (Esc arm) and N9b (Alt+G arm) each redden. |
 
+## 2BD. ADDED 2026-12-20 — WAVE 18 TRACK `nc`: ALTERING A PURCHASE ACCOUNTING INVOICE, A SALE CARRYING TCS, AND THE GST LEGS OF ANY INVOICE (T2-214, T2-199, T2-213; census 11.13, 11.9, 5.1), AND TDS COUNTED TWICE ON FORM 26Q (IV-558..IV-563)
+
+> **This track's block is IV-558..IV-567**, assigned by the wave-18 build task. IV-558..IV-563 are used. No schema change.
+>
+> **Vendor ground** (TallyPrime), opened BY CONTENT 2026-12-20: `help.tallysolutions.com/manage-receivables-outstanding-tally/`
+> (last updated December 16, 2026). In the Bills Receivable, Payables and Ledger-wise sections: "Press **Enter** on the
+> transaction details to view the voucher in alteration mode." The page names no voucher type that is excluded. It says
+> nothing about how TDS, reverse charge, TCS, a self-invoice or a moved rate is treated in alteration. Those parts are ours.
+
+### IV-558 · **A purchase accounting invoice opens in alteration; its TDS and reverse-charge legs are worked out again from the rows** (wave 18, track nc, T2-214, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: the opening follows the vendor; the re-derivation is ours where the vendor is silent. Area: VCH. Supersedes the purchase half of IV-501.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode from a bill under Payables. |
+| **What we ship** | The invoice re-opens on its Particulars grid with the rows as keyed. The party's net, the TDS Payable leg, the reverse-charge pairs, the input tax and the default bill are worked out again from the rows on accept. An unchanged accept changes nothing. An import of services and a composition dealer's non-creditable pair open too. **Not stored, so inferred:** the "promoter" and "body corporate" boxes re-open on the first combination under which exactly the posted rows attract reverse charge. **Still refused by name:** a cost-centre, bank or currency detail on a leg (an import can carry one; this grid has no panel for it). On the plain Dr/Cr grid an import of services and a composition pair are still refused, as before. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.An_unchanged_accept_is_byte_identical_on_the_reloaded_book`, `.Enter_on_an_overdue_payables_detail_alters_the_purchase_invoice`, `.Enter_on_an_overdue_payables_detail_alters_a_reverse_charge_invoice` (GSTR-3B 3.1(d) and 4(A)(3) read back after Ctrl+A). |
+
+### IV-559 · **Alteration restates the amount of a TDS withholding, not its party, its section or its existence** (wave 18, track nc, T2-214)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: VCH / TDS.** |
+| **What TallyPrime does** | Not stated on the page above. |
+| **What we ship** | The Dr/Cr grid's rule, now on the service invoice too. The year's threshold is tested as it stood when the invoice was posted: without this invoice, and without anything posted after it. A changed fee can therefore cross the threshold or fall below it. Moving the withholding to another party or section, choosing Not Applicable, or adding a withholding to an invoice posted without one is refused by name. If a party or an expense ledger became TDS-applicable after posting, the invoice opens on Not Applicable and does not acquire a deduction. A moved rate, PAN or flag is refused by name. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.The_threshold_is_tested_as_it_stood_when_the_invoice_was_posted`, `.A_posted_withholding_keeps_its_party_and_section`, `.A_family_switched_on_after_posting_is_not_acquired`, `.A_moved_master_is_refused_by_name`, `.A_sibling_moved_since_posting_does_not_restate_an_unchanged_withholding` (a sibling deleted or cancelled since posting: a narration-only accept is refused by name while the restored gross is unchanged). |
+
+### IV-560 · **A sale carrying TCS opens in alteration and its collection follows the rows** (wave 18, track nc, T2-214, T2-199)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: the opening follows the vendor; the rest is ours where the vendor is silent. Area: VCH / TCS. Supersedes IV-500.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode from a bill under Receivables. |
+| **What we ship** | A sales item invoice with a collection, or with a below-threshold assessment, opens. On accept the collection and its assessable value are worked out again. The year's receipts under 206C(1H) are those before the sale was posted. A row the operator adds or removes can start or end a collection. The posted sale is first re-opened untouched under today's masters: if they would collect something else on the same rows (PAN, collectee type, an item's nature, the nature's rate, the company's TCS setting), the accept is refused by name. If only the amount differs, because the threshold or another sale of the year changed, it is refused while the assessable value is as posted. **Not covered:** a POS bill has no TCS engine, so one carrying TCS (an import) is still refused. One below-threshold detail is recorded per invoice, as at entry. |
+| **Tests** | `TcsSaleAlterationTests`, `SalesItemInvoiceAlterationTests.Alteration_keeps_a_tcs_collection_and_does_not_acquire_one`, `NatureAlterationCountResidualTests.The_tcs_count_tests_each_sales_year_as_it_stood_when_the_sale_was_posted` (the same rule in the Nature of Goods Alteration's count of sales a new rate would have assessed differently: before, a below-threshold sale counted itself as prior and was reported as moved). |
+
+### IV-561 · **An edit that changes which GST legs an invoice has is posted; a moved master is still refused** (wave 18, track nc, T2-213)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: closes the gap of IV-502; the refusal that remains is ours. Area: VCH / GST.** |
+| **What TallyPrime does** | Opens the voucher in alteration mode; the page above states no limit on what may then be changed. |
+| **What we ship** | On sales and purchase invoices and POS bills, a row at another GST rate, removing the last row at a rate, a party in another State, and a date under another rate all post, and the tax follows. On a purchase accounting invoice a reverse-charge row can be added or removed. To tell this from a moved master, the posted voucher is re-opened untouched under today's masters, with its own party and date: if they no longer give the posted tax, the accept is refused by name, whatever else was edited. A posted reverse charge cannot be declined on its panel. |
+| **Tests** | `SalesItemInvoiceAlterationTests.An_edit_that_changes_which_gst_legs_the_sale_has_is_posted`, `.A_moved_gst_master_is_refused_whatever_else_was_edited`, `PurchaseAndPosAlterationTests.A_pos_bill_moved_to_a_party_in_another_state_posts_igst`, `PurchaseAccountingInvoiceAlterationTests.A_reverse_charge_row_can_be_added_and_removed_but_not_declined`. |
+
+### IV-562 · **A self-invoice or payment voucher already raised is kept, once, when its purchase is altered** (wave 18, track nc, T2-214)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours where the vendor is silent. Area: VCH / GST.** |
+| **What TallyPrime does** | Not stated on the page above. |
+| **What we ship** | The two boxes re-open ticked when the document exists, and it keeps its number and its date. Ticking a box in alteration raises the document then; before, the box was ignored in alteration. Clearing the box of a document already raised, moving the voucher to another supplier, or leaving no reverse charge on it is refused by name. If the voucher date moves, the document keeps its own date and the existing warning says so. This holds on the Dr/Cr grid as well. |
+| **Tests** | `PurchaseAccountingInvoiceAlterationTests.The_self_invoice_is_kept_once`, `.A_self_invoice_can_be_raised_in_alteration`. |
+
+### IV-563 · **TDS on a purchase accounting invoice was counted twice; each withholding is now read once** (wave 18, track nc)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: our defect, a filed figure. Area: TDS. It came in with the purchase accounting invoice (G-7).** |
+| **What TallyPrime does** | Not a fidelity question. |
+| **What we ship** | The screen recorded the withholding on the party leg as well as on the TDS Payable leg, and the readers walk the legs. Form 26Q, the challan reconciliation, TDS Outstandings and the year's threshold total all showed double the deduction and double the amount paid. New invoices carry one record. A book written earlier still holds both, and every reader now skips the party's copy (`Voucher.TdsAssessments`). Altering such an invoice leaves one. The canonical export of an untouched old invoice still shows both records. |
+| **Tests** | `AccountingInvoiceTdsCountedOnceTests` (Form 26Q, the challan reconciliation, TDS Outstandings, the threshold total, and Ledgers without PAN for a no-PAN deduction), `PurchaseAccountingInvoiceAlterationTests.An_invoice_stamped_on_both_legs_by_an_earlier_build_opens_and_keeps_one_stamp`. The Supplier Payment Advice reads `TdsAssessments` too, for consistency only: it reads payment vouchers, which never carried the party's copy. |
+
+## 2BB. ADDED 2026-12-20 — WAVE 18 TRACK `na`: FILED GST FIGURES — A BRANCH'S STATE (T2-209), A 0% ITEM (T2-208), A SERVICE LEDGER ON AN ITEM INVOICE (T2-210) (census 6.8, 6.12, 6.14, 6.15, 6.23; IV-538..IV-542)
+
+> **This track's block is IV-538..IV-547**; IV-543..IV-547 are unused. No schema change.
+>
+> **Ground, opened BY CONTENT 2026-12-20.** Vendor, `help.tallysolutions.com/tally-prime/gst-regular-sales/gst-sales-tally/`
+> (last updated November 22, 2026): **"If you have multiple registrations, press F3 (Company/Tax Registration)"** "and
+> select the registration under which you want to create the voucher." and **"The Place of supply of the consignee
+> determines whether the sale is treated as a local (intra-state)"** "or interstate (inter-state) transaction." It does not
+> say whose State the place of supply is compared with. The law does: CGST Act s.25(4)
+> (`taxinformation.cbic.gov.in`, section 25), a person with more than one registration shall, **"in respect of each such
+> registration, be treated as distinct persons"**. For Table 12: CBIC's CGST Rules Part B forms (01-06-2021), FORM
+> GSTR-1 Table 12 *"HSN-wise summary of outward supplies"*, whose columns include the rate of tax and whose instruction 16
+> reads "Summary of supplies effected against a particular HSN code"; the GSTR-9 instruction says Table 12 "may be used for
+> filling up details in Table 17". The vendor's GSTR-1 page says of its HSN/SAC Summary: "displays the tax details for all
+> the HSNs/SACs used in your transactions."
+
+### IV-538 · **A document is taxed, filed and printed from the State of the registration it is recorded under** (wave 18, track na; T2-209, closes the defect `IV-520` exposed)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: wrong tax POSTED and a wrong filed field. Area: GST / ENT.** |
+| **What TallyPrime does** | F3 chooses the registration the voucher is created under (above). |
+| **What we ship** | F3 only stamped the voucher; posting and every reader compared the party with the company's FIRST registration. 🔴 **Measured by keys on the base commit: a Gujarat branch's sale of 1,234.11 to a Gujarat buyer POSTED IGST 222.14.** It now posts CGST 111.07 + SGST 111.07, and the same buyer billed from Maharashtra still gets IGST. One rule, `GstReportSupport.RoutingOf`, now takes the registration as a required argument. It is read by item, accounting and reverse-charge posting, the TCS base, GSTR-1's place of supply, the printed invoice (place of supply, our GSTIN and State), INV-01 (seller GSTIN and State), the e-Way Bill (threshold test, ship-from, EWB-01 from-GSTIN and State) and the annual computation. Picking F3 after the lines are keyed re-derives the tax on screen at once. **Found beside it and fixed:** a branch's GSTR-3B JSON carried the first registration's GSTIN. A company with one registration files and prints byte-identical documents. |
+| **Tests** | `BranchRegistrationRoutingTests` (real keys, a reloaded book, JSON bytes, the printed model), `OneRegistrationFiledOutputTests` (hashes taken on the base commit). Mutations M1 to M8b (log `Apex-Review-Artifacts/w18/na-mutations.log`) each redden. |
+
+### IV-539 · **What a branch document still takes from the first registration, and branch sales taxed wrongly before this** (wave 18, track na)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: known gaps, ours. Area: GST.** |
+| **What we ship** | (1) The registration master holds no address, so a branch's invoice prints, and its EWB-01 states, the **company's** address and PIN beside the branch's GSTIN and State. The portal may refuse a PIN from another State. It needs storage. (2) **A branch sale an earlier build posted with IGST to a local buyer stays as posted.** GSTR-1 files it with an empty place of supply, because IGST in the branch's own State has none, and altering it is refused with the existing message (raise a credit note and a fresh invoice). (3) POS billing and the job-work challan have no F3 choice, so they use the first registration. |
+| **Tests** | (2) `BranchRegistrationRoutingTests.Altering_a_branch_sale_keeps_its_heads_and_a_wrongly_taxed_older_one_is_refused`. |
+
+### IV-540 · **An item taxable at 0% is in no posted rate group** (wave 18, track na; T2-208)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: wrong filed figures. Area: GST.** |
+| **What the sources say** | Table 12 states value, rate and tax per HSN. Neither source says how a 0% line is shown. |
+| **What we ship** | Measured before, Pump 50,001.03 at 18% beside Salt 20,000.05 at 0%: Table 12 filed IGST **2,571.45** on Salt and 6,428.74 on Pump; **INV-01 stated GstRt 18 and the same 2,571.45 on Salt** (not measured until now); EWB-01 stated `igstRate` 18 on it. Beside two posted rates the 0% value was missing from Table 12. Now the whole 9,000.19 is Pump's in all three, and Salt stands at rate 0 with its value. One rule, `ItemInvoiceTaxSplit`, is read by all three. **It is not treated as exempt** (`IsNonTaxableStockLine` is unchanged). **Ours:** the posted taxable value decides membership, so an item set to 0% *after* posting keeps the tax it was sold with, and an invoice whose every line now reads 0% keeps its tax on those lines. With two posted rates that check is not made, and an item set to 0% afterwards leaves its old rate's tax off Table 12, as it did before. |
+| **Tests** | `MixedItemInvoiceFiledFiguresTests` (JSON bytes off a reloaded book; the first case by real keys). Mutations M9, M10, M15, M16 and M20 each redden. |
+
+### IV-541 · **A service ledger beside stock has its own SAC row** (wave 18, track na; T2-210, closes `IV-525` (6))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: filed omission. Area: GST.** |
+| **What we ship** | A service ledger (freight, packing) on an item invoice is a Table 12 row under its own SAC with its own value and tax, so Table 17 foots to Tables 4 and 5, and an INV-01 line of its own, so `TotInvVal` is what the party owes (1,515.31; it read 1,465.26). An **exempt** one is in GSTR-1's exempt figure, GSTR-3B 3.1(c) and GSTR-9 Table 5; it was on no return. 🔴 **Worse than filed, also closed:** when the sales ledger had no GST block, the freight's was read for the **goods** — 1,234.11 of pumps filed under SAC 996511, and an exempt training ledger made a taxed sale of 1,000.01 exempt. An item invoice's value ledger is now the one carrying the stock. **Ours:** a taxable service ledger is listed only when the posted taxable value includes it; one that bore no tax is in no taxable figure and stays off Table 12 too. *Included in HSN/SAC Summary* now tests the value as well as the tax, so that voucher reads *Incomplete: Part of the value is not on the HSN/SAC summary*. Cess stays on the goods. |
+| **Tests** | `MixedItemInvoiceFiledFiguresTests`; `GstAnnualComputationSectionsTests` (its incomplete case now uses a ledger with no SAC). Mutations M11 to M14 and M17 to M19 each redden. |
+
+### IV-542 · **Found by this track and not changed** (wave 18, track na)
+
+| | |
+|---|---|
+| **Severity** | **HIGH for (1) and (2) (a filed omission; tax not charged), LOW for (3). Class: known gaps. Area: GST / ENT / PRT.** |
+| **What TallyPrime does** | On (2), `help.tallysolutions.com/tcs-transactions-tally/` (last updated November 18, 2026, opened by content 2026-12-20): "Use additional ledgers when you need to record items such as discounts or freight charges and calculate GST and TCS on them." |
+| **What we ship** | (1) **The value of a 0% item beside a taxed one is in neither GSTR-3B 3.1(a) nor 3.1(c)**, so not in GSTR-9 Table 4 or 5: on the book of `IV-540`, 3.1(a) 50,001.03, 3.1(c) 0.00 and GSTR-9C 5R **20,000.05**. An invoice of 0% items alone does reach 3.1(c). Which box it belongs in is a decision on a filed figure, so it is reported, not taken. Table 17 is above Tables 4 + 5 by that value. (2) **The item-invoice screen charges no GST on a voucher class's additional ledger** even when that ledger declares a rate (read in `ComputeItemInvoiceGst`, which walks the item lines only). So from the keyboard a service ledger on an item invoice bears no tax, and the taxed shape of `IV-541` reaches a book by import. (3) An item invoice carrying a service ledger is refused the invoice print, which has no line for it, and prints as a plain voucher. |
+| **Tests** | n/a (record). |
 
 ## 3. Grouped by area
 

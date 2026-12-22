@@ -334,7 +334,7 @@ public sealed class GstService
     /// different, recorded party State is inter-state.
     ///
     /// <para><b>W0-15 — this is now the THROWING WRAPPER over the one shared rule</b>
-    /// (<see cref="GstReportSupport.RoutingOf(Company, string?)"/>, drift lock D8). The rule itself answers
+    /// (<see cref="GstReportSupport.RoutingOf(Company, string?, Guid?)"/>, drift lock D8). The rule itself answers
     /// <c>null</c> when the book declares no home State; a caller that is about to PRODUCE A FIGURE — post tax,
     /// compute a TCS/RCM leg, bill at the POS — must not proceed on a routing derived from a fact the book does not
     /// have, so this form refuses. <b>Read-only paths must NOT use it</b>: they call <c>RoutingOf</c> and carry the
@@ -342,8 +342,16 @@ public sealed class GstService
     /// to open with this method for every projection, including reprints that never consume the value.</para>
     /// </summary>
     /// <exception cref="InvalidOperationException">The company declares no home State, so no supply can be routed.</exception>
-    public bool IsInterState(string? partyStateCode) =>
-        GstReportSupport.RoutingOf(_company, partyStateCode)
+    public bool IsInterState(string? partyStateCode) => IsInterState(partyStateCode, GstRegistration.PrimaryId);
+
+    /// <summary>
+    /// 🔴 T2-209 — the same rule for a supply recorded under <paramref name="registrationId"/> (the vendor's F3 selection):
+    /// the supplier's State is that registration's, not the company's first one's. Every screen that can record a voucher
+    /// under a branch must call this form; the one-argument form answers for the first registration only.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The company declares no home State, so no supply can be routed.</exception>
+    public bool IsInterState(string? partyStateCode, Guid registrationId) =>
+        GstReportSupport.RoutingOf(_company, partyStateCode, registrationId)
         ?? throw new InvalidOperationException("GST is not enabled (no home state) — cannot route a supply.");
 
     // ---- RQ-10 / T0-4: the GST rate hierarchy. See ResolveBase for the walk and its grounding. ----

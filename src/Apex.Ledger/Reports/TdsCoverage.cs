@@ -103,9 +103,8 @@ internal static class TdsCoverage
             // T2-174 (wave 13, IV-393): an Optional voucher deducted nothing until Ctrl+L makes it Regular. `order`
             // still advances, so the remaining units keep the indices Form26Q gives them.
             if (v.Cancelled || v.Optional || v.Date > asOf) { order++; continue; }
-            foreach (var line in v.Lines)
+            foreach (var t in v.TdsAssessments)
             {
-                if (line.Tds is not { } t) continue;
                 if (t.TdsAmount.Amount <= 0m) continue; // a below-threshold assessment carries no deposit obligation
                 units.Add(new TdsCoverageUnit { Date = v.Date, Order = order, Section = t.SectionCode, Tax = t });
             }

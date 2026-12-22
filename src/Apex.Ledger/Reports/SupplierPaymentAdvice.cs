@@ -150,8 +150,8 @@ public static class SupplierPaymentAdvice
 
                 // The withholding rides its OWN line on the same voucher (the "deduct in same voucher" shape), so
                 // it is summed across the voucher rather than read off the party leg.
-                foreach (var line in v.Lines)
-                    if (line.Tds is { } t && t.DeducteeLedgerId == party.Id)
+                foreach (var t in v.TdsAssessments)
+                    if (t.DeducteeLedgerId == party.Id)
                         tds += t.TdsAmount;
 
                 var bankLedger = bank is null ? null : company.FindLedger(bank.LedgerId);

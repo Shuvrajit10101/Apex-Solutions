@@ -420,7 +420,8 @@ public static class GstReturnJson
         var r = Reports.Gstr3b.Build(company, from, to, registrationId);
         var dto = new Gstr3bDto
         {
-            Gstin = company.Gst?.Gstin,
+            // T2-209 sweep: a branch's GSTR-3B carried the first registration's GSTIN over the branch's own figures.
+            Gstin = company.Gst?.FindRegistration(registrationId)?.Gstin ?? company.Gst?.Gstin,
             Fp = FinancialPeriod(to),
             RetPeriod = $"{from:yyyy-MM-dd}/{to:yyyy-MM-dd}",
 

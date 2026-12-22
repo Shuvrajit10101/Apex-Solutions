@@ -73,7 +73,7 @@ public sealed record VatComputationLine(
 /// so the split can be audited rather than trusted.</para>
 ///
 /// <para>🔴 <b>The State comparison is NOT re-implemented here.</b> It is
-/// <see cref="GstReportSupport.RoutingOf(Company, string?)"/>, this rule's single home — see
+/// <see cref="GstReportSupport.RoutingOf(Company, string?, Guid?)"/>, this rule's single home — see
 /// <see cref="IsDifferentState"/> for why a private copy is a defect the build refuses.</para>
 ///
 /// <para>🔴 <b>CST PAYABLE IS REPORTED ONLY WHEN A RATE WAS SUPPLIED, AND IS OTHERWISE NULL.</b> The
@@ -291,7 +291,7 @@ public sealed record VatComputation(
     /// <summary>
     /// Whether the transaction crosses a State border, per the party master.
     ///
-    /// <para>🔴 <b>DELEGATED TO <see cref="GstReportSupport.RoutingOf(Company, string?)"/>, WHICH IS THIS
+    /// <para>🔴 <b>DELEGATED TO <see cref="GstReportSupport.RoutingOf(Company, string?, Guid?)"/>, WHICH IS THIS
     /// RULE'S ONE HOME — and that is enforced, not merely intended.</b> An earlier draft of this method
     /// compared the two State codes itself, and <c>OneRuleDriftLockTests.IntraInterRoutingHasOneHome</c> failed
     /// the build for it. It was right to: this project has already deleted TWO divergent copies of intra/inter
@@ -306,5 +306,5 @@ public sealed record VatComputation(
     /// all, which is the conservative direction to get wrong.</para>
     /// </summary>
     private static bool IsDifferentState(Company company, Domain.Ledger? party) =>
-        GstReportSupport.RoutingOf(company, party?.PartyGst?.StateCode) == true;
+        GstReportSupport.RoutingOf(company, party?.PartyGst?.StateCode, GstRegistration.PrimaryId) == true;
 }

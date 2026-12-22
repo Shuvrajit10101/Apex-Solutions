@@ -83,7 +83,7 @@ public sealed class RcmService
     public RcmResolution Resolve(
         StockItemGstDetails? supplyGst, PartyGstDetails? supplier, StockItem? item, Domain.Ledger? spLedger,
         DateOnly supplyDate, SupplyKind supplyKind,
-        bool recipientIsPromoter = false, bool recipientIsBodyCorporate = true)
+        bool recipientIsPromoter = false, bool recipientIsBodyCorporate = true, Guid? registrationId = null)
     {
         // Import of goods is never reverse charge (customs IGST, 4A(1)) — out of the dual-leg scope.
         if (supplyKind == SupplyKind.ImportOfGoods) return RcmResolution.NotApplicable;
@@ -120,7 +120,7 @@ public sealed class RcmService
         var category = MatchCategory(gst, supplier, supplyDate, recipientIsPromoter, recipientIsBodyCorporate);
         if (category is null) return RcmResolution.NotApplicable;
 
-        var interState = _gst.IsInterState(supplier?.StateCode);
+        var interState = _gst.IsInterState(supplier?.StateCode, registrationId ?? GstRegistration.PrimaryId);
 
         // Goods with an HSN resolve the DATED rate through the S1 history (cement 28% → 18% at 22-Sep-2025); otherwise
         // the category carries the rate (service categories, or a goods category with no HSN row).
@@ -205,7 +205,8 @@ public sealed class RcmService
     public RcmPosting BuildReverseCharge(
         Money taxableValue, StockItem? item, Domain.Ledger? spLedger, PartyGstDetails? supplier,
         DateOnly supplyDate, SupplyKind supplyKind,
-        bool recipientIsPromoter = false, bool recipientIsBodyCorporate = true, decimal quantity = 0m)
+        bool recipientIsPromoter = false, bool recipientIsBodyCorporate = true, decimal quantity = 0m,
+        Guid? registrationId = null)
     {
         if (taxableValue.Amount <= 0m)
             throw new ArgumentException("RCM taxable value must be > 0.", nameof(taxableValue));
@@ -222,7 +223,7 @@ public sealed class RcmService
         // and a narrow MasterGstDetails block carries no ReverseChargeApplicable field, so it never fires RCM.
         var supplyGst = _gst.ResolveDetailBlock(item, spLedger);
         var resolution = Resolve(supplyGst, supplier, item, spLedger, supplyDate, supplyKind,
-            recipientIsPromoter, recipientIsBodyCorporate);
+            recipientIsPromoter, recipientIsBodyCorporate, registrationId);
         if (!resolution.Applies)
             return new RcmPosting(resolution, Array.Empty<EntryLine>());
 
