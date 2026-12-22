@@ -68,8 +68,13 @@ public sealed class OneRegistrationFiledOutputTests : IDisposable
             && eway.CoverageOf(v) is EWayCoverage.Required or EWayCoverage.MandatoryIrrespectiveOfValue).ToList();
 
         Assert.Equal((10, 6, 4), (sales.Count, b2b.Count, goods.Count));
+        // 🔴 WAVE 19 pa (T2-225): THE GSTR-3B HASH MOVED, ON PURPOSE, AND ONLY IT. This book holds an export of consulting
+        // with IGST (2,222.23) and an export of goods without tax (2 Std @ 500.05) — exactly the zero-rated shape the
+        // form files in 3.1(b), not 3.1(a) / 3.1(c). Base was 9094C13A6875E5BD. Measured (Apex-Review-Artifacts/w19/pa,
+        // mut-log P0): with the writer's 3.1(a) / 3.1(c) keys pointed back at the positional members and the 3.1(b) keys
+        // zeroed, this hash returns to 9094C13A6875E5BD — so no byte but those keys changed. GSTR-1 and GSTR-9 are unmoved.
         const string atBase =
-            "GSTR-1 261511667D8F71B0 | GSTR-3B 9094C13A6875E5BD | GSTR-9 BA64AC654EB5E111 | " +
+            "GSTR-1 261511667D8F71B0 | GSTR-3B 02C6CFE08A17A645 | GSTR-9 BA64AC654EB5E111 | " +
             "INV-01 E6D841E8E545B3D7 | EWB-01 8C49456AD9B2F2E9 | print C70884DDD39F70F1";
         var now = string.Join(" | ", new[]
             {
