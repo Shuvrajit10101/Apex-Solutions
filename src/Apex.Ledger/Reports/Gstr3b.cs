@@ -779,6 +779,8 @@ public sealed record Gstr3b(
             foreach (var (ledger, legValue, _) in Gstr1.ServiceLegs(company, v))
                 if (Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
                     value += legValue;
+        // T2-210: and beside stock lines, on both kinds of item invoice, as GSTR-1's exempt bucket now counts them.
+        foreach (var (_, legValue) in ItemInvoiceTaxSplit.ExemptServiceLegs(company, v)) value += legValue;
         return value;
     }
 }

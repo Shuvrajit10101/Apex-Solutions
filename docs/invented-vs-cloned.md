@@ -5552,7 +5552,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW here. 🔴 It exposes a filed-field defect elsewhere, not fixed by this track. Area: GST.** |
 | **What TallyPrime does** | A place of supply or supply-type breakup from any Liability category. The page does not say which category gets which. |
-| **What we ship** | Below the months of a section or category: for **4** and **5** one row per **place of supply** (State code and name), for **4G** one row per **supply type** (inter-State / intra-State, read from the tax posted). Each opens its vouchers for the year. The split between the two is ours. **The State compared with is the issuing registration's own.** `GstReportSupport.IssuedPlaceOfSupply`, which GSTR-1 and the printed invoice use, compares with the company's FIRST registration's State; measured on the base commit with this book, the Gujarat branch's local invoice (CGST and SGST, buyer in Gujarat) is filed in its GSTR-1 B2B rows with place of supply **27** (Maharashtra). That reader is not changed here; it needs its own entry. |
+| **What we ship** | Below the months of a section or category: for **4** and **5** one row per **place of supply** (State code and name), for **4G** one row per **supply type** (inter-State / intra-State, read from the tax posted). Each opens its vouchers for the year. The split between the two is ours. **The State compared with is the issuing registration's own.** `GstReportSupport.IssuedPlaceOfSupply`, which GSTR-1 and the printed invoice use, compares with the company's FIRST registration's State; measured on the base commit with this book, the Gujarat branch's local invoice (CGST and SGST, buyer in Gujarat) is filed in its GSTR-1 B2B rows with place of supply **27** (Maharashtra). That reader is not changed here; it needs its own entry. **CLOSED 2026-12-20 by `IV-538` (wave 18):** the two now share one rule. |
 | **Tests** | `Breakup_rows_name_the_place_of_supply_from_the_issuing_registrations_state` (M3); `A_category_drills_to_months_place_of_supply_and_vouchers_by_keys` (M13, M16). |
 
 ### IV-521 · **Table 7 shows its tax heads and drills by rule to the voucher** (wave 17, track mc — T2-200 (4))
@@ -5597,7 +5597,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM for the first point (a filed return omits it), LOW for the rest. Class: known gaps. Area: GST.** |
 | **What TallyPrime does** | Advances on which tax was paid but no invoice was issued, and outward supplies subject to reverse charge, are rows of the report. |
-| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track). (7) On a printed page a long category caption is cut to the column's width. |
+| **What we ship** | (1) `Gstr9.Build` sums GSTR-3B 3.1(a) and 3.1(c), which carry neither **advances** nor **outward reverse-charge supplies**; this track could not change a filed figure, so such vouchers are listed as *Uncertain* with the reason instead of being added. (2) *Total Vouchers* has no statistics by account type. (3) A voucher cannot be excluded by hand or brought back from *Not relevant*. (4) There is no Total Invoice Value column. (5) A drill column rebuilds the overall summary once before showing its own level. (6) *Included in HSN/SAC Summary* is judged on the tax: an item invoice whose freight or other service ledger bears the items' own rate has all its tax on the item row, so it reads as included, although the ledger's own value is on no Table 17 row (that omission is GSTR-1 Table 12's and predates this track); **closed 2026-12-20 by `IV-541` (wave 18)**. (7) On a printed page a long category caption is cut to the column's width. |
 | **Tests** | n/a (record). |
 
 ## 2BA. ADDED 2026-12-20 — WAVE 17 TRACK `md`: THE COLUMNAR OPTIONS STEP (census 4.17, T2-198), THE REPORT HIGHLIGHT ON EVERY REPORT (T2-195), E-WAY RESIDUALS (T2-202), THE POST-DATED MEMO IN THE ENGINE (T2-204) (IV-528..IV-532)
@@ -5660,6 +5660,65 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW (no user could reach it). Class: ours where the vendor is silent. Area: ENT.** |
 | **What we ship** | `LedgerService.ConvertToRegular` refuses a marked memo as it refuses a cancelled one, because the voucher it posts is un-marked. The alteration screen, where the operator has cleared the mark with Ctrl+T (`IV-468`), says so explicitly (`postDatedMarkCleared`) and converts as before. |
 | **Tests** | `MemorandumPostDatedConvertTests` (engine) and the existing `MemorandumPostDatedConversionGuardTests` (the cleared-mark route by real keys). Mutations E1 (engine guard) and E2 (cleared mark not passed on) each redden. |
+
+## 2BB. ADDED 2026-12-20 — WAVE 18 TRACK `na`: FILED GST FIGURES — A BRANCH'S STATE (T2-209), A 0% ITEM (T2-208), A SERVICE LEDGER ON AN ITEM INVOICE (T2-210) (census 6.8, 6.12, 6.14, 6.15, 6.23; IV-538..IV-542)
+
+> **This track's block is IV-538..IV-547**; IV-543..IV-547 are unused. No schema change.
+>
+> **Ground, opened BY CONTENT 2026-12-20.** Vendor, `help.tallysolutions.com/tally-prime/gst-regular-sales/gst-sales-tally/`
+> (last updated November 22, 2026): **"If you have multiple registrations, press F3 (Company/Tax Registration)"** "and
+> select the registration under which you want to create the voucher." and **"The Place of supply of the consignee
+> determines whether the sale is treated as a local (intra-state)"** "or interstate (inter-state) transaction." It does not
+> say whose State the place of supply is compared with. The law does: CGST Act s.25(4)
+> (`taxinformation.cbic.gov.in`, section 25), a person with more than one registration shall, **"in respect of each such
+> registration, be treated as distinct persons"**. For Table 12: CBIC's CGST Rules Part B forms (01-06-2021), FORM
+> GSTR-1 Table 12 *"HSN-wise summary of outward supplies"*, whose columns include the rate of tax and whose instruction 16
+> reads "Summary of supplies effected against a particular HSN code"; the GSTR-9 instruction says Table 12 "may be used for
+> filling up details in Table 17". The vendor's GSTR-1 page says of its HSN/SAC Summary: "displays the tax details for all
+> the HSNs/SACs used in your transactions."
+
+### IV-538 · **A document is taxed, filed and printed from the State of the registration it is recorded under** (wave 18, track na; T2-209, closes the defect `IV-520` exposed)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: wrong tax POSTED and a wrong filed field. Area: GST / ENT.** |
+| **What TallyPrime does** | F3 chooses the registration the voucher is created under (above). |
+| **What we ship** | F3 only stamped the voucher; posting and every reader compared the party with the company's FIRST registration. 🔴 **Measured by keys on the base commit: a Gujarat branch's sale of 1,234.11 to a Gujarat buyer POSTED IGST 222.14.** It now posts CGST 111.07 + SGST 111.07, and the same buyer billed from Maharashtra still gets IGST. One rule, `GstReportSupport.RoutingOf`, now takes the registration as a required argument. It is read by item, accounting and reverse-charge posting, the TCS base, GSTR-1's place of supply, the printed invoice (place of supply, our GSTIN and State), INV-01 (seller GSTIN and State), the e-Way Bill (threshold test, ship-from, EWB-01 from-GSTIN and State) and the annual computation. Picking F3 after the lines are keyed re-derives the tax on screen at once. **Found beside it and fixed:** a branch's GSTR-3B JSON carried the first registration's GSTIN. A company with one registration files and prints byte-identical documents. |
+| **Tests** | `BranchRegistrationRoutingTests` (real keys, a reloaded book, JSON bytes, the printed model), `OneRegistrationFiledOutputTests` (hashes taken on the base commit). Mutations M1 to M8b (log `Apex-Review-Artifacts/w18/na-mutations.log`) each redden. |
+
+### IV-539 · **What a branch document still takes from the first registration, and branch sales taxed wrongly before this** (wave 18, track na)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: known gaps, ours. Area: GST.** |
+| **What we ship** | (1) The registration master holds no address, so a branch's invoice prints, and its EWB-01 states, the **company's** address and PIN beside the branch's GSTIN and State. The portal may refuse a PIN from another State. It needs storage. (2) **A branch sale an earlier build posted with IGST to a local buyer stays as posted.** GSTR-1 files it with an empty place of supply, because IGST in the branch's own State has none, and altering it is refused with the existing message (raise a credit note and a fresh invoice). (3) POS billing and the job-work challan have no F3 choice, so they use the first registration. |
+| **Tests** | (2) `BranchRegistrationRoutingTests.Altering_a_branch_sale_keeps_its_heads_and_a_wrongly_taxed_older_one_is_refused`. |
+
+### IV-540 · **An item taxable at 0% is in no posted rate group** (wave 18, track na; T2-208)
+
+| | |
+|---|---|
+| **Severity** | **HIGH (closed). Class: wrong filed figures. Area: GST.** |
+| **What the sources say** | Table 12 states value, rate and tax per HSN. Neither source says how a 0% line is shown. |
+| **What we ship** | Measured before, Pump 50,001.03 at 18% beside Salt 20,000.05 at 0%: Table 12 filed IGST **2,571.45** on Salt and 6,428.74 on Pump; **INV-01 stated GstRt 18 and the same 2,571.45 on Salt** (not measured until now); EWB-01 stated `igstRate` 18 on it. Beside two posted rates the 0% value was missing from Table 12. Now the whole 9,000.19 is Pump's in all three, and Salt stands at rate 0 with its value. One rule, `ItemInvoiceTaxSplit`, is read by all three. **It is not treated as exempt** (`IsNonTaxableStockLine` is unchanged). **Ours:** the posted taxable value decides membership, so an item set to 0% *after* posting keeps the tax it was sold with, and an invoice whose every line now reads 0% keeps its tax on those lines. With two posted rates that check is not made, and an item set to 0% afterwards leaves its old rate's tax off Table 12, as it did before. |
+| **Tests** | `MixedItemInvoiceFiledFiguresTests` (JSON bytes off a reloaded book; the first case by real keys). Mutations M9, M10, M15, M16 and M20 each redden. |
+
+### IV-541 · **A service ledger beside stock has its own SAC row** (wave 18, track na; T2-210, closes `IV-525` (6))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: filed omission. Area: GST.** |
+| **What we ship** | A service ledger (freight, packing) on an item invoice is a Table 12 row under its own SAC with its own value and tax, so Table 17 foots to Tables 4 and 5, and an INV-01 line of its own, so `TotInvVal` is what the party owes (1,515.31; it read 1,465.26). An **exempt** one is in GSTR-1's exempt figure, GSTR-3B 3.1(c) and GSTR-9 Table 5; it was on no return. 🔴 **Worse than filed, also closed:** when the sales ledger had no GST block, the freight's was read for the **goods** — 1,234.11 of pumps filed under SAC 996511, and an exempt training ledger made a taxed sale of 1,000.01 exempt. An item invoice's value ledger is now the one carrying the stock. **Ours:** a taxable service ledger is listed only when the posted taxable value includes it; one that bore no tax is in no taxable figure and stays off Table 12 too. *Included in HSN/SAC Summary* now tests the value as well as the tax, so that voucher reads *Incomplete: Part of the value is not on the HSN/SAC summary*. Cess stays on the goods. |
+| **Tests** | `MixedItemInvoiceFiledFiguresTests`; `GstAnnualComputationSectionsTests` (its incomplete case now uses a ledger with no SAC). Mutations M11 to M14 and M17 to M19 each redden. |
+
+### IV-542 · **Found by this track and not changed** (wave 18, track na)
+
+| | |
+|---|---|
+| **Severity** | **HIGH for (1) and (2) (a filed omission; tax not charged), LOW for (3). Class: known gaps. Area: GST / ENT / PRT.** |
+| **What TallyPrime does** | On (2), `help.tallysolutions.com/tcs-transactions-tally/` (last updated November 18, 2026, opened by content 2026-12-20): "Use additional ledgers when you need to record items such as discounts or freight charges and calculate GST and TCS on them." |
+| **What we ship** | (1) **The value of a 0% item beside a taxed one is in neither GSTR-3B 3.1(a) nor 3.1(c)**, so not in GSTR-9 Table 4 or 5: on the book of `IV-540`, 3.1(a) 50,001.03, 3.1(c) 0.00 and GSTR-9C 5R **20,000.05**. An invoice of 0% items alone does reach 3.1(c). Which box it belongs in is a decision on a filed figure, so it is reported, not taken. Table 17 is above Tables 4 + 5 by that value. (2) **The item-invoice screen charges no GST on a voucher class's additional ledger** even when that ledger declares a rate (read in `ComputeItemInvoiceGst`, which walks the item lines only). So from the keyboard a service ledger on an item invoice bears no tax, and the taxed shape of `IV-541` reaches a book by import. (3) An item invoice carrying a service ledger is refused the invoice print, which has no line for it, and prints as a plain voucher. |
+| **Tests** | n/a (record). |
 
 ## 3. Grouped by area
 

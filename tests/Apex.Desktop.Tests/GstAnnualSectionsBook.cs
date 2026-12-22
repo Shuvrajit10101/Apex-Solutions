@@ -38,8 +38,9 @@ internal static class GstAnnualSectionsBook
         return body + Gstin.ComputeCheckDigit(body + "0");
     }
 
-    /// <summary>Fills a seeded company whose financial year starts on <see cref="FyFrom"/>; returns the branch's id.</summary>
-    public static Guid Fill(Company c)
+    /// <summary>Fills a seeded company whose financial year starts on <see cref="FyFrom"/>; returns the branch's id.
+    /// <paramref name="withBranch"/> false leaves the Gujarat registration and its documents out.</summary>
+    public static Guid Fill(Company c, bool withBranch = true)
     {
         var gst = new GstService(c);
         gst.EnableGst(new GstConfig
@@ -50,7 +51,7 @@ internal static class GstAnnualSectionsBook
         gst.SeedAdvancedGst();
         var branch = new GstRegistration(Guid.NewGuid(), "Gujarat Registration", Gujarat,
             GstinFor(Gujarat, "AABCC1206D"), GstRegistrationType.Regular, FyFrom);
-        c.Gst!.AddRegistration(branch);
+        if (withBranch) c.Gst!.AddRegistration(branch);
         c.Gst!.EnsureValid();
 
         var inv = new InventoryService(c);
@@ -206,6 +207,7 @@ internal static class GstAnnualSectionsBook
             partyId: pune.Id));
 
         // ---- the branch
+        if (!withBranch) return Guid.Empty;
         Doc(sale, surat, consulting, new(2025, 4, 24), false, [(null, 1m, 4_567.89m, 1800)], reg: branch.Id);
         Doc(sale, walkIn, consulting, new(2025, 6, 2), false, [(null, 1m, 567.81m, 1800)], reg: branch.Id);
         Doc(VoucherBaseType.Purchase, suratVendor, boughtConsulting, new(2025, 5, 12), false, [(null, 1m, 1_111.11m, 1800)], reg: branch.Id);

@@ -102,7 +102,7 @@ public static class JobWorkChallanPrintProjector
         var workerState = worker.PartyGst?.StateCode;
         // Inter-State routing from the SAME read-only rule every return uses. null = the book cannot route (no
         // home State); the head is then left unstated rather than guessed.
-        bool? interState = company.Gst is null ? null : GstReportSupport.RoutingOf(company, workerState);
+        bool? interState = company.Gst is null ? null : GstReportSupport.RoutingOf(company, workerState, GstRegistration.PrimaryId);
 
         var number = company.FormatVoucherNumber(voucher);
         var rows = new List<PrintRow>

@@ -110,21 +110,21 @@ public static class GstReportSupport
 
     /// <summary>The party ledger's <b>recorded</b> GST State code on a voucher, or <c>null</c> when the voucher has no
     /// party, the party has no GST block, or the block records no State. Deliberately NOT whitespace-normalised — the
-    /// stored value is what every consumer must see, and <see cref="RoutingOf(Company, string?)"/> is the one place
+    /// stored value is what every consumer must see, and <see cref="RoutingOf(Company, string?, Guid?)"/> is the one place
     /// that decides what a blank one means.</summary>
     private static string? PartyStateCodeOf(Company company, Voucher voucher) =>
         voucher.PartyId is Guid pid && company.FindLedger(pid)?.PartyGst?.StateCode is { } code ? code : null;
 
     /// <summary>
     /// The place-of-supply state code for a voucher (DP-7): the party ledger's recorded GST state, falling back
-    /// to the company home state for a walk-in with no recorded state. Used to label GSTR-1 rows.
+    /// to the issuing registration's State (<see cref="SupplierStateCodeOf(Company, Voucher)"/>) for a walk-in with no recorded state. Used to label GSTR-1 rows.
     /// <para>This IS the IGST s.10(1)(ca) ladder — "the location as per the address of the said person recorded in the
     /// invoice, and the location of the supplier where the address … is not recorded" — so it is the DERIVATION.
     /// A document that has already been ISSUED needs <see cref="IssuedPlaceOfSupply"/> instead, which reconciles this
     /// ladder against the tax the voucher actually posted.</para>
     /// </summary>
     public static string? PlaceOfSupply(Company company, Voucher voucher) =>
-        PartyStateCodeOf(company, voucher) ?? company.Gst?.HomeStateCode;
+        PartyStateCodeOf(company, voucher) ?? SupplierStateCodeOf(company, voucher);
 
     /// <summary>
     /// <b>THE ONE intra/inter routing rule (drift lock D8).</b> <c>true</c> = inter-state (IGST), <c>false</c> =
@@ -163,22 +163,22 @@ public static class GstReportSupport
     /// and the e-Way copy was the one departing from it. The consequence is measured and pinned by
     /// <c>EWayBlankPartyStateRoutingTests</c>: on a company that exempts intra-state e-Way, a ₹59,000 movement to a
     /// blank-State party is <c>NotRequired</c> where the deleted copy answered <c>Required</c>.</para>
-    /// </summary>
-    public static bool? RoutingOf(Company company, string? partyStateCode)
+    /// T2-209: <paramref name="registrationId"/> (null = the first one) has no default; leaving it out was the defect.</summary>
+    public static bool? RoutingOf(Company company, string? partyStateCode, Guid? registrationId)
     {
         ArgumentNullException.ThrowIfNull(company);
-        var home = company.Gst?.HomeStateCode;
+        var home = SupplierStateCodeOf(company, registrationId);
         if (home is null) return null;                                     // cannot route — no supplier location
         if (string.IsNullOrWhiteSpace(partyStateCode)) return false;       // DP-8 / s.10(1)(ca): the supplier's State
         return !string.Equals(home, partyStateCode, StringComparison.Ordinal);
     }
 
-    /// <summary>The routing implied by a VOUCHER's party master. Same rule, same three answers.</summary>
+    /// <summary>The routing implied by a VOUCHER's party master and its registration. Same rule, same three answers.</summary>
     public static bool? RoutingOf(Company company, Voucher voucher)
     {
         ArgumentNullException.ThrowIfNull(company);
         ArgumentNullException.ThrowIfNull(voucher);
-        return RoutingOf(company, PartyStateCodeOf(company, voucher));
+        return RoutingOf(company, PartyStateCodeOf(company, voucher), RegistrationOf(voucher));
     }
 
     /// <summary>
@@ -190,10 +190,10 @@ public static class GstReportSupport
     /// verbatim: there is nothing posted for the document to contradict (F1).</item>
     /// <item><b>The master agrees with the posted routing</b> — the ordinary case, and every document whose party was
     /// never edited ⇒ the master verbatim.</item>
-    /// <item><b>The book cannot route at all</b> (<see cref="RoutingOf(Company, string?)"/> is <c>null</c>) ⇒ the
+    /// <item><b>The book cannot route at all</b> (<see cref="RoutingOf(Company, string?, Guid?)"/> is <c>null</c>) ⇒ the
     /// master verbatim: with no home State no contradiction can be DETECTED, and none may be manufactured either. The
     /// buyer's recorded State is a fact about the buyer, not about the supplier's location.</item>
-    /// <item><b>Posted INTRA, master says inter</b> ⇒ the home State: CGST+SGST asserts the place of supply IS the
+    /// <item><b>Posted INTRA, master says inter</b> ⇒ the issuing registration's State: CGST+SGST asserts the place of supply IS the
     /// supplier's State, so it is fully recoverable.</item>
     /// <item><b>Posted INTER, master says intra</b> ⇒ <c>null</c>: the buyer was in SOME other State, but IGST does
     /// not record WHICH, so nothing is stated rather than a home-State value the posted IGST would deny.</item>
@@ -205,9 +205,9 @@ public static class GstReportSupport
         ArgumentNullException.ThrowIfNull(voucher);
         var live = PartyStateCodeOf(company, voucher);
         if (PostedForwardRouting(voucher) is not { } posted) return live;   // nothing posted to contradict (F1)
-        if (RoutingOf(company, live) is not { } derived) return live;       // unrouteable book — nothing to check
+        if (RoutingOf(company, voucher) is not { } derived) return live;    // unrouteable book — nothing to check
         if (derived == posted) return live;                                 // consistent — the master verbatim
-        return posted ? null : company.Gst?.HomeStateCode;
+        return posted ? null : SupplierStateCodeOf(company, voucher);
     }
 
     /// <summary>
@@ -254,7 +254,7 @@ public static class GstReportSupport
         // No usable buyer State ⇒ the statutory fallback is the supplier's own location, available unless the posted
         // IGST denies it (an inter-state supply's place of supply is by definition NOT the supplier's State) or the
         // book's own home code is equally unnameable.
-        var home = company.Gst?.HomeStateCode;
+        var home = SupplierStateCodeOf(company, voucher);
         return PostedForwardRouting(voucher) is true || !IsStatableStateCode(home) ? null : home;
     }
 
@@ -2165,11 +2165,15 @@ public static class GstReportSupport
     {
         ArgumentNullException.ThrowIfNull(company);
         ArgumentNullException.ThrowIfNull(voucher);
+        // T2-210: on an item invoice the value ledger is the one carrying the STOCK. A freight ledger with its own SAC beside a
+        // sales ledger with no GST block used to win here, so under Ledger First the goods were rated by the freight's SAC.
+        var onlyStock = voucher.HasInventoryLines && voucher.Lines.Any(
+            l => company.FindLedger(l.LedgerId) is { } x && ItemInvoiceTaxSplit.IsStockLeg(company, x));
         Domain.Ledger? fallback = null;
         foreach (var l in voucher.Lines)
         {
             var led = company.FindLedger(l.LedgerId);
-            if (led is null) continue;
+            if (led is null || (onlyStock && !ItemInvoiceTaxSplit.IsStockLeg(company, led))) continue;
             if (led.SalesPurchaseGst is not null) return led;
             if (led.Id != partyId && led.GstClassification is null && fallback is null) fallback = led;
         }
@@ -2449,5 +2453,51 @@ public static class GstReportSupport
             && DirectionOf(originalBase) == GstTaxDirection.Input
             && !voucher.Lines.Any(l => l.Gst is not null
                 && company.FindLedger(l.LedgerId)?.GstClassification is { Direction: GstTaxDirection.Output });
+    }
+
+    /// <summary>
+    /// <b>The supplier location a document is judged from</b> (T2-209, IV-538): the State of the GST registration it is
+    /// recorded under. <c>null</c> / the primary id ⇒ <see cref="GstConfig.HomeStateCode"/> exactly as stored, so a
+    /// company with one registration reads what it always read; an id the company no longer holds falls back to the same.
+    /// <para><b>Ground.</b> CGST Act s.25(4) (taxinformation.cbic.gov.in, opened by content 2026-12-20): a person with more
+    /// than one registration shall, "in respect of each such registration, be treated as distinct persons". The vendor
+    /// records the choice with F3 ("select the registration under which you want to create the voucher",
+    /// help.tallysolutions.com/tally-prime/gst-regular-sales/gst-sales-tally/).</para>
+    /// </summary>
+    public static string? SupplierStateCodeOf(Company company, Guid? registrationId)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        var home = company.Gst?.HomeStateCode;
+        if (registrationId is not { } id || id == GstRegistration.PrimaryId) return home;
+        return company.Gst?.FindRegistration(id)?.StateCode ?? home;
+    }
+
+    /// <summary>Whether a stock line (or, with <paramref name="item"/> <c>null</c>, a service ledger) resolves <b>Taxable at
+    /// 0%</b>: neither exempt (<see cref="IsNonTaxableStockLine"/>) nor unresolved. Read by <see cref="ItemInvoiceTaxSplit"/>
+    /// alone (T2-208).</summary>
+    public static bool IsTaxableAtZero(Company company, Voucher voucher, StockItem? item, Domain.Ledger? valueLedger)
+    {
+        var res = BucketingResolution(company, voucher, item, valueLedger);
+        return res.IsTaxable && res.RateBasisPoints == 0;
+    }
+
+    /// <summary>The State of the registration a voucher is recorded under (<see cref="RegistrationOf"/>).</summary>
+    public static string? SupplierStateCodeOf(Company company, Voucher voucher)
+    {
+        ArgumentNullException.ThrowIfNull(voucher);
+        return SupplierStateCodeOf(company, RegistrationOf(voucher));
+    }
+
+    /// <summary>The GSTIN a voucher is issued under: its own registration's, the company's first one for a voucher
+    /// recorded under that (or under an id the company no longer holds). A document states it beside
+    /// <see cref="SupplierStateCodeOf(Company, Voucher)"/>, and NIC checks the two against each other.</summary>
+    public static string? SupplierGstinOf(Company company, Voucher voucher)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(voucher);
+        var id = RegistrationOf(voucher);
+        return id != GstRegistration.PrimaryId && company.Gst?.FindRegistration(id) is { } issuing
+            ? issuing.Gstin
+            : company.Gst?.Gstin;
     }
 }

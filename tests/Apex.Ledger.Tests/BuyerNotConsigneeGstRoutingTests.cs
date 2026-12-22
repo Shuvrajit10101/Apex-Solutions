@@ -87,7 +87,7 @@ public class BuyerNotConsigneeGstRoutingTests
             StateCode = TamilNadu,
         };
 
-        var interState = GstReportSupport.RoutingOf(c, buyerState) ?? false;
+        var interState = GstReportSupport.RoutingOf(c, buyerState, GstRegistration.PrimaryId) ?? false;
         var tax = gst.ComputeInvoiceTax(
             new[] { new GstService.TaxableLine(Money.FromRupees(10_000m), 1800) }, interState, GstTaxDirection.Output);
         var lines = new List<EntryLine>
@@ -180,7 +180,7 @@ public class BuyerNotConsigneeGstRoutingTests
         // (and separately guarded) condition, and reusing them here would have measured that instead of this.
         // 🔴 The first draft of this test DID copy them, and GstReportSupport correctly refused to state Tamil Nadu
         // on a document posted CGST+SGST — which is why the reconciliation is named rather than worked around.
-        var interState = GstReportSupport.RoutingOf(f.Company, TamilNadu) ?? false;
+        var interState = GstReportSupport.RoutingOf(f.Company, TamilNadu, GstRegistration.PrimaryId) ?? false;
         Assert.True(interState);
         var tax = new GstService(f.Company).ComputeInvoiceTax(
             new[] { new GstService.TaxableLine(Money.FromRupees(10_000m), 1800) }, interState, GstTaxDirection.Output);
@@ -226,7 +226,7 @@ public class BuyerNotConsigneeGstRoutingTests
 
         f.Buyer.MailingStateCode = Kerala;
         Assert.Equal(Kerala, f.Buyer.PartyGst!.StateCode);
-        Assert.True(GstReportSupport.RoutingOf(f.Company, Kerala));
+        Assert.True(GstReportSupport.RoutingOf(f.Company, Kerala, GstRegistration.PrimaryId));
 
         // Clearing it never fabricates a second block.
         f.Buyer.MailingStateCode = null;
