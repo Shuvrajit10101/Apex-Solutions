@@ -136,7 +136,8 @@ public sealed record ElectronicLedgersView(
     }
 
     private static bool IsReversal(GstAdjustmentKind adj) => adj is
-        GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A or GstAdjustmentKind.ReversalRule42
+        GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A or GstAdjustmentKind.ReversalRule39
+        or GstAdjustmentKind.ReversalRule42
         or GstAdjustmentKind.ReversalRule43 or GstAdjustmentKind.ReversalSection17_5
         or GstAdjustmentKind.ReversalIneligible or GstAdjustmentKind.ReversalCreditNote;
 }

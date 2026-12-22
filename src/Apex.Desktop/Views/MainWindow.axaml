@@ -15797,8 +15797,17 @@
                             <Border Grid.Row="5" Background="White" BorderBrush="{StaticResource GridLine}"
                                     BorderThickness="1" Padding="10" Margin="0,0,0,6">
                               <StackPanel Spacing="6">
+                                <!-- Wave 19 pd (T2-212 (4)): the ISD document this entry records, named by the vendor's
+                                     Additional Nature of Adjustment. The credit note reverses ITC (Rule 39). -->
+                                <Grid ColumnDefinitions="Auto,320">
+                                  <TextBlock Grid.Column="0" Text="Additional Nature of Adjustment" FontSize="11.5"
+                                             VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                  <ComboBox Grid.Column="1" HorizontalAlignment="Stretch" Name="IsdDocumentKindBox"
+                                            ItemsSource="{Binding DocumentKinds}"
+                                            SelectedIndex="{Binding SelectedDocumentKindIndex, Mode=TwoWay}"/>
+                                </Grid>
                                 <Grid ColumnDefinitions="Auto,200,Auto,140,Auto,140">
-                                  <TextBlock Grid.Column="0" Text="ISD Invoice / Debit Note" FontSize="11.5"
+                                  <TextBlock Grid.Column="0" Text="ISD Invoice / Debit Note / Credit Note No." FontSize="11.5"
                                              VerticalAlignment="Center" Margin="0,0,8,0"/>
                                   <TextBox Grid.Column="1" Text="{Binding DocumentNumberText, Mode=TwoWay}" FontSize="12"/>
                                   <TextBlock Grid.Column="2" Text="Document Date" FontSize="11.5"

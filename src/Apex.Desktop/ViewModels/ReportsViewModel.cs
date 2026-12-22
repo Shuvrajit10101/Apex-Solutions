@@ -9887,15 +9887,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
         Line("4  Inward reverse charge — SGST/UTGST", ret.Table4RcmSgst);
         Line("4  Inward reverse charge — IGST", ret.Table4RcmIgst);
         Line("4  Inward reverse charge — Cess", ret.Table4RcmCess);
-        // Wave 18 nd (T2-211): Table 4F, shown when the year has an unadjusted advance (Gstr9ReportViewModel mirrors it).
-        if (ret.Table4FAdvanceValue.Amount != 0m || ret.Table4FTotalTax.Amount != 0m)
-        {
-            Line("4F  Advances, invoice not issued — taxable value", ret.Table4FAdvanceValue);
-            Line("4F  Advances, invoice not issued — CGST", ret.Table4FCgst);
-            Line("4F  Advances, invoice not issued — SGST/UTGST", ret.Table4FSgst);
-            Line("4F  Advances, invoice not issued — IGST", ret.Table4FIgst);
-        }
         // Wave 18 nd (T2-212): the parts of Table 4 a party typed SEZ or deemed export names (already in the figures above).
+        // Wave 19 pd (T2-230 (4)): drawn in the form's own order, 4D, 4E, then 4F.
         if (ret.Table4DSezValue.Amount != 0m || ret.Table4DSezIgst.Amount != 0m)
         {
             Line("4D  of which supplies to SEZ on payment of tax — taxable value", ret.Table4DSezValue);
@@ -9906,6 +9899,14 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Line("4E  of which deemed exports — taxable value", ret.Table4EDeemedExportValue);
             Line("4E  of which deemed exports — tax",
                 new Money(ret.Table4EDeemedExportCgst.Amount + ret.Table4EDeemedExportSgst.Amount + ret.Table4EDeemedExportIgst.Amount));
+        }
+        // Wave 18 nd (T2-211): Table 4F, shown when the year has an unadjusted advance (Gstr9ReportViewModel mirrors it).
+        if (ret.Table4FAdvanceValue.Amount != 0m || ret.Table4FTotalTax.Amount != 0m)
+        {
+            Line("4F  Advances, invoice not issued — taxable value", ret.Table4FAdvanceValue);
+            Line("4F  Advances, invoice not issued — CGST", ret.Table4FCgst);
+            Line("4F  Advances, invoice not issued — SGST/UTGST", ret.Table4FSgst);
+            Line("4F  Advances, invoice not issued — IGST", ret.Table4FIgst);
         }
         Line("4  Total tax payable", ret.Table4TotalTax, total: true);
 
@@ -9934,6 +9935,9 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
         // Part III Table 7 — ITC reversed, by rule.
         Line("7  ITC reversed — rule 37", ret.Table7Rule37);
+        // Wave 19 pd (T2-212 (4)): Table 7B, shown when the year holds an ISD credit note (Gstr9ReportViewModel mirrors it).
+        if (ret.Table7Rule39.Amount != 0m)
+            Line("7B  ITC reversed — rule 39 (ISD credit notes)", ret.Table7Rule39);
         Line("7  ITC reversed — rule 42", ret.Table7Rule42);
         Line("7  ITC reversed — rule 43", ret.Table7Rule43);
         Line("7  ITC reversed — section 17(5)", ret.Table7Section17_5);

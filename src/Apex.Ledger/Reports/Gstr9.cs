@@ -131,6 +131,9 @@ public sealed record Gstr9(
     // ---- Part III Table 7 — ITC reversed + ineligible, sub-bucketed by rule (GST heads; cess ring-fenced separately). ----
     /// <summary>Table 7A — Rule 37 / 37A reclaimable reversals (GST heads, excl cess).</summary>
     public Money Table7Rule37 { get; init; }
+    /// <summary>Table 7B — Rule 39: ISD credit notes received (wave 19 pd, T2-212 (4); journals tagged
+    /// <see cref="GstAdjustmentKind.ReversalRule39"/>). Zero on every book that records none (ER-13).</summary>
+    public Money Table7Rule39 { get; init; }
     /// <summary>Table 7C — Rule 42 (inputs / input-services common credit) reversal.</summary>
     public Money Table7Rule42 { get; init; }
     /// <summary>Table 7D — Rule 43 (capital-goods common credit) reversal.</summary>
@@ -195,7 +198,7 @@ public sealed record Gstr9(
 
     /// <summary>Table 7 — total ITC reversed across the rule sub-buckets (GST heads, excl cess, ER-2).</summary>
     public Money Table7ItcReversed => new(
-        Table7Rule37.Amount + Table7Rule42.Amount + Table7Rule43.Amount +
+        Table7Rule37.Amount + Table7Rule39.Amount + Table7Rule42.Amount + Table7Rule43.Amount +
         Table7Section17_5.Amount + Table7Other.Amount);
 
     /// <summary>Table 8B — ITC availed as per GSTR-9 Table 6 (the return side of the 8A reconciliation).</summary>
@@ -383,7 +386,7 @@ public sealed record Gstr9(
             Table6HReclaimed = new Money(reclaimed),
             Table6HCgst = new Money(reclC), Table6HSgst = new Money(reclS),
             Table6HIgst = new Money(reclI), Table6HCess = new Money(reclCess),
-            Table7Rule37 = new Money(rev.Rule37), Table7Rule42 = new Money(rev.Rule42), Table7Rule43 = new Money(rev.Rule43),
+            Table7Rule37 = new Money(rev.Rule37), Table7Rule39 = new Money(rev.Rule39), Table7Rule42 = new Money(rev.Rule42), Table7Rule43 = new Money(rev.Rule43),
             Table7Section17_5 = new Money(rev.Section17_5), Table7Other = new Money(rev.Other), Table7Cess = new Money(rev.Cess),
             Table7Cgst = new Money(rev.Cgst), Table7Sgst = new Money(rev.Sgst), Table7Igst = new Money(rev.Igst),
             Table8A = new Money(a8Gst), Table8ACess = new Money(a8Cess),
@@ -455,14 +458,14 @@ public sealed record Gstr9(
     /// <param name="registrationId">The registration the annual return is being filed for (census 6.23). <c>null</c>
     /// ⇒ a single-registration company, where <c>RegistrationOf</c> normalises every voucher to
     /// <c>GstRegistration.PrimaryId</c> and the filter is a no-op — every pre-v61 book is byte-identical (ER-13).</param>
-    private static (decimal Rule37, decimal Rule42, decimal Rule43, decimal Section17_5, decimal Other, decimal Cess,
-        decimal Cgst, decimal Sgst, decimal Igst) ReadTable7(
+    private static (decimal Rule37, decimal Rule39, decimal Rule42, decimal Rule43, decimal Section17_5, decimal Other,
+        decimal Cess, decimal Cgst, decimal Sgst, decimal Igst) ReadTable7(
         Company company, DateOnly from, DateOnly to, Guid? registrationId)
     {
         // Normalised exactly as GstReportSupport.PostedDirectionalVouchers does it.
         var scope = registrationId is { } req ? (Guid?)(req == Guid.Empty ? GstRegistration.PrimaryId : req) : null;
 
-        decimal r37 = 0m, r42 = 0m, r43 = 0m, s175 = 0m, other = 0m, cess = 0m;
+        decimal r37 = 0m, r39 = 0m, r42 = 0m, r43 = 0m, s175 = 0m, other = 0m, cess = 0m;
         decimal cgst = 0m, sgst = 0m, igst = 0m;
         foreach (var v in company.Vouchers)
         {
@@ -489,6 +492,7 @@ public sealed record Gstr9(
                 switch (adj)
                 {
                     case GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A: r37 += amt; break;
+                    case GstAdjustmentKind.ReversalRule39: r39 += amt; break;   // wave 19 pd, T2-212 (4): Table 7B
                     case GstAdjustmentKind.ReversalRule42: r42 += amt; break;
                     case GstAdjustmentKind.ReversalRule43: r43 += amt; break;
                     case GstAdjustmentKind.ReversalSection17_5: s175 += amt; break;
@@ -497,11 +501,12 @@ public sealed record Gstr9(
                 }
             }
         }
-        return (r37, r42, r43, s175, other, cess, cgst, sgst, igst);
+        return (r37, r39, r42, r43, s175, other, cess, cgst, sgst, igst);
     }
 
     private static bool IsTable7Reversal(GstAdjustmentKind adj) => adj is
-        GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A or GstAdjustmentKind.ReversalRule42
+        GstAdjustmentKind.ReversalRule37 or GstAdjustmentKind.ReversalRule37A or GstAdjustmentKind.ReversalRule39
+        or GstAdjustmentKind.ReversalRule42
         or GstAdjustmentKind.ReversalRule43 or GstAdjustmentKind.ReversalSection17_5
         or GstAdjustmentKind.ReversalIneligible or GstAdjustmentKind.ReversalCreditNote;
 
