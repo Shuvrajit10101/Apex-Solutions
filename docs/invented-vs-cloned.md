@@ -5739,7 +5739,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW. Class: ours (the vendor's nature of transaction "Imports Taxable (Goods)" is a classification we do not have). Area: GST / vouchers.** |
-| **What we ship** | A check box *"Import of goods (IGST paid on the bill of entry)"* on a GST Purchase's GST summary band; it changes no posting and is carried on alteration. Its ITC is GSTR-9 **6E** and the annual computation's *"Import of goods (including supplies from SEZs)"* row. **Ours / residual:** GSTR-3B still files that ITC in 4(A)(5) (4(A)(1) stays zero); a purchase from a party typed SEZ, or from a party whose country is other than India, is not flagged automatically — the vendor's annual computation fills this row for "Registration type – Regular with party type set to SEZ or party country is other than India" (`help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/`, read by content 2026-12-21), ours only for the ticked box; the box shows only in the GST invoice modes, so a Purchase keyed in plain voucher mode cannot be flagged. **Corrected by the wave 18 nd verify:** this cell used to say the box is reached only on the realised control because "a headless window grants no focus". False — the review measured Tab reaching `ImportOfGoodsBox` on a GST item-invoice Purchase and Space ticking it (`Apex-Review-Artifacts/w18/review-nd/probe2.txt`, `probe3.txt`); the branch's own UI tests still set the control directly rather than keying it. |
+| **What we ship** | A check box *"Import of goods (IGST paid on the bill of entry)"* on a GST Purchase's GST summary band; it changes no posting and is carried on alteration. Its ITC is GSTR-9 **6E** and the annual computation's *"Import of goods (including supplies from SEZs)"* row. **Ours / residual:** GSTR-3B still files that ITC in 4(A)(5) (4(A)(1) stays zero); a purchase from a party typed SEZ, or from a party whose country is other than India, is not flagged automatically — the vendor's annual computation fills this row for "Registration type – Regular with party type set to SEZ or party country is other than India" (`help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/`, read by content 2026-12-21), ours only for the ticked box; the box shows only in the GST invoice modes, so a Purchase keyed in plain voucher mode cannot be flagged. **Corrected by the wave 18 nd verify:** this cell used to say the box is reached only on the realised control because "a headless window grants no focus". False — the review measured Tab reaching `ImportOfGoodsBox` on a GST item-invoice Purchase and Space ticking it (`Apex-Review-Artifacts/w18/review-nd/probe2.txt`, `probe3.txt`); the branch's own UI tests still set the control directly rather than keying it. **Citation corrected by wave 19 pd (T2-230 (6)), read by content on 2026-12-22:** both probes show the Tab path ending at `CheckBox#ImportOfGoodsBox` (line 100 of each); only `probe3.txt` shows Space ticking it (`after space: True`, line 101). **Narrowed by wave 19 pd (T2-230 (2), `IV-615`):** the box now defaults ticked for a party Regular-typed SEZ or whose State code is Other Countries; the flag is still what every return reads. |
 | **Tests** | the v75 schema and canonical tests; `Gstr9SezDeemedImportReloadTests`. |
 
 ### IV-575 · **e-Invoice supply type SEZWP / SEZWOP / DEXP** (wave 18, track nd; T2-212)
@@ -5764,6 +5764,97 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM (vendor-attested, unbuilt). Class: not built. Area: GST.** |
 | **What we ship** | Nothing for: (4) the **Rule 39** ISD-credit-note row (always nil; nothing records one); (5) Ctrl+J's **stored lists** of vouchers accepted as valid / conflicts ignored, and including or excluding a voucher by hand (needs a stored per-voucher flag; v75 was spent on the party type and import flag); (6) an Alt+J **liability** adjustment. Row 6.12 therefore does not close this wave. |
+| **Tests** | n/a (record). |
+
+## 2BI. ADDED 2026-12-22 — WAVE 19 TRACK `pd`: RULE 39 ISD CREDIT NOTE, THE STORED Ctrl+J LISTS, THE Alt+J LIABILITY ADJUSTMENT (census 6.12; T2-212 (4)(5)(6); schema v76), T2-230 (2)(4)(6) (IV-608..IV-617)
+
+> **This track's block is IV-608..IV-617.** Schema **v76** (`vouchers.gst_annual_override`). Vendor page for every row
+> unless named: `help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/` (last updated 2026-04-15),
+> re-fetched and read by content on 2026-12-22; saved copy `Apex-Review-Artifacts/w18land/vendor/annual-live.txt`.
+
+### IV-608 · **ISD credit note received (Rule 39)** (wave 19, track pd; T2-212 (4))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the row could only be nil). Class: cloned nature and row; ledgers ours. Area: GST.** |
+| **What TallyPrime does** | The annual computation's *"ISD credit note received (Rule 39)"* row *"Displays the values of journal vouchers recorded with the Nature of adjustment Reversal of Input Tax Credit with ISD credit note – Rule 39(1)(j)(ii)"*. Statute (CBIC, CGST Rules rule 39, `taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule39_v1.00.html`, read by content 2026-12-22): clause (1)(l), an ISD credit note *"for reduction of credit in case the input tax credit already distributed gets reduced for any reason"*. The vendor's "(1)(j)(ii)" is the clause number before Notification 12/2024-CT re-lettered the rule; the caption is kept verbatim. |
+| **What we ship** | `GstAdjustmentKind.ReversalRule39` (ordinal 11, no DDL). Record ISD Credit (also opened from Alt+J on the report) offers the Additional Nature *"ISD credit note – Rule 39(1)(j)(ii)"* under Nature *"Reversal of Input Tax Credit"*: `GstIsdCreditService.PostCreditNote` posts Cr Input {head} tagged Rule 39 against Dr the counterpart. It fills the Rule 39 row, GSTR-9 **Table 7B** (`Table7Rule39`, in the Table 7 total; JSON key `tbl7b_rule39_paisa` written only when non-zero — key name ours) and reduces the electronic credit ledger. **Ours:** the debit to the counterpart (the page names no ledgers for this nature), the duplicate refusal per (credit-note number, registration), the number carried in the narration (prefix `ISD credit note received — `). 🔴 **Measured 3B effect, not changed (Gstr3b.cs is track pa's):** GSTR-3B 4(B) does NOT carry a Rule 39 reversal — on the fixture, 4(B)(1) and 4(B)(2) read 0 / 0 / 0 after a 3.03 / 3.04 credit note (`Apex-Review-Artifacts/w19/pd/probe-3b.txt`), because `Gstr3b.Table4bBucketOf` has no arm for the new kind; GSTR-9 Table 7B then exceeds the year's 3B 4(B) by the note. The fix is one arm in `Table4bBucketOf`. |
+| **Tests** | `GstAnnualRule39AndExceptionListsTests.An_isd_credit_note_keyed_from_alt_j_fills_the_rule_39_row_and_gstr9_table_7b` (mutations M1, M2 red). |
+
+### IV-609 · **The annual-computation mark (schema v76)** (wave 19, track pd; T2-212 (5))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the vendor's two Ctrl+J lists had nothing to list). Class: storage ours. Area: GST / storage.** |
+| **What we ship** | `Voucher.GstAnnualOverride` (`None` 0, `AcceptedAsValid` 1, `Ignored` 2) in `vouchers.gst_annual_override INTEGER NOT NULL DEFAULT 0`; the v75 → v76 rung back-fills nothing; `SchemaDowngrade.V76ToV75` rebuilds `vouchers` without it (what is lost: the marks; no figure moves). Canonical JSON / XML carry it by name (`gstAnnualOverride`), omitted when unmarked; the import plan maps it back. `LedgerService.Replace` carries it onto every alteration (the vendor: *"You can open these vouchers, fix the errors, and include them"*). **Ours:** setting or clearing a mark writes no edit-log line. |
+| **Tests** | `GstAnnualMarkV76SchemaTests` (real v75 climb, CreateV1 match, downgrade, raw rows, alteration; M4, M5, M9 red); `CanonicalAnnualMarkRoundTripTests` (M6 red). |
+
+### IV-610 · **What a mark does on the computation** (wave 19, track pd; T2-212 (5))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: partial clone; the figure rule is ours. Area: GST.** |
+| **What TallyPrime does** | *"Transactions Accepted as Valid: Drill down to view vouchers that had issues but were manually included in GST computation."* *"Vouchers Ignored with Conflicts: Drill down to view vouchers that have issues and are excluded from GST computation."* *"Not relevant for this Report: Displays vouchers that have no GST implication or have been manually excluded from the computation."* |
+| **What we ship** | A mark acts only on a voucher the computation finds **uncertain**: accepted, it is counted on *Included in Return* (with its HSN/SAC standing); ignored, on *Not relevant for this Report*; the reason names the mark. 🔴 **Ours, and the larger divergence:** no figure moves. The section figures are GSTR-9's, and GSTR-9 does not read an uncertain voucher (that is why it is uncertain), so accepting one moves a count, not money; the vendor includes its values. A mark on a voucher the computation no longer finds uncertain changes nothing but keeps it on its Ctrl+J list until cleared. A voucher with no conflict cannot be marked (refused by name). |
+| **Tests** | `Uncertain_vouchers_accepted_and_excluded_by_keys_are_stored_and_listed_by_ctrl_j` (GSTR-9 JSON byte-identical before and after; M3 red), `A_voucher_with_no_conflict_is_refused_and_nothing_is_stored` (M8 red). |
+
+### IV-611 · **Alt+J / Alt+H on the annual computation's voucher lists** (wave 19, track pd; T2-212 (5))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: keys cloned from another vendor report; their use here ours. Area: GST / keyboard.** |
+| **What TallyPrime does** | The annual-computation page names no key on its lists. On the GSTR-3B exception lists (`help.tallysolutions.com/tally-prime/gstr-3b/india-gst-resolve-incomplete-mismatch-in-information-gstr-3b-tally/`, last updated 2026-03-12, read by content 2026-12-22): *"Press Alt+J (Accept as is to) accept the transaction and include it in the relevant table of GSTR-3B."*, *"Press Alt+H (Exclude Vouchers) to move the transaction under Summary of Excluded Vouchers."*, *"Select the required transactions by pressing Spacebar."* |
+| **What we ship** | On the Uncertain list, the two Ctrl+J lists and the Not relevant list, Alt+J toggles *accepted as valid* and Alt+H toggles *ignored* on the highlighted voucher, then the book is saved and every open level rebuilt; a second press clears the mark (the vendor's *"include the vouchers again"*). **Ours:** the toggle; one voucher at a time (no Spacebar multi-select); on those four lists Alt+J is the list's verb, so Stat Adjustment is reached from any other level. |
+| **Tests** | as `IV-610` (M7: Alt+H unbound → red). |
+
+### IV-612 · **Ctrl+J lists the vendor's two lists** (wave 19, track pd; T2-212 (5); amends `IV-523`)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: clone. Area: GST.** |
+| **What we ship** | Ctrl+J on any level of the report offers *Transactions Accepted as Valid* and *Vouchers Ignored with Conflicts* (read off the v76 mark, for the registration and year on screen), then our own *Uncertain Transactions (Corrections needed)* and *Incomplete HSN/SAC information*. The vendor's two are lists across the Total Vouchers lines, not lines of it, so the section's counts are unchanged. `IV-523`'s *"The vendor's own two lists are not built"* no longer holds. |
+| **Tests** | as `IV-610`. |
+
+### IV-613 · **The Alt+J GST liability adjustment** (wave 19, track pd; T2-212 (6); amends `IV-523`)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (Alt+J offered no liability adjustment). Class: natures cloned; posting shape ours. Area: GST.** |
+| **What TallyPrime does** | *"You can press Alt+J (Stat Adjustment) from the report to record adjustment entries for GST liability or input tax credit."* Under *"Inward supplies on which tax is to be paid based on reverse charge"* the page lists journals with *"Increase of Tax Liability with: Purchase from Unregistered dealer"* and *"Increase of Tax Liability & Input Tax Credit with: Purchase under reverse charge / Import of services"*, whose *"tax values from the journal are considered for tax computation"*. |
+| **What we ship** | Alt+J → *GST Liability Adjustment*: Nature *Increase of Tax Liability* or *Increase of Tax Liability & Input Tax Credit*, Additional Nature *Purchase under reverse charge*, *Purchase from Unregistered dealer* or *Import of services*; typed taxable value and heads; Ctrl+A posts a stat-adjustment Journal, Cr RCM Output {head} tagged reverse charge, against Dr Input {head} tagged reverse charge (ITC nature; import of services → 4(A)(2), the rest → 4(A)(3)) or Dr the chosen purchase / expense ledger. It reaches GSTR-3B 3.1(d), GSTR-9 4G and Table 6, and the annual computation's 4G and ITC rows through the one reverse-charge reader (measured: 3.1(d) IGST 18.19, 4(A)(2) 18.19; then 3.1(d) CGST / SGST 1.01 each; `probe-3b.txt`). **Ours:** typed amounts with rate 0 on the tag; IGST and CGST / SGST refused together; import of services IGST only. A user who also posts the purchase on reverse charge in this book counts it twice — the vendor's journal stands in for the purchase's tax; ours does not suppress the purchase's own RCM legs. |
+| **Tests** | `A_liability_adjustment_keyed_from_alt_j_moves_4g_and_table_6` (M10 red). |
+
+### IV-614 · **Liability natures not built** (wave 19, track pd; T2-212 (6))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: not built, stated on screen. Area: GST.** |
+| **What we ship** | Not offered: every *Decrease of Tax Liability* nature, and the advance natures of 4F (*On Account of Advance Receipts*, *Sales against Advance Receipts*, …) and of 4G (*Advances paid under reverse charge*, …). `GstReportSupport.RcmLines` sums a tagged line's amount whatever its side, so a decrease posted there would be ADDED to 3.1(d) and 4G; and an advance's tax is taken on its Receipt voucher (GSTR-1 11A / 11B feed 4F), so a journal would count it twice. Also not built: the *Increase in Tax Liability* natures *Interest / Penalty / Late Fee / Others* (GSTR-3B 6.1; `help.tallysolutions.com/tally-prime/gst-adjustment-transactions/india-gst-adjustments-tally/`, last updated 2026-11-20). The screen states the first two on its face. |
+| **Tests** | n/a (record). |
+
+### IV-615 · **The import-of-goods box defaults from the party** (wave 19, track pd; T2-230 (2))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: default ours; the party rule cloned. Area: GST / vouchers.** |
+| **What TallyPrime does** | The annual computation's *Import of goods* row is drawn for *"Registration type – Regular with party type set to SEZ or party country is other than India"*. |
+| **What we ship** | On a GST Purchase the box ticks itself when the party is Regular typed SEZ or its State code is 96 / 99 (Other Countries), clears when a domestic party replaces that default, never clears a hand tick, and is left alone on alteration (`GstAnnualComputation.IsImportOfGoodsParty`). **Ours:** a default at entry rather than a rule in the readers, so GSTR-3B 4(A)(1) (track pa), GSTR-9 6E and the annual computation keep reading the one stored flag and cannot disagree; a purchase posted before this, or in plain voucher mode (where the box is not shown, T2-230 (3)), is not re-classified. |
+| **Tests** | `The_import_box_defaults_from_an_overseas_party_and_is_stored` (M11 red). |
+
+### IV-616 · **GSTR-9 screen order 4D, 4E, 4F; Table 7B shown when non-zero** (wave 19, track pd; T2-230 (4), T2-212 (4))
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: clone (the form's order). Area: GST.** |
+| **What we ship** | The GSTR-9 report and its print snapshot draw 4D, 4E, then 4F before the Table 4 total (they drew 4F first), and a *7B ITC reversed — rule 39 (ISD credit notes)* line after rule 37 only when the year holds one, so a book without one prints as before. |
+| **Tests** | `The_gstr9_screen_draws_4d_before_4f` (M12 red). |
+
+### IV-617 · **Still open after this track** (wave 19, track pd)
+
+| | |
+|---|---|
+| **Severity** | **Record. Area: GST.** |
+| **What we ship** | (1) GSTR-3B 4(B) does not carry a Rule 39 reversal (`IV-608`; one arm in `Gstr3b.Table4bBucketOf`, track pa's file). (2) The decrease and advance liability natures and the 6.1 natures (`IV-614`). (3) Accepting a voucher adds no figure (`IV-610`). (4) No Spacebar multi-select on the lists (`IV-611`). (5) T2-230 (1) is track pa's; (3) and (5) were out of this track's scope (plan). Row 6.12 also waits on pa's and pb's filed-figure clauses. |
 | **Tests** | n/a (record). |
 
 ## 2BC. ADDED 2026-12-21 — WAVE 18 TRACK `nb`: A MEMORANDUM IS CONVERTED WITH ANY CHANGE ITS NEW TYPE ALLOWS (census 4.17, T2-215), EFFECTIVE DATE DISCLOSED (census 14.4), F4 AND THE POST-DATED NOTE ON THE OUTSTANDINGS VIEWS (T2-216 (5)(6)), FULL-WIDTH ROWS IN THE PRINT PREVIEW (T2-217 (1)), THE CARET AFTER GO TO (T2-220 (1)) (IV-548..IV-556)

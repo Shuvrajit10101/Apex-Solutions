@@ -3422,3 +3422,15 @@ refuses invoice views, Single Entry, F3; holds 4.17); `T2-229` LOW (`IV-560` TCS
 **▶ NEXT.** Wave 19: `T2-222` and `T2-223` first (HIGH), then `T2-224`..`T2-226` (filed GST figures; read the law for
 `T2-226` before building). Cheapest row move: `T2-228` with `T2-215` (one clause holds 4.17). **v76 is the next free
 migration.** Evidence: `Apex-Review-Artifacts/w18land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-22 — WAVE 19 TRACK `pd` (builder): Rule 39, the stored Ctrl+J lists, the Alt+J liability adjustment (schema v76)
+
+Branch `claude/apex-pd-annual-rule39-ctrlj` off `1a866c0e`, worktree `C:/Users/dkpho/apexpd`. **Schema v76**
+(`vouchers.gst_annual_override`, `V76ToV75`; every test downgrade chain now starts at `V76ToV75`). IV block **IV-608..IV-617**
+(§2BI). Built: T2-212 (4) `GstAdjustmentKind.ReversalRule39`, ISD credit note on Record ISD Credit, GSTR-9 Table 7B;
+(5) the per-voucher mark, Ctrl+J *Transactions Accepted as Valid* / *Vouchers Ignored with Conflicts*, Alt+J / Alt+H toggles
+on the voucher lists; (6) Alt+J *GST Liability Adjustment* (reverse-charge increase natures only). T2-230 (2) import box
+defaults from an SEZ / overseas party, (4) GSTR-9 screen order 4D, 4E, 4F, (6) `IV-574` citation corrected.
+🔴 **Measured, not fixed (Gstr3b.cs is pa's):** GSTR-3B 4(B) does not carry a Rule 39 reversal — GSTR-9 7B exceeds 3B 4(B)
+by the note until `Gstr3b.Table4bBucketOf` gains an arm. Decrease / advance liability natures not built (`IV-614`); a mark
+moves counts, not figures (`IV-610`). Evidence: `Apex-Review-Artifacts/w19-build-pd.json`, `w19/pd/`.
