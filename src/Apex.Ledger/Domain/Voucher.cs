@@ -84,6 +84,15 @@ public sealed class Voucher
     /// </summary>
     public bool IsImportOfGoods { get; set; }
 
+    /// <summary>
+    /// Wave 19 pd (census 6.12, T2-212 (5); schema v76): this voucher's standing on the GST Annual Computation, set by hand
+    /// from Ctrl+J — accepted as valid, or ignored with conflicts. <see cref="GstAnnualOverride.None"/> by default (ER-13).
+    /// Settable like <see cref="IsImportOfGoods"/>; <c>LedgerService.Replace</c> carries it onto an alteration, because the
+    /// vendor's list says the operator may "open these vouchers, fix the errors, and include them" — the mark outlives the
+    /// edit until it is cleared by hand.
+    /// </summary>
+    public GstAnnualOverride GstAnnualOverride { get; set; }
+
     /// <summary>Vendor field <i>"Form Series Number"</i>
     /// (<c>help.tallysolutions.com/tally-prime/reports/forms-receivables-tally/</c>). <c>null</c> ⇒ the form is
     /// still pending — which is the whole point of the two reports.</summary>

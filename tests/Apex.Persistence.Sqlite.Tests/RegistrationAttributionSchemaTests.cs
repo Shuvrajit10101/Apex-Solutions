@@ -65,7 +65,7 @@ public sealed class RegistrationAttributionSchemaTests
                 store.Save(CompanyFactory.CreateSeeded("Legacy Attribution Co", FyStart));
 
             // ONE rung only — this test is about the v65 → v66 step in isolation.
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SchemaDowngrade.V68ToV67(conn); SchemaDowngrade.V67ToV66(conn); SchemaDowngrade.V66ToV65(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SchemaDowngrade.V68ToV67(conn); SchemaDowngrade.V67ToV66(conn); SchemaDowngrade.V66ToV65(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(65L, ReadScalar(migratedPath, "SELECT version FROM schema_version LIMIT 1;"));
 
             // The downgraded book genuinely lacks them — otherwise the "migration" below proves nothing.
@@ -105,7 +105,7 @@ public sealed class RegistrationAttributionSchemaTests
             using (var store = new SqliteCompanyStore(path))
                 store.Save(CompanyFactory.CreateSeeded("FK Attribution Co", FyStart));
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SchemaDowngrade.V68ToV67(conn); SchemaDowngrade.V67ToV66(conn); SchemaDowngrade.V66ToV65(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SchemaDowngrade.V68ToV67(conn); SchemaDowngrade.V67ToV66(conn); SchemaDowngrade.V66ToV65(conn); SqliteConnection.ClearPool(conn); }
 
             Assert.Equal(new List<string> { "id" }, PrimaryKeyColumns(path, "voucher_types"));
             Assert.Equal(new List<string> { "id" }, PrimaryKeyColumns(path, "gstr2b_snapshots"));
@@ -147,7 +147,7 @@ public sealed class RegistrationAttributionSchemaTests
             var typesBefore = ReadScalar(path, "SELECT COUNT(*) FROM voucher_types;");
             Assert.True(typesBefore > 0, "the seeded book has no voucher types, so this test proves nothing");
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SchemaDowngrade.V68ToV67(conn); SchemaDowngrade.V67ToV66(conn); SchemaDowngrade.V66ToV65(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SchemaDowngrade.V69ToV68(conn); SchemaDowngrade.V68ToV67(conn); SchemaDowngrade.V67ToV66(conn); SchemaDowngrade.V66ToV65(conn); SqliteConnection.ClearPool(conn); }
             using (new SqliteCompanyStore(path)) { }   // climbs v65 → v66
 
             Assert.Equal(typesBefore, ReadScalar(path, "SELECT COUNT(*) FROM voucher_types;"));
@@ -291,7 +291,7 @@ public sealed class RegistrationAttributionSchemaTests
         // Re-baselined 67 -> 68 (census 5.11): v68 adds only entry_lines.narration, touching neither v66 table.
         // Re-baselined 68 -> 69 (census 5.7, wave 10): v69 adds only inventory_vouchers.optional.
         // Re-baselined 69 -> 70 (census 2.9, wave 12): v70 re-points only budgets.under_id at budgets(id).
-        Assert.Equal(75, Schema.CurrentVersion);   // re-baselined 74 -> 75 (T2-212, wave 18: GST party type and import of goods)
+        Assert.Equal(76, Schema.CurrentVersion);   // re-baselined 75 -> 76 (T2-212 (5), wave 19: the annual-computation mark)
     }
 
     // ================================================================= fixtures & helpers

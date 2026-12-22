@@ -1564,6 +1564,8 @@ internal sealed class ImportPlan
             // still prints as the tax invoice it was issued as. false for every other voucher (ER-13).
             isAccountingInvoice: v.IsAccountingInvoice);
         built.IsImportOfGoods = v.IsImportOfGoods;   // v75 (T2-212): the import-of-goods flag carries across too
+        // v76 (T2-212 (5)): the annual-computation mark carries across by name; absent reads "not marked".
+        if (v.GstAnnualOverride is { } mark) built.GstAnnualOverride = ParseEnum<GstAnnualOverride>(mark);
         return built;
     }
 

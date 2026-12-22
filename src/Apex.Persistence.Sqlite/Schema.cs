@@ -286,7 +286,7 @@ public static class Schema
     /// straight to this version via <see cref="CreateV1"/>, while an older database is migrated up to it one version at a
     /// time. Keep this in lock-step with <see cref="CreateV1"/>: any table/column/index added to a migration must also
     /// appear in <see cref="CreateV1"/> (the migration-equivalence test enforces this).</summary>
-    public const int CurrentVersion = 75;
+    public const int CurrentVersion = 76;
 
     /// <summary>The scale forex amounts and rates are stored at (× 1,000,000 = "micros"), as INTEGER.</summary>
     public const long ForexScale = 1_000_000L;
@@ -1450,7 +1450,10 @@ public static class Schema
             gst_registration_id TEXT        NULL REFERENCES gst_registrations(id),
             -- v75 (T2-212): a purchase recording an import of goods (GSTR-9 Table 6E). 0 on every other voucher.
             -- Declaration byte-identical to MigrateV74ToV75.
-            import_of_goods     INTEGER NOT NULL DEFAULT 0
+            import_of_goods     INTEGER NOT NULL DEFAULT 0,
+            -- v76 (T2-212 (5)): the GST Annual Computation mark set by hand (GstAnnualOverride: 0 none, 1 accepted as
+            -- valid, 2 ignored with conflicts). Declaration byte-identical to MigrateV75ToV76.
+            gst_annual_override INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE entry_lines (
@@ -5726,6 +5729,33 @@ public static class Schema
         DROP TABLE budgets_v69_scratch;
         CREATE INDEX ix_budgets_company         ON budgets(company_id);
         """;
+
+    // ────────────────────────────────────────
+    // v76 — THE ANNUAL-COMPUTATION MARK (T2-212 (5), wave 19 track pd). Object names are published here ONCE so the
+    // migration, CreateV1, the downgrade and the tests all speak about the SAME set.
+    // ────────────────────────────────────────
+
+    /// <summary>The <c>vouchers</c> column v76 adds.</summary>
+    public static readonly IReadOnlyList<string> V76VoucherColumns = new[] { "gst_annual_override" };
+
+    /// <summary>
+    /// v75 → v76 (T2-212 (5)): a voucher's standing on the GST Annual Computation set by hand — accepted as valid (1) or
+    /// ignored with conflicts (2) — the stored flag behind Ctrl+J's <i>Transactions Accepted as Valid</i> and <i>Vouchers
+    /// Ignored with Conflicts</i>.
+    ///
+    /// <para>🔴 <b>NOTHING IS BACK-FILLED.</b> The column defaults to 0, which reads "not marked": every pre-v76 voucher
+    /// reads exactly as it did at v75 (ER-13). There is no <c>UPDATE</c>.</para>
+    ///
+    /// <para>Keyed by its table so the store can skip it for a MINIMAL legacy fixture that never built it, the guard
+    /// the v73 to v75 rungs use. Run inside a transaction that bumps <c>schema_version</c> to 76.</para>
+    /// </summary>
+    public static readonly IReadOnlyList<(string Table, string Sql)> MigrateV75ToV76Steps = new[]
+    {
+        ("vouchers", "ALTER TABLE vouchers ADD COLUMN gst_annual_override INTEGER NOT NULL DEFAULT 0;"),
+    };
+
+    /// <summary>The whole v76 rung as one script — for a caller that knows the table exists.</summary>
+    public static string MigrateV75ToV76 => string.Join(Environment.NewLine, MigrateV75ToV76Steps.Select(st => st.Sql));
 
     // ────────────────────────────────────────
     // v75 — THE GST PARTY TYPE AND THE IMPORT-OF-GOODS FLAG (T2-212, wave 18 track nd). Object names are published

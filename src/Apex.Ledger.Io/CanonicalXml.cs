@@ -811,7 +811,8 @@ public static class CanonicalXml
             Opt("referenceNo", v.ReferenceNo), Opt("referenceDate", v.ReferenceDate),
             // v49: the accounting-invoice (service-invoice) flag — omitted when false (ER-13).
             OptTrue("isAccountingInvoice", v.IsAccountingInvoice),
-            OptTrue("isImportOfGoods", v.IsImportOfGoods));   // v75 (T2-212) — omitted when false (ER-13)
+            OptTrue("isImportOfGoods", v.IsImportOfGoods),   // v75 (T2-212) — omitted when false (ER-13)
+            Opt("gstAnnualOverride", v.GstAnnualOverride));   // v76 (T2-212 (5)) — omitted when null (ER-13)
         var lines = new XElement("lines");
         foreach (var l in v.Lines) lines.Add(BuildEntryLine(l));
         el.Add(lines);
@@ -1905,6 +1906,7 @@ public static class CanonicalXml
         ReferenceNo = Str(e, "referenceNo"), ReferenceDate = Str(e, "referenceDate"),
         IsAccountingInvoice = Bool(e, "isAccountingInvoice"),
         IsImportOfGoods = Bool(e, "isImportOfGoods"),
+        GstAnnualOverride = Str(e, "gstAnnualOverride"),
         Lines = (e.Element("lines")?.Elements("line") ?? Enumerable.Empty<XElement>()).Select(ReadEntryLine).ToList(),
         InventoryLines = (e.Element("inventoryLines")?.Elements("inventoryLine") ?? Enumerable.Empty<XElement>())
             .Select(ReadVoucherInventoryLine).ToList(),

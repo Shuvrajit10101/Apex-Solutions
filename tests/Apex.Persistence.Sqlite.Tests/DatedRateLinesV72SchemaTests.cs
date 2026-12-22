@@ -110,7 +110,7 @@ public sealed class DatedRateLinesV72SchemaTests
             Assert.NotEmpty(tdsBefore);
             Assert.Equal(s.Company.NaturesOfPayment.Count, nopBefore.Count);
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(71L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             foreach (var t in Schema.V72Tables) Assert.Equal(0L, TableCount(path, t));
 
@@ -150,7 +150,7 @@ public sealed class DatedRateLinesV72SchemaTests
         {
             using (var store = new SqliteCompanyStore(freshPath)) store.Save(Seed("Fresh Dated Co").Company);
             using (var store = new SqliteCompanyStore(migratedPath)) store.Save(Seed("Migrated Dated Co").Company);
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SqliteConnection.ClearPool(conn); }
             using (new SqliteCompanyStore(migratedPath)) { }
 
             foreach (var t in Schema.V72Tables)
@@ -172,7 +172,7 @@ public sealed class DatedRateLinesV72SchemaTests
             Assert.Contains(ddl.TrimEnd(), create, StringComparison.Ordinal);
             Assert.DoesNotContain("INSERT", body, StringComparison.Ordinal);
             Assert.DoesNotContain("UPDATE", body, StringComparison.Ordinal);
-            Assert.Equal(75, Schema.CurrentVersion);   // re-baselined 74 -> 75 (T2-212, wave 18: GST party type and import of goods)
+            Assert.Equal(76, Schema.CurrentVersion);   // re-baselined 75 -> 76 (T2-212 (5), wave 19: the annual-computation mark)
         }
         finally
         {
@@ -201,7 +201,7 @@ public sealed class DatedRateLinesV72SchemaTests
             Assert.Equal(1L, ReadScalar(path, "SELECT COUNT(*) FROM nature_of_payment_rate_lines;"));
             var natures = ReadScalar(path, "SELECT COUNT(*) FROM nature_of_payment;");
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(71L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             foreach (var t in Schema.V72Tables) Assert.Equal(0L, TableCount(path, t));
             foreach (var ix in Schema.V72Indexes)
