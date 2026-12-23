@@ -211,7 +211,7 @@ public sealed class Gstr3bScreenTablesTests : IDisposable
     /// <summary>
     /// The tables this book does not model are named in words. Rendering them as blank rows under real captions
     /// would read as "nil" to an operator — the same class of wrong figure in the opposite direction — so the
-    /// screen must carry the advisory and must NOT carry a row for, say, 3.1(b).
+    /// screen must carry the advisory and must NOT carry a row for, say, 3.1(e) (3.1(b) is modelled from wave 19 pa).
     /// </summary>
     [Fact]
     public void Unmodelled_tables_are_named_in_words_and_never_rendered_as_an_empty_row()
@@ -224,10 +224,15 @@ public sealed class Gstr3bScreenTablesTests : IDisposable
         Assert.Contains(rows, r => r.Col1 == ReportsViewModel.NotModelled4);
 
         // No row pretends to BE one of the unmodelled tables.
-        Assert.DoesNotContain(rows, r => r.Col1.StartsWith("(b)", StringComparison.Ordinal));
+        // 🔴 WAVE 19 pa (T2-225): "(b)" USED TO BE ASSERTED ABSENT HERE. 3.1(b) zero rated is now a computed, filed
+        // figure (Gstr3b.Filed31bTaxableValue / ZeroRatedIgst, emitted as tbl3_1b_*), so — exactly as was done for (A)(4)
+        // below — the assertion is replaced by its opposite rather than deleted: the row must EXIST.
+        Assert.Contains(rows, r => r.Col1.StartsWith("(b) Outward taxable supplies (zero rated)", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, r => r.Col1.StartsWith("(e)", StringComparison.Ordinal));
         Assert.DoesNotContain(rows, r => r.Col1.StartsWith("3.2", StringComparison.Ordinal));
-        Assert.DoesNotContain(rows, r => r.Col1.StartsWith("(A)(1)", StringComparison.Ordinal));
+        // 🔴 WAVE 19 pa (T2-230 (1)): "(A)(1)" was asserted absent here; 4(A)(1) import of goods is now a computed figure
+        // that enters 4(C), so the assertion is replaced by its opposite, as for (A)(4) below.
+        Assert.Contains(rows, r => r.Col1.StartsWith("(A)(1) ITC available — import of goods", StringComparison.Ordinal));
         // 🔴 REVIEW FIX (wave 46, track gstscope). "(A)(4)" USED TO BE ASSERTED ABSENT HERE and that assertion
         // became a test pinning the WRONG ANSWER the moment the ISD-receipt slice made 4(A)(4) a computed figure
         // that enters 4(C). It is replaced by its opposite — the row must EXIST — rather than deleted, because

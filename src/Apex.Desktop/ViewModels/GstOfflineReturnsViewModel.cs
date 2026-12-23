@@ -443,11 +443,14 @@ public sealed partial class GstOfflineReturnsViewModel : ViewModelBase
     private void ProjectGstr3b(DateOnly from, DateOnly to)
     {
         var r = Gstr3b.Build(_company, from, to, ScopedRegistrationId);
-        Add("3.1(a) Taxable outward value", r.TaxableOutwardValue);
-        Add("3.1(a) CGST", r.OutwardCgst);
-        Add("3.1(a) SGST", r.OutwardSgst);
-        Add("3.1(a) IGST", r.OutwardIgst);
-        Add("3.1(c) Nil / exempt / non-GST", r.ExemptNilNonGstOutward);
+        // Wave 19 pa: the figures the emitted file carries (GstReturnJson.Gstr3b reads the same Filed31* members).
+        Add("3.1(a) Taxable outward value", r.Filed31aTaxableValue);
+        Add("3.1(a) CGST", r.Filed31aCgst);
+        Add("3.1(a) SGST", r.Filed31aSgst);
+        Add("3.1(a) IGST", r.Filed31aIgst);
+        Add("3.1(b) Zero-rated taxable value", r.Filed31bTaxableValue);
+        Add("3.1(b) IGST", r.ZeroRatedIgst);
+        Add("3.1(c) Nil / exempt / non-GST", r.Filed31cValue);
         Add("3.1(d) Reverse-charge CGST", r.RcmOutwardCgst);
         Add("3.1(d) Reverse-charge SGST", r.RcmOutwardSgst);
         Add("3.1(d) Reverse-charge IGST", r.RcmOutwardIgst);
@@ -462,6 +465,7 @@ public sealed partial class GstOfflineReturnsViewModel : ViewModelBase
         // Vendor, read by content — help.tallysolutions.com/tally-prime/india-gst/isd-credit/: "The voucher will be
         // included in GSTR-3B and appear under 4A: Input Tax Credit Available (either in part or in full) > Inward
         // supplies from ISD." Shown per head, like 4(A)(5) below, because the four heads are filed separately.
+        Add("4(A)(1) ITC on import of goods IGST", r.Itc4A1ImportOfGoodsIgst);   // wave 19 pa, T2-230 (1)
         Add("4(A)(4) ITC from ISD CGST", r.Itc4A4IsdCgst);
         Add("4(A)(4) ITC from ISD SGST", r.Itc4A4IsdSgst);
         Add("4(A)(4) ITC from ISD IGST", r.Itc4A4IsdIgst);
