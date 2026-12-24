@@ -281,6 +281,8 @@ public sealed partial class MainWindowViewModel
             // Wave 15 (ka, IV-439): the Exception Reports row is a conditional col.Add on a Regular dealer — the
             // legacy note it lists only moves the returns a Regular dealer files.
             [ReportKind.CreditNotesAgainstPurchases] = ReportFeatureGate.RegularGstDealer,
+            // Wave 19 (pb, IV-591): the branch IGST exception list is a conditional row of the same column.
+            [ReportKind.BranchIgstExceptions] = ReportFeatureGate.RegularGstDealer,
 
             // ---- BuildGstAdvancedReturnsColumn (W-BJ2). The same gate and for the same reason: "GST Returns
             // (Advanced)" is a conditional col.Add on a Regular dealer and ShowGstAdvancedReturnsMenu refuses
