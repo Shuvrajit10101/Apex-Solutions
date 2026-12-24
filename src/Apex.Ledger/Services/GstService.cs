@@ -354,6 +354,16 @@ public sealed class GstService
         GstReportSupport.RoutingOf(_company, partyStateCode, registrationId)
         ?? throw new InvalidOperationException("GST is not enabled (no home state) — cannot route a supply.");
 
+    /// <summary>
+    /// 🔴 T2-226 (wave 19, track pb) — the same rule for a PARTY, so its type is read as well as its State: a party typed
+    /// SEZ is inter-State (IGST Act s.7(5)(b); see <see cref="GstReportSupport.RoutingOf(Company, PartyGstDetails?, Guid?)"/>).
+    /// Every screen that posts tax for a party calls this form.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The company declares no home State, so no supply can be routed.</exception>
+    public bool IsInterState(PartyGstDetails? party, Guid registrationId) =>
+        GstReportSupport.RoutingOf(_company, party, registrationId)
+        ?? throw new InvalidOperationException("GST is not enabled (no home state) — cannot route a supply.");
+
     // ---- RQ-10 / T0-4: the GST rate hierarchy. See ResolveBase for the walk and its grounding. ----
 
     /// <summary>The outcome of resolving a GST rate for a taxable line (ER-5: pure &amp; total). The

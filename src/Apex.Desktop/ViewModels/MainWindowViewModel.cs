@@ -2926,6 +2926,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // returns such a note moves (ReportFeatureGate.RegularGstDealer), so the row is conditional like its gate.
         if (IsRegularGstDealer)
             col.Add(new MenuItemViewModel("Credit Notes against Purchases", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
+        // Wave 19 (pb, T2-227, IV-591) - OURS: the branch vouchers an earlier build taxed by the first registration's State.
+        // Only a book with a second registration can hold one, so the row is conditional on that as well.
+        if (IsRegularGstDealer && Company?.Gst?.AdditionalRegistrations.Count > 0)
+            col.Add(new MenuItemViewModel("Branch Vouchers Taxed as Inter-State", () => { }, "", isSubItem: true, kind: MenuItemKind.Page));
         return col;
     }
 
@@ -7605,7 +7609,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         // An ALTERATION cannot move between registrations (the attribution belongs to a filed return). Say so
         // instead of opening a picker whose every row would then be refused one keystroke later.
-        if (entry.IsAltering)
+        // Wave 19 pc (T2-228): a memorandum CONVERSION is not locked — it posts a fresh voucher of the target type.
+        if (entry.IsGstRegistrationLocked)
         {
             RaiseLifecycleNotice(VoucherEntryViewModel.RegistrationLockedOnAlterationRefusal);
             return;
@@ -15578,6 +15583,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case "Overdue Receivables": OpenReport(ReportKind.OverdueReceivables); break;
             case "Overdue Payables": OpenReport(ReportKind.OverduePayables); break;
             case "Credit Notes against Purchases": OpenReport(ReportKind.CreditNotesAgainstPurchases); break;
+            case "Branch Vouchers Taxed as Inter-State": OpenReport(ReportKind.BranchIgstExceptions); break;   // T2-227
             // W2-12 (census 11.6) — Reports → Account Books → Registers. Each opens MONTH-WISE.
             // Census 14.3 — the three graphical dashboards, under Reports → Dashboard.
             case "Default Dashboard": OpenDashboard(DashboardKind.Default); break;

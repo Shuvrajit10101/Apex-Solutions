@@ -163,14 +163,19 @@ public sealed partial class ReportsViewModel
         {
             if (!SupportsOutstandingsOptions) return null;
             var asOf = _asOf;
+            // Wave 19 pc (T2-232 (4)): only the post-dated vouchers that touch a ledger THIS view reports on — Ledger
+            // Outstandings for one party no longer counts another party's post-dated cheque, nor names its date.
+            var ledgers = _outstandingsLedgerIds;
             var inFigures = _company.Vouchers
-                .Where(v => v.Date <= asOf && OutstandingsDisplay.IsPostDatedAfter(_company, v, DateOnly.MinValue))
+                .Where(v => v.Date <= asOf && OutstandingsDisplay.IsPostDatedAfter(_company, v, DateOnly.MinValue)
+                            && v.Lines.Any(l => ledgers.Contains(l.LedgerId)))
                 .Select(v => v.Date)
                 .ToList();
             if (inFigures.Count == 0) return null;
             var earliest = inFigures.Min();
             var one = inFigures.Count == 1;
-            return (one ? "1 post-dated voucher on this book is" : $"{inFigures.Count} post-dated vouchers on this book are")
+            return (one ? "1 post-dated voucher for this report's ledgers is"
+                        : $"{inFigures.Count} post-dated vouchers for this report's ledgers are")
                  + $" dated on or before this report's date ({ApexDate.Format(asOf)}), so "
                  + (one ? "it is" : "they are") + " counted as ordinary entries and Include Post-Dated Transactions "
                  + "does not list " + (one ? "it" : "them") + ". To see post-dated vouchers listed, press F2 and set a "
@@ -180,9 +185,15 @@ public sealed partial class ReportsViewModel
 
     // ================================================================ builder helpers
 
+    /// <summary>Wave 19 pc (<c>T2-232</c> (4)) — the ledgers the open outstandings view reports on, set by
+    /// <see cref="LoadBillLookups"/> (every outstandings builder calls it with its own set), so
+    /// <see cref="PostDatedAsOfNote"/> counts only the post-dated vouchers that touch them.</summary>
+    private IReadOnlySet<Guid> _outstandingsLedgerIds = new HashSet<Guid>();
+
     private void LoadBillLookups(IEnumerable<Guid> ledgerIds)
     {
         var ids = ledgerIds.ToHashSet();
+        _outstandingsLedgerIds = ids;
         _postDated = _billConfig.IncludePostDated
             ? OutstandingsDisplay.PostDated(_company, ids, _asOf)
             : new Dictionary<(Guid, string), decimal>();

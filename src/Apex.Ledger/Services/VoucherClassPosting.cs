@@ -105,28 +105,8 @@ public static class VoucherClassPosting
 
         // Pass 1 — every entry that is NOT a total-amount rounding, in the operator's declared order. These move
         // the total, so the rounding entry cannot be computed until they are all in.
-        var additional = new List<VoucherClassLeg>();
+        var additional = ChargeLegs(voucherClass, totalBaseQuantity).ToList();
         var ordered = voucherClass.AdditionalEntries.OrderBy(e => e.Order).ThenBy(e => e.Id).ToList();
-
-        foreach (var entry in ordered)
-        {
-            if (entry.CalculationType == VoucherClassCalculationType.AsTotalAmountRounding) continue;
-
-            var raw = entry.CalculationType switch
-            {
-                VoucherClassCalculationType.BasedOnQuantity => entry.ValueBasis.Amount * totalBaseQuantity,
-                // NotApplicable derives nothing: the class names the ledger, the operator keys the figure.
-                _ => 0m,
-            };
-
-            if (entry.CalculationType == VoucherClassCalculationType.NotApplicable) continue;
-
-            var amount = VoucherClassRounding.Apply(raw, entry.RoundingMethod, entry.RoundingLimit);
-            if (amount == Money.Zero && entry.RemoveIfZero) continue;
-            if (amount == Money.Zero) continue; // an EntryLine cannot carry a zero magnitude
-
-            additional.Add(new VoucherClassLeg(entry.LedgerId, amount));
-        }
 
         // Pass 2 — the rounding entry, on the running total. See the class remarks, point 2.
         var rounding = ordered.FirstOrDefault(
@@ -166,6 +146,47 @@ public static class VoucherClassPosting
         }
 
         return new VoucherClassPostingResult(allocations, additional);
+    }
+
+    /// <summary>
+    /// Pass 1 of <see cref="Compute"/> on its own: the class's Additional Accounting Entries that are NOT the total-amount
+    /// rounding, in declared order. They depend on the quantity alone, never on the invoice total, so a caller can know them
+    /// BEFORE the tax is computed.
+    ///
+    /// <para>🔴 <b>T2-223 (wave 19, track pb; IV-588) — WHY THIS IS PUBLIC.</b> A charge such as freight is a supply in its
+    /// own right and its ledger may declare a GST rate; the vendor's TCS page says "Use additional ledgers when you need to
+    /// record items such as discounts or freight charges and calculate GST and TCS on them"
+    /// (<c>help.tallysolutions.com/tcs-transactions-tally/</c>, last updated November 18, 2026, opened by content
+    /// 2026-12-22). Its tax therefore has to be in the GST computation, and the rounding entry has to round the invoice
+    /// WITH that tax in it. So the item-invoice screen asks for these legs first, taxes them beside the goods, and only
+    /// then calls <see cref="Compute"/> with the tax in <c>otherCharges</c>. Both read this one method, so the leg that is
+    /// taxed is the leg that posts.</para>
+    /// </summary>
+    public static IReadOnlyList<VoucherClassLeg> ChargeLegs(VoucherClass voucherClass, decimal totalBaseQuantity)
+    {
+        ArgumentNullException.ThrowIfNull(voucherClass);
+
+        var additional = new List<VoucherClassLeg>();
+        foreach (var entry in voucherClass.AdditionalEntries.OrderBy(e => e.Order).ThenBy(e => e.Id))
+        {
+            if (entry.CalculationType == VoucherClassCalculationType.AsTotalAmountRounding) continue;
+
+            var raw = entry.CalculationType switch
+            {
+                VoucherClassCalculationType.BasedOnQuantity => entry.ValueBasis.Amount * totalBaseQuantity,
+                // NotApplicable derives nothing: the class names the ledger, the operator keys the figure.
+                _ => 0m,
+            };
+
+            if (entry.CalculationType == VoucherClassCalculationType.NotApplicable) continue;
+
+            var amount = VoucherClassRounding.Apply(raw, entry.RoundingMethod, entry.RoundingLimit);
+            if (amount == Money.Zero && entry.RemoveIfZero) continue;
+            if (amount == Money.Zero) continue; // an EntryLine cannot carry a zero magnitude
+
+            additional.Add(new VoucherClassLeg(entry.LedgerId, amount));
+        }
+        return additional;
     }
 
     /// <summary>

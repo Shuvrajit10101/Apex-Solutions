@@ -3434,3 +3434,18 @@ defaults from an SEZ / overseas party, (4) GSTR-9 screen order 4D, 4E, 4F, (6) `
 🔴 **Measured, not fixed (Gstr3b.cs is pa's):** GSTR-3B 4(B) does not carry a Rule 39 reversal — GSTR-9 7B exceeds 3B 4(B)
 by the note until `Gstr3b.Table4bBucketOf` gains an arm. Decrease / advance liability natures not built (`IV-614`); a mark
 moves counts, not figures (`IV-610`). Evidence: `Apex-Review-Artifacts/w19-build-pd.json`, `w19/pd/`.
+
+## 2026-12-22 — WAVE 19 TRACK `pb` (builder): GST POSTING SIDE — T2-223, T2-226, T2-227 (branch `claude/apex-pb-posting-tax-heads`, no schema)
+
+**▶ T2-223 MEASURED BY KEYS FIRST, on base `1a866c0e`** (`Apex-Review-Artifacts/w19/pb/T2-223-keyed-measurement-on-1a866c0e.txt`):
+an item invoice under a voucher class whose additional entry posts Freight (SAC 996511, 18%) posted the freight with NO
+tax (party 1,493.30, IGST 222.14 on the goods alone). **6.5's note says such a keyed confirmation demotes the row; the
+fix is in the same branch, so A12 decides.** Built: `VoucherClassPosting.ChargeLegs` (pass 1 of `Compute`, public); the
+item screen taxes each charge leg on a GST-enabled ledger in the same engine call as the goods; the round-off is still
+computed last, on the taxed invoice; the item print lists a service ledger as a row (no more footing refusal). IV-588,
+IV-589. **T2-226:** IGST Act s.7(5)(b) read by content on taxinformation.cbic.gov.in; `RoutingOf(Company,
+PartyGstDetails?, Guid?)` makes a party typed SEZ inter-State; every posting site and `RoutingOf(voucher)` use it. IV-590.
+**T2-227:** `BranchIgstExceptions` (Exception Reports > Branch Vouchers Taxed as Inter-State) and an alteration refusal
+naming the branch registration. IV-591. Residuals IV-592. Tests: `VoucherClassLedgerGstTests`,
+`SezRoutingAndBranchExceptionTests`; mutations M1-M6 (`Apex-Review-Artifacts/w19/pb/mutations.log`) each redden.
+Report: `Apex-Review-Artifacts/w19-build-pb.json`. Census untouched (A12 grades).

@@ -244,6 +244,22 @@ public sealed partial class VoucherEntryViewModel
     }
 
     /// <summary>
+    /// 🔴 T2-223 (wave 19, track pb; IV-588) — the class's charge legs (every Additional Accounting Entry but the
+    /// round-off) over the SCREEN's complete lines, for the GST computation. They depend on the quantity alone, so they
+    /// are known before the tax is; <see cref="VoucherClassPosting.ChargeLegs"/> is the one rule, and
+    /// <see cref="VoucherClassPosting.Compute"/> posts exactly these legs. Empty when no class is in force (ER-13).
+    /// </summary>
+    private IReadOnlyList<VoucherClassLeg> ClassChargeLegsOnScreen()
+    {
+        if (ActiveVoucherClass is not { } cls) return Array.Empty<VoucherClassLeg>();
+
+        var totalBaseQuantity = InventoryLines
+            .Where(l => l.IsComplete)
+            .Sum(l => BaseQuantityOf(l.SelectedItem, l.UnitId, l.ParsedBilledQuantity));
+        return VoucherClassPosting.ChargeLegs(cls, totalBaseQuantity);
+    }
+
+    /// <summary>
     /// An inventory line's BILLED quantity in the item's BASE unit — the same conversion
     /// <c>BillsPending.BaseQuantity</c> makes, and for the same reason: a line keyed in dozens and one keyed in
     /// pieces are not addable, so a per-unit Value Basis summed over a mixed invoice without this would charge

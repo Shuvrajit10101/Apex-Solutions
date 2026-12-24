@@ -366,7 +366,9 @@ public sealed class BranchRegistrationRoutingTests : IDisposable
         e = Alter(old);
         e.Narration = "checked";
         Assert.False(e.AcceptAlteration());
-        Assert.Contains("raise a credit note and a fresh invoice", e.Message, StringComparison.Ordinal);
+        // T2-227 (wave 19, pb): the refusal now names the branch registration rather than "a master moved".
+        Assert.Contains($"recorded under the registration {BranchName} ({BranchGstin})", e.Message, StringComparison.Ordinal);
+        Assert.Contains("Raise a credit note against it and a fresh invoice", e.Message, StringComparison.Ordinal);
 
         c = Reload();
         Assert.Equal("Central=148.10 State=148.09", Heads(c, local));
