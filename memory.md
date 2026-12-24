@@ -3449,3 +3449,32 @@ PartyGstDetails?, Guid?)` makes a party typed SEZ inter-State; every posting sit
 naming the branch registration. IV-591. Residuals IV-592. Tests: `VoucherClassLedgerGstTests`,
 `SezRoutingAndBranchExceptionTests`; mutations M1-M6 (`Apex-Review-Artifacts/w19/pb/mutations.log`) each redden.
 Report: `Apex-Review-Artifacts/w19-build-pb.json`. Census untouched (A12 grades).
+
+## 2026-12-24 — WAVE 19 LANDED AND GRADED (A12): ALL FOUR MERGED, **4.17 PROMOTED**, `C=90`
+
+**▶ LAND.** All four wave-19 PRs are merged into `main`: `pa` #246 (merge `e0ecd0f9`), `pb` #247 (`e3610423`), `pc` #248
+(`29b2b748`), `pd` #249 (`c45eabe7`). The land took three runs: the first two died on fork exhaustion and on a session
+shutdown, and macOS legs were cancelled many times for want of a runner (a rerun, never a test result). **Schema v76**
+(`pd`: `vouchers.gst_annual_override`). Gate on the merged tree, local and on ubuntu / windows / macOS, 0 failed, 0 skipped:
+**Io 913 / Ledger 3304 / Sqlite 517 / Desktop 6043**. Land records: `Apex-Review-Artifacts/w19land/land-*.md`.
+
+**▶ CENSUS (`docs/full-clone-census.md`, wave-19 block).** `awk` before `TOTAL rows=219 C=89 P=125 A=5 U=0 sum=219`,
+after `TOTAL rows=219 C=90 P=124 A=5 U=0 sum=219`. **4.17 PARTIAL -> COMPLETE**: the conversion screen takes the item and
+accounting invoice views, Single Entry and F3 by real keys, one post and one log line; the Single Entry reversal found by
+the reviewer, and again by the verifier, is fixed and independently checked. **6.5 confirmed COMPLETE**: `T2-223` was
+confirmed by keys and `T2-226` by IGST Act s.7(5)(b), and both are fixed. **Held PARTIAL:** 6.9 (3.1(e), 3.1.1, 3.2, 4(D)(2),
+Tables 5 and 5.1), 6.12 (`T2-235`, `T2-233`). Notes only on 5.1, 5.12, 6.8, 6.21, 6.23.
+
+**▶ T2 REGISTER.** **Closed:** `T2-212`, `T2-215`, `T2-222`..`T2-228`. **Narrowed, open:** `T2-230` ((3), (5)), `T2-231`
+((3)), `T2-232` ((1), (2), (3), (6)). **Filed:** `T2-233` **HIGH, pre-existing, filed figure** (accounting invoice with a 0%
+service ledger: Table 12 gives it another ledger's tax, no GSTR-3B box; 0%-only is in no return); `T2-234` MEDIUM,
+pre-existing (Ctrl+H to Single Entry reverses a fresh debit-first Payment); `T2-235` MEDIUM (accepted voucher adds no figure;
+Decrease, advance and 6.1 liability natures; holds 6.12); `T2-236` MEDIUM, pre-existing (INV-01 place of supply for a buyer
+with a GSTIN and no State); `T2-237` MEDIUM (advance tax not in set-off or QRMP); `T2-238` MEDIUM (TCS on a class charge,
+free ledger rows, no-GST-block class ledger); `T2-239` MEDIUM, pre-existing (no GSTR-1 6A / 6B, so the nil figure differs
+from 3B); `T2-240` LOW (branch IGST refusal states a cause it cannot know); `T2-241` MEDIUM, pre-existing (88 picker option
+classes not searchable by typing); `T2-242` LOW (test gaps); `T2-243` LOW (other).
+
+**▶ NEXT.** Wave 20: `T2-233` first (HIGH, filed), then `T2-234` (read the vendor first), `T2-236`, `T2-237`. `T2-235` with
+`T2-233` regrades 6.12; `T2-241` is a one-place fix. **v77 is the next free migration.** Evidence:
+`Apex-Review-Artifacts/w19land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
