@@ -1708,6 +1708,19 @@ public partial class MainWindow : Window
         // COMPUTATION, the two chords help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/ names
         // there. Disjoint from the three arms above (a different report kind), and guarded on the predicate both doors
         // refuse on, so neither chord is swallowed where it would do nothing.
+        // Wave 19 pd (T2-212 (5)): on a markable VOUCHER LIST of the report, Alt+J is "Accept as is" and Alt+H "Exclude
+        // Vouchers" — the vendor's keys on its GSTR-3B exception lists — and they toggle the stored mark of the highlighted
+        // voucher. Above the Stat Adjustment arm on purpose: on those lists the list's own verb wins; every other level of
+        // the report keeps Alt+J = Stat Adjustment. Alt+H is otherwise bound only on the Chart of Accounts (disjoint).
+        if (e.Key is Key.J or Key.H && e.KeyModifiers == KeyModifiers.Alt && vm.IsGstAnnualComputationMarkableList)
+        {
+            vm.ToggleGstAnnualComputationMark(e.Key == Key.J
+                ? Apex.Ledger.Domain.GstAnnualOverride.AcceptedAsValid
+                : Apex.Ledger.Domain.GstAnnualOverride.Ignored);
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.J && vm.IsGstAnnualComputationReport
             && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Alt)
         {

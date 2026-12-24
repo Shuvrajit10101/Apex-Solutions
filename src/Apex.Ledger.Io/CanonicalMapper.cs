@@ -954,6 +954,8 @@ public static class CanonicalMapper
         // v49: the accounting-invoice (service-invoice) flag — false omits (ER-13).
         IsAccountingInvoice = v.IsAccountingInvoice,
         IsImportOfGoods = v.IsImportOfGoods,   // v75 (T2-212) — false omits (ER-13)
+        // v76 (T2-212 (5)): the annual-computation mark by name — None omits (ER-13).
+        GstAnnualOverride = v.GstAnnualOverride == GstAnnualOverride.None ? null : v.GstAnnualOverride.ToString(),
         Lines = v.Lines.Select(MapEntryLine).ToList(),
         InventoryLines = v.InventoryLines.Select(MapVoucherInventoryLine).ToList(),
         // POS tenders preserved in their declared (stable) order — Gift, Card, Cheque, Cash.

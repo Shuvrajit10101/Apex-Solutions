@@ -99,7 +99,7 @@ public sealed class TransporterCategoryV73SchemaTests
             var tdsBefore = Rows(path, TdsRows);
             Assert.Equal(2, tdsBefore.Count);
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(72L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.DoesNotContain("allow_transporter_category", ColumnNames(path, "nature_of_payment"));
             Assert.DoesNotContain("is_transporter", ColumnNames(path, "ledgers"));
@@ -139,7 +139,7 @@ public sealed class TransporterCategoryV73SchemaTests
         {
             using (var store = new SqliteCompanyStore(freshPath)) store.Save(Seed("Fresh Transport Co", true).Company);
             using (var store = new SqliteCompanyStore(migratedPath)) store.Save(Seed("Migrated Transport Co", true).Company);
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SqliteConnection.ClearPool(conn); }
             using (new SqliteCompanyStore(migratedPath)) { }
 
             foreach (var t in new[] { "nature_of_payment", "ledgers", "tds_lines" })
@@ -161,7 +161,7 @@ public sealed class TransporterCategoryV73SchemaTests
             Assert.Equal(new[] { "is_transporter" }, Schema.V73LedgerColumns);
             Assert.Equal(new[] { "exempt_in_lieu_of_pan" }, Schema.V73TdsLineColumns);
             Assert.DoesNotContain("UPDATE", Schema.MigrateV72ToV73, StringComparison.Ordinal);
-            Assert.Equal(75, Schema.CurrentVersion);   // re-baselined 74 -> 75 (T2-212, wave 18: GST party type and import of goods)
+            Assert.Equal(76, Schema.CurrentVersion);   // re-baselined 75 -> 76 (T2-212 (5), wave 19: the annual-computation mark)
         }
         finally
         {
@@ -190,7 +190,7 @@ public sealed class TransporterCategoryV73SchemaTests
             var ledgers = ReadScalar(path, "SELECT COUNT(*) FROM ledgers;");
             var natures = ReadScalar(path, "SELECT COUNT(*) FROM nature_of_payment;");
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(72L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.DoesNotContain("allow_transporter_category", ColumnNames(path, "nature_of_payment"));
             Assert.DoesNotContain("is_transporter", ColumnNames(path, "ledgers"));

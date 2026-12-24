@@ -69,6 +69,13 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
     /// <summary>The vendor's own Additional-Nature-of-Adjustment wording.</summary>
     public const string AdditionalNature = "ISD Invoice/Debit Note";
 
+    /// <summary>Wave 19 pd (T2-212 (4)): the Nature of Adjustment an ISD credit note is recorded under, in the vendor's
+    /// words (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, read by content).</summary>
+    public const string CreditNoteNature = "Reversal of Input Tax Credit";
+
+    /// <summary>The Additional Nature of Adjustment of an ISD credit note, verbatim from the same page.</summary>
+    public const string CreditNoteAdditionalNature = "ISD credit note – Rule 39(1)(j)(ii)";
+
     /// <summary>The vendor's bound on the mechanism, quoted — ISD is input <b>services</b> only.</summary>
     public const string ServicesOnlyRule =
         "Credit related to goods or capital goods cannot be distributed through ISD.";
@@ -98,6 +105,22 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
     [ObservableProperty] private DomainLedger? _selectedCounterpart;
 
     [ObservableProperty] private int _highlightedIndex = -1;
+
+    /// <summary>
+    /// Wave 19 pd (T2-212 (4)): which ISD document this entry records — 0 the ISD invoice / debit note (credit received,
+    /// GSTR-3B 4(A)(4)), 1 the ISD credit note (credit reversed; the annual computation's <i>"ISD credit note received
+    /// (Rule 39)"</i> and GSTR-9 Table 7B). A ComboBox in the form's tab order, so it is chosen from the keyboard.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AdjustmentText))]
+    [NotifyPropertyChangedFor(nameof(IsCreditNote))]
+    private int _selectedDocumentKindIndex;
+
+    /// <summary>The two ISD documents, each named by its vendor Additional Nature of Adjustment.</summary>
+    public IReadOnlyList<string> DocumentKinds { get; } = new[] { AdditionalNature, CreditNoteAdditionalNature };
+
+    /// <summary>True when the entry records an ISD credit note (a Rule 39 reversal).</summary>
+    public bool IsCreditNote => SelectedDocumentKindIndex == 1;
 
     private GstRegistration? _selectedRegistration;
 
@@ -156,7 +179,9 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
         "document number, and editing the narration defeats the duplicate check. Both are ours, not the vendor's.";
 
     /// <summary>The Stat Adjustment this screen posts under, in the vendor's own words.</summary>
-    public string AdjustmentText => $"{NatureOfAdjustment}  >  {AdditionalNature}";
+    public string AdjustmentText => IsCreditNote
+        ? $"{CreditNoteNature}  >  {CreditNoteAdditionalNature}"
+        : $"{NatureOfAdjustment}  >  {AdditionalNature}";
 
     // ---------------------------------------------------------------- the action
 
@@ -192,15 +217,13 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
                 : "Select the purchase, expense or branch-account ledger to credit.");
 
         Voucher posted;
+        var creditNote = IsCreditNote;
         try
         {
-            posted = _service.Post(
-                DocumentNumberText,
-                documentDate,
-                new GstIsdCreditService.IsdCreditAmount(cgst, sgst, igst, cess),
-                counterpart.Id,
-                voucherDate,
-                ScopedRegistrationId);
+            var heads = new GstIsdCreditService.IsdCreditAmount(cgst, sgst, igst, cess);
+            posted = creditNote
+                ? _service.PostCreditNote(DocumentNumberText, documentDate, heads, counterpart.Id, voucherDate, ScopedRegistrationId)
+                : _service.Post(DocumentNumberText, documentDate, heads, counterpart.Id, voucherDate, ScopedRegistrationId);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -214,9 +237,11 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
 
         Rebuild();
         LastActionSucceeded = true;
-        Message =
-            $"Recorded ISD credit of {Rupees(posted)} against {counterpart.Name}. " +
-            "It files in GSTR-3B Table 4(A)(4) — Inward supplies from ISD.";
+        Message = creditNote
+            ? $"Recorded ISD credit note reversing {Rupees(posted)} against {counterpart.Name}. " +
+              "It is GSTR-9 Table 7B and the annual computation's \"ISD credit note received (Rule 39)\"."
+            : $"Recorded ISD credit of {Rupees(posted)} against {counterpart.Name}. " +
+              "It files in GSTR-3B Table 4(A)(4) — Inward supplies from ISD.";
         _onChanged();
         return true;
     }
@@ -250,7 +275,8 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
         foreach (var v in _company.Vouchers
                      .Where(v => !v.Cancelled && !v.Optional)   // T2-174 (IV-390): Optional = not on the books
                      .Where(v => v.Narration is { } n
-                                 && n.StartsWith(GstIsdCreditService.NarrationPrefix, StringComparison.Ordinal))
+                                 && (n.StartsWith(GstIsdCreditService.NarrationPrefix, StringComparison.Ordinal)
+                                     || n.StartsWith(GstIsdCreditService.CreditNoteNarrationPrefix, StringComparison.Ordinal)))
                      .Where(v => GstReportSupport.RegistrationOf(v) == scope)
                      .OrderByDescending(v => v.Date))
         {
@@ -262,17 +288,19 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
 
             foreach (var line in v.Lines)
             {
-                if (line.Gst is { Adjustment: GstAdjustmentKind.IsdCreditReceived } g)
+                // A credit note's reversal legs (T2-212 (4)) are listed as negative credit.
+                if (line.Gst is { Adjustment: GstAdjustmentKind.IsdCreditReceived or GstAdjustmentKind.ReversalRule39 } g)
                 {
+                    var signed = g.Adjustment == GstAdjustmentKind.ReversalRule39 ? -line.Amount.Amount : line.Amount.Amount;
                     switch (g.TaxHead)
                     {
-                        case GstTaxHead.Central: c += line.Amount.Amount; break;
-                        case GstTaxHead.State: s += line.Amount.Amount; break;
-                        case GstTaxHead.Integrated: i += line.Amount.Amount; break;
-                        case GstTaxHead.Cess: cess += line.Amount.Amount; break;
+                        case GstTaxHead.Central: c += signed; break;
+                        case GstTaxHead.State: s += signed; break;
+                        case GstTaxHead.Integrated: i += signed; break;
+                        case GstTaxHead.Cess: cess += signed; break;
                     }
                 }
-                else if (line.Side == DrCr.Credit)
+                else if (line.Gst is null)
                 {
                     counterpartAmount += line.Amount.Amount;
                     counterpartName = _company.FindLedger(line.LedgerId)?.Name ?? string.Empty;
@@ -285,7 +313,9 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
             Recorded.Add(new IsdCreditRowVm
             {
                 VoucherId = v.Id,
-                Document = DocumentOf(v.Narration!),
+                Document = v.Narration!.StartsWith(GstIsdCreditService.CreditNoteNarrationPrefix, StringComparison.Ordinal)
+                    ? "Credit note " + DocumentOf(v.Narration!, GstIsdCreditService.CreditNoteNarrationPrefix)
+                    : DocumentOf(v.Narration!, GstIsdCreditService.NarrationPrefix),
                 Date = ApexDate.Format(v.Date),
                 Counterpart = counterpartName.Length > 0 ? counterpartName : Money(counterpartAmount),
                 Cgst = Money(c),
@@ -304,9 +334,9 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
     }
 
     /// <summary>The document number back out of the narration <c>GstIsdCreditService</c> wrote.</summary>
-    private static string DocumentOf(string narration)
+    private static string DocumentOf(string narration, string prefix)
     {
-        var body = narration[GstIsdCreditService.NarrationPrefix.Length..];
+        var body = narration[prefix.Length..];
         var at = body.LastIndexOf(" dated ", StringComparison.Ordinal);
         return at < 0 ? body : body[..at];
     }
@@ -357,7 +387,7 @@ public sealed partial class RecordIsdCreditViewModel : ViewModelBase, IMasterLis
     {
         decimal total = 0m;
         foreach (var line in voucher.Lines)
-            if (line.Gst is { Adjustment: GstAdjustmentKind.IsdCreditReceived })
+            if (line.Gst is { Adjustment: GstAdjustmentKind.IsdCreditReceived or GstAdjustmentKind.ReversalRule39 })
                 total += line.Amount.Amount;
         return Money(total);
     }

@@ -778,10 +778,31 @@ public static class SchemaDowngrade
     }
 
     /// <summary>
+    /// Reverses <see cref="Schema.MigrateV75ToV76Steps"/> (T2-212 (5)): removes <see cref="Schema.V76VoucherColumns"/> and
+    /// stamps <c>schema_version</c> back to <b>75</b>.
+    /// ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
+    /// <see cref="V75ToV74"/>.
+    ///
+    /// <para><c>vouchers</c> goes through <see cref="RebuildPreservingShape"/> (primary key, NOT NULLs, DEFAULTs, foreign
+    /// keys and indexes kept); it has no <c>AUTOINCREMENT</c> key, the one shape that helper loses.</para>
+    ///
+    /// <para><b>WHAT IS LOST:</b> every voucher's annual-computation mark (accepted as valid / ignored with conflicts). No
+    /// posted figure moves: the mark only moves a voucher between the Total Vouchers lines. A v75 reader shows such a voucher
+    /// where the computation itself places it.</para>
+    /// </summary>
+    public static void V76ToV75(SqliteConnection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+
+        RebuildPreservingShape(connection, "vouchers", Schema.V76VoucherColumns, "vouchers_v75");
+
+        Exec(connection, "UPDATE schema_version SET version = 75;");
+    }
+
+    /// <summary>
     /// Reverses <see cref="Schema.MigrateV74ToV75Steps"/> (T2-212): removes <see cref="Schema.V75LedgerColumns"/> and
     /// <see cref="Schema.V75VoucherColumns"/> and stamps <c>schema_version</c> back to <b>74</b>.
-    /// ⚠️ <b>This is the TOP rung</b> — every chain that walks a current book down starts here, then
-    /// <see cref="V74ToV73"/>.
+    /// ⚠️ Since v76 this is no longer the top rung — run <see cref="V76ToV75"/> first.
     ///
     /// <para>Both tables go through <see cref="RebuildPreservingShape"/> (primary key, NOT NULLs, DEFAULTs, foreign keys
     /// and indexes kept); neither has an <c>AUTOINCREMENT</c> key, which is the one shape that helper loses.</para>

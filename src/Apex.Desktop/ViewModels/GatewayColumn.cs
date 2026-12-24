@@ -420,6 +420,9 @@ public sealed partial class GatewayColumn : ViewModelBase
     /// <summary>Wave 17 mc — the hosted Record ISD Credit column; see <see cref="PostItcReversal"/>.</summary>
     public RecordIsdCreditViewModel? RecordIsdCredit => Page as RecordIsdCreditViewModel;
 
+    /// <summary>Wave 19 pd (T2-212 (6)) — the hosted GST liability adjustment column; see <see cref="PostItcReversal"/>.</summary>
+    public RecordLiabilityAdjustmentViewModel? RecordLiabilityAdjustment => Page as RecordLiabilityAdjustmentViewModel;
+
     /// <summary>The index of the highlighted row within a menu column (−1 when none selectable).</summary>
     public int SelectedIndex { get; private set; } = -1;
 

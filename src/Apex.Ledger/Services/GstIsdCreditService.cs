@@ -167,6 +167,89 @@ public sealed class GstIsdCreditService
     }
 
     /// <summary>
+    /// Wave 19 pd (census 6.12, T2-212 (4)): posts an <b>ISD credit note received</b> — the reversal of ITC an Input
+    /// Service Distributor distributed earlier — as a balanced stat-adjustment <b>Journal</b>: a <c>Cr Input {head}</c>
+    /// leg per non-zero head, each tagged <see cref="GstAdjustmentKind.ReversalRule39"/>, against a single
+    /// <c>Dr <paramref name="counterpartLedgerId"/></c> for the total — the mirror of <see cref="Post"/>.
+    ///
+    /// <para><b>Vendor, read by content</b> (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>,
+    /// last updated 2026-04-15): <i>"ISD credit note received (Rule 39)"</i> shows <i>"journal vouchers recorded with
+    /// the Nature of adjustment Reversal of Input Tax Credit with ISD credit note – Rule 39(1)(j)(ii)"</i>. Statute:
+    /// CGST Rules rule 39(1)(l), the ISD credit note <i>"for reduction of credit in case the input tax credit already
+    /// distributed gets reduced for any reason"</i>. <b>Ours:</b> the debit to the counterpart ledger (the vendor page
+    /// names no ledgers for this nature; it is the reverse of the receipt's credit to that ledger), and the duplicate
+    /// refusal, keyed on (credit-note number, registration) exactly as for a receipt.</para>
+    /// </summary>
+    public Voucher PostCreditNote(
+        string documentNumber,
+        DateOnly documentDate,
+        IsdCreditAmount amount,
+        Guid counterpartLedgerId,
+        DateOnly date,
+        Guid? registrationId = null)
+    {
+        if (string.IsNullOrWhiteSpace(documentNumber))
+            throw new ArgumentException(
+                "An ISD credit-note number is required — it is the document the credit is reversed against.",
+                nameof(documentNumber));
+        if (amount.CgstPaisa < 0 || amount.SgstPaisa < 0 || amount.IgstPaisa < 0 || amount.CessPaisa < 0)
+            throw new ArgumentException("An ISD credit-note amount must be ≥ 0 paisa.", nameof(amount));
+        if (amount.IsZero)
+            throw new ArgumentException(
+                "An ISD credit note must reverse credit in at least one head — a zero note records nothing.",
+                nameof(amount));
+        if (!_company.GstEnabled)
+            throw new InvalidOperationException(
+                "GST is not enabled for this company, so there is no input-credit pool to reverse ISD credit from.");
+
+        var counterpart = _company.FindLedger(counterpartLedgerId)
+            ?? throw new ArgumentException(
+                "The purchase / expense / branch-account ledger to debit was not found.", nameof(counterpartLedgerId));
+
+        var scope = registrationId is { } req
+            ? (req == Guid.Empty ? GstRegistration.PrimaryId : req)
+            : GstRegistration.PrimaryId;
+
+        var trimmed = documentNumber.Trim();
+        if (FindExisting(trimmed, scope, CreditNoteNarrationPrefix) is { } clash)
+            throw new InvalidOperationException(
+                $"ISD credit note '{trimmed}' has already been recorded for this registration " +
+                $"(voucher dated {clash.Date:dd-MMM-yyyy}). Recording it again would reverse the same credit twice.");
+
+        var gst = new GstService(_company);
+        var type = new GstSetOffService(_company).EnsureStatAdjustmentType();
+        var lines = new List<EntryLine>
+        {
+            new(counterpart.Id, new Money(amount.TotalPaisa / 100m), DrCr.Debit),
+        };
+
+        void Leg(GstTaxHead head, long paisa)
+        {
+            if (paisa <= 0) return;
+            if (head == GstTaxHead.Cess) gst.EnsureCessLedgers();
+            var input = gst.FindTaxLedger(head, GstTaxDirection.Input)
+                ?? throw new InvalidOperationException(
+                    $"Input {head} ledger not found — enable GST first (EnableGst auto-creates it).");
+            lines.Add(new EntryLine(input.Id, new Money(paisa / 100m), DrCr.Credit,
+                gst: new GstLineTax(head, 0, Money.Zero, adjustment: GstAdjustmentKind.ReversalRule39)));
+        }
+
+        Leg(GstTaxHead.Central, amount.CgstPaisa);
+        Leg(GstTaxHead.State, amount.SgstPaisa);
+        Leg(GstTaxHead.Integrated, amount.IgstPaisa);
+        Leg(GstTaxHead.Cess, amount.CessPaisa);
+
+        var voucher = new Voucher(
+            Guid.NewGuid(), type.Id, date, lines,
+            narration: $"{CreditNoteNarrationPrefix}{trimmed} dated {documentDate:dd-MMM-yyyy}");
+        if (scope != GstRegistration.PrimaryId) voucher.GstRegistrationId = scope;
+        return new LedgerService(_company).Post(voucher);
+    }
+
+    /// <summary>The narration prefix every ISD credit note received carries (T2-212 (4)); see <see cref="NarrationPrefix"/>.</summary>
+    public const string CreditNoteNarrationPrefix = "ISD credit note received — ";
+
+    /// <summary>
     /// The narration prefix every ISD receipt carries. It is how <see cref="FindExisting"/> recovers the document
     /// number without a new column — and therefore <b>without a migration</b>.
     /// <para>🔴 <b>Stated plainly because it is a constraint, not a design:</b> the document number is carried in
@@ -180,9 +263,9 @@ public sealed class GstIsdCreditService
     /// <summary>The already-posted ISD receipt for <paramref name="documentNumber"/> under
     /// <paramref name="scope"/>, or null. Case-insensitive on the document number: the same invoice re-keyed in a
     /// different case is the same invoice.</summary>
-    private Voucher? FindExisting(string documentNumber, Guid scope)
+    private Voucher? FindExisting(string documentNumber, Guid scope, string prefix = NarrationPrefix)
     {
-        var needle = NarrationPrefix + documentNumber + " dated ";
+        var needle = prefix + documentNumber + " dated ";
         foreach (var v in _company.Vouchers)
         {
             if (v.Narration is not { } n) continue;

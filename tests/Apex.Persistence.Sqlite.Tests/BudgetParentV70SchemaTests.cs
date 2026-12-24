@@ -79,7 +79,7 @@ public sealed class BudgetParentV70SchemaTests
             Assert.Equal(4, linesBefore.Count);
             var orderBefore = Rows(path, "SELECT name FROM budgets ORDER BY rowid;");
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(69L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.Equal("groups", UnderIdTarget(path));
             // A v69 value: Ops is filed under a GROUP, the shape v69 could store (the FK then pointed at groups).
@@ -126,7 +126,7 @@ public sealed class BudgetParentV70SchemaTests
             using (var store = new SqliteCompanyStore(freshPath)) store.Save(Seed("Fresh Budget Parent Co").Company);
             using (var store = new SqliteCompanyStore(migratedPath)) store.Save(Seed("Migrated Budget Parent Co").Company);
 
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal("groups", UnderIdTarget(migratedPath));
             using (new SqliteCompanyStore(migratedPath)) { }
 
@@ -135,7 +135,7 @@ public sealed class BudgetParentV70SchemaTests
             Assert.Equal(ReadText(freshPath, tableSql), ReadText(migratedPath, tableSql));
             Assert.Equal(ReadText(freshPath, indexSql), ReadText(migratedPath, indexSql));
             Assert.Contains("REFERENCES budgets(id)", ReadText(freshPath, tableSql));
-            Assert.Equal(75, Schema.CurrentVersion);   // re-baselined 74 -> 75 (T2-212, wave 18: GST party type and import of goods)
+            Assert.Equal(76, Schema.CurrentVersion);   // re-baselined 75 -> 76 (T2-212 (5), wave 19: the annual-computation mark)
         }
         finally
         {
@@ -155,7 +155,7 @@ public sealed class BudgetParentV70SchemaTests
             using (var store = new SqliteCompanyStore(path)) store.Save(s.Company);
             Assert.Equal(1L, ReadScalar(path, "SELECT COUNT(*) FROM budgets WHERE under_id IS NOT NULL;"));
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn); SchemaDowngrade.V73ToV72(conn); SchemaDowngrade.V72ToV71(conn); SchemaDowngrade.V71ToV70(conn); SchemaDowngrade.V70ToV69(conn); SqliteConnection.ClearPool(conn); }
 
             Assert.Equal("groups", UnderIdTarget(path));
             Assert.Equal(new List<string> { "id" }, PrimaryKeyColumns(path, "budgets"));

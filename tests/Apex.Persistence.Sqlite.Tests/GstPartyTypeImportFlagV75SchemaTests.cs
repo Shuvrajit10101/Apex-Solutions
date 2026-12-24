@@ -86,7 +86,7 @@ public sealed class GstPartyTypeImportFlagV75SchemaTests
         {
             var s = Seed("Legacy Party Type Co", typed: false);
             using (var store = new SqliteCompanyStore(path)) store.Save(s.Company);
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(74L, ReadScalar(path, "SELECT version FROM schema_version LIMIT 1;"));
             Assert.DoesNotContain("party_gst_party_type", ColumnNames(path, "ledgers"));
             Assert.DoesNotContain("import_of_goods", ColumnNames(path, "vouchers"));
@@ -122,7 +122,7 @@ public sealed class GstPartyTypeImportFlagV75SchemaTests
         {
             using (var store = new SqliteCompanyStore(freshPath)) store.Save(Seed("Fresh Party Type Co", true).Company);
             using (var store = new SqliteCompanyStore(migratedPath)) store.Save(Seed("Migrated Party Type Co", true).Company);
-            using (var conn = Open(migratedPath)) { SchemaDowngrade.V75ToV74(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(migratedPath)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SqliteConnection.ClearPool(conn); }
             using (new SqliteCompanyStore(migratedPath)) { }
 
             foreach (var table in new[] { "ledgers", "vouchers" })
@@ -143,7 +143,7 @@ public sealed class GstPartyTypeImportFlagV75SchemaTests
             Assert.Equal(new[] { "party_gst_party_type" }, Schema.V75LedgerColumns);
             Assert.Equal(new[] { "import_of_goods" }, Schema.V75VoucherColumns);
             Assert.DoesNotContain("UPDATE", Schema.MigrateV74ToV75, StringComparison.Ordinal);
-            Assert.Equal(75, Schema.CurrentVersion);
+            Assert.Equal(76, Schema.CurrentVersion);   // re-baselined 75 -> 76 (T2-212 (5), wave 19: the annual-computation mark)
         }
         finally
         {
@@ -168,9 +168,10 @@ public sealed class GstPartyTypeImportFlagV75SchemaTests
             var ledgerColumns = ColumnNames(path, "ledgers");
             var voucherColumns = ColumnNames(path, "vouchers");
 
-            using (var conn = Open(path)) { SchemaDowngrade.V75ToV74(conn); SqliteConnection.ClearPool(conn); }
+            using (var conn = Open(path)) { SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SqliteConnection.ClearPool(conn); }
             Assert.Equal(ledgerColumns.Except(Schema.V75LedgerColumns), ColumnNames(path, "ledgers"));
-            Assert.Equal(voucherColumns.Except(Schema.V75VoucherColumns), ColumnNames(path, "vouchers"));
+            // v76 (T2-212 (5)) climbs down first, so its column goes too.
+            Assert.Equal(voucherColumns.Except(Schema.V76VoucherColumns).Except(Schema.V75VoucherColumns), ColumnNames(path, "vouchers"));
             Assert.Equal(ledgersBefore, Rows(path, LedgerRows));
             Assert.Equal(vouchersBefore, Rows(path, VoucherRows));
             Assert.Equal(0, ForeignKeyViolationCount(path));

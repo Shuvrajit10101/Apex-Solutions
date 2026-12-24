@@ -298,14 +298,6 @@ public sealed partial class Gstr9ReportViewModel : ViewModelBase, IMasterListExp
         // under the same condition, so the re-home comparison still reads the two surfaces line for line.
         if (Return is { Applicable: true } ret)
         {
-            if (ret.Table4FAdvanceValue.Amount != 0m || ret.Table4FTotalTax.Amount != 0m)
-                rows.InsertRange(rows.FindIndex(r => r[0] == "4  Total tax payable"), new[]
-                {
-                    new[] { "4F  Advances, invoice not issued — taxable value", A(ret.Table4FAdvanceValue) },
-                    new[] { "4F  Advances, invoice not issued — CGST", A(ret.Table4FCgst) },
-                    new[] { "4F  Advances, invoice not issued — SGST/UTGST", A(ret.Table4FSgst) },
-                    new[] { "4F  Advances, invoice not issued — IGST", A(ret.Table4FIgst) },
-                });
             if (ret.Table5CRcmOutwardValue.Amount != 0m || ret.Table5HCreditNotes.Amount != 0m || ret.Table5IDebitNotes.Amount != 0m)
                 rows.InsertRange(rows.FindIndex(r => r[0] == "5  Total turnover"), new[]
                 {
@@ -327,12 +319,25 @@ public sealed partial class Gstr9ReportViewModel : ViewModelBase, IMasterListExp
                     new[] { "4E  of which deemed exports — tax", A(new Money(ret.Table4EDeemedExportCgst.Amount
                         + ret.Table4EDeemedExportSgst.Amount + ret.Table4EDeemedExportIgst.Amount)) },
                 });
+            // Wave 19 pd (T2-230 (4)): 4F after 4D / 4E, the form's own order.
+            if (ret.Table4FAdvanceValue.Amount != 0m || ret.Table4FTotalTax.Amount != 0m)
+                rows.InsertRange(rows.FindIndex(r => r[0] == "4  Total tax payable"), new[]
+                {
+                    new[] { "4F  Advances, invoice not issued — taxable value", A(ret.Table4FAdvanceValue) },
+                    new[] { "4F  Advances, invoice not issued — CGST", A(ret.Table4FCgst) },
+                    new[] { "4F  Advances, invoice not issued — SGST/UTGST", A(ret.Table4FSgst) },
+                    new[] { "4F  Advances, invoice not issued — IGST", A(ret.Table4FIgst) },
+                });
             if (ret.Table5BSezValue.Amount != 0m)
                 rows.Insert(rows.FindIndex(r => r[0] == "5  Total turnover"),
                     new[] { "5B  of which supplies to SEZ without payment of tax", A(ret.Table5BSezValue) });
             if (ret.Table6EImportOfGoodsIgst.Amount != 0m)
                 rows.Insert(rows.FindIndex(r => r[0] == "6  Total ITC availed"),
                     new[] { "6E  of which import of goods — IGST", A(ret.Table6EImportOfGoodsIgst) });
+            // Wave 19 pd (T2-212 (4)): Table 7B, ISD credit notes received.
+            if (ret.Table7Rule39.Amount != 0m)
+                rows.Insert(rows.FindIndex(r => r[0] == "7  ITC reversed — rule 37") + 1,
+                    new[] { "7B  ITC reversed — rule 39 (ISD credit notes)", A(ret.Table7Rule39) });
         }
 
         // Part VI Table 17 — outward HSN summary. Identity in the label, money in the numeric column.

@@ -1974,6 +1974,35 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             version = 75;
         }
 
+        // v75 → v76 (T2-212 (5), wave 19 track pd): the annual-computation mark a voucher carries when it is accepted as
+        // valid or ignored with conflicts by hand. Additive, DEFAULT 0, and it back-fills NOTHING (ER-13).
+        // See Schema.MigrateV75ToV76Steps.
+        if (version == 75)
+        {
+            using var tx = _connection.BeginTransaction();
+            foreach (var (table, sql) in Schema.MigrateV75ToV76Steps)
+            {
+                using var probe = _connection.CreateCommand();
+                probe.Transaction = tx;
+                probe.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $t;";
+                probe.Parameters.AddWithValue("$t", table);
+                if (Convert.ToInt64(probe.ExecuteScalar()) == 0) continue;
+                using var mig = _connection.CreateCommand();
+                mig.Transaction = tx;
+                mig.CommandText = sql;
+                mig.ExecuteNonQuery();
+            }
+            using (var bump = _connection.CreateCommand())
+            {
+                bump.Transaction = tx;
+                bump.CommandText = "UPDATE schema_version SET version = $v;";
+                bump.Parameters.AddWithValue("$v", 76);
+                bump.ExecuteNonQuery();
+            }
+            tx.Commit();
+            version = 76;
+        }
+
         if (version != Schema.CurrentVersion)
             throw new InvalidOperationException(
                 $"Database schema version {version} is not supported by this adapter (expected {Schema.CurrentVersion}). " +
@@ -5447,7 +5476,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             Guid? PartyId, bool Cancelled, bool Optional, bool PostDated, DateOnly? ApplicableUpto,
             string? ReferenceNo, DateOnly? ReferenceDate, bool IsAccountingInvoice,
             CstDeclarationForm? CstFormType, string? CstFormSeriesNumber, string? CstFormNumber,
-            DateOnly? CstFormDate, Guid? GstRegistrationId, bool IsImportOfGoods)>();
+            DateOnly? CstFormDate, Guid? GstRegistrationId, bool IsImportOfGoods, GstAnnualOverride AnnualOverride)>();
 
         using (var cmd = _connection.CreateCommand())
         {
@@ -5455,7 +5484,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                 SELECT id, type_id, number, date, narration, party_id, cancelled, optional, post_dated,
                        applicable_upto, reference_no, reference_date, is_accounting_invoice,
                        cst_form_type, cst_form_series_no, cst_form_number, cst_form_date,
-                       gst_registration_id, import_of_goods
+                       gst_registration_id, import_of_goods, gst_annual_override
                 FROM vouchers WHERE company_id = $cid ORDER BY rowid;
                 """;
             cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
@@ -5489,7 +5518,9 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                     // Voucher.GstRegistrationId. Read verbatim; nothing is defaulted to a registration here.
                     r.IsDBNull(17) ? (Guid?)null : Guid.Parse(r.GetString(17)),
                     // v75 (T2-212): the import-of-goods flag; 0 on every pre-v75 voucher (ER-13).
-                    r.GetInt64(18) != 0));
+                    r.GetInt64(18) != 0,
+                    // v76 (T2-212 (5)): the annual-computation mark set by hand; 0 (None) on every pre-v76 voucher.
+                    (GstAnnualOverride)(int)r.GetInt64(19)));
             }
         }
 
@@ -5521,6 +5552,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
             voucher.CstFormNumber = h.CstFormNumber;
             voucher.CstFormDate = h.CstFormDate;
             voucher.IsImportOfGoods = h.IsImportOfGoods;   // v75 (T2-212)
+            voucher.GstAnnualOverride = h.AnnualOverride;   // v76 (T2-212 (5))
             // v61 (census 6.23): the GST registration this voucher was recorded under. Set after construction for
             // the same reason as the CST block — it selects which return the voucher folds into, not whether the
             // posting is valid.
@@ -9040,9 +9072,9 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                     (id, company_id, type_id, number, date, narration, party_id, cancelled, optional, post_dated,
                      applicable_upto, reference_no, reference_date, is_accounting_invoice,
                      cst_form_type, cst_form_series_no, cst_form_number, cst_form_date,
-                     gst_registration_id, import_of_goods)
+                     gst_registration_id, import_of_goods, gst_annual_override)
                 VALUES ($id, $cid, $tid, $num, $date, $narr, $party, $cancel, $opt, $pd, $au, $refno, $refdate, $acctinv,
-                        $cstform, $cstseries, $cstnum, $cstdate, $gstreg, $impgoods);
+                        $cstform, $cstseries, $cstnum, $cstdate, $gstreg, $impgoods, $annualovr);
                 """;
             cmd.Parameters.AddWithValue("$id", v.Id.ToString("D"));
             cmd.Parameters.AddWithValue("$cid", companyId.ToString("D"));
@@ -9078,6 +9110,7 @@ public sealed class SqliteCompanyStore : ICompanyRepository, IMasterRepository, 
                     ? vreg.ToString("D")
                     : (object)DBNull.Value);
             cmd.Parameters.AddWithValue("$impgoods", v.IsImportOfGoods ? 1 : 0);   // v75 (T2-212)
+            cmd.Parameters.AddWithValue("$annualovr", (int)v.GstAnnualOverride);   // v76 (T2-212 (5)); 0 = not marked
             cmd.ExecuteNonQuery();
         }
 

@@ -1779,6 +1779,12 @@ public sealed record VoucherDto
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsImportOfGoods { get; init; }
 
+    /// <summary>v76 (T2-212 (5)): the GST Annual Computation mark set by hand, by <see cref="Domain.GstAnnualOverride"/>
+    /// NAME (<c>AcceptedAsValid</c> / <c>Ignored</c>). Null — and so omitted — on every unmarked voucher (ER-13).</summary>
+    [System.Text.Json.Serialization.JsonIgnore(
+        Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? GstAnnualOverride { get; init; }
+
     public IReadOnlyList<EntryLineDto> Lines { get; init; } = [];
     public IReadOnlyList<VoucherInventoryLineDto> InventoryLines { get; init; } = [];
 

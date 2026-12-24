@@ -309,6 +309,8 @@ public enum Screen
     RunSetOff,
     PostItcReversal,
     RecordIsdCredit,
+    /// <summary>Wave 19 pd (T2-212 (6)): the GST liability adjustment Alt+J opens beside the GST Annual Computation.</summary>
+    RecordLiabilityAdjustment,
     Drc03Payment,
     ImportGstr2b,
     GenerateEInvoice,
@@ -720,6 +722,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Record-ISD-Credit action screen (census row 6.24), non-null only while that page is open.</summary>
     [ObservableProperty] private RecordIsdCreditViewModel? _recordIsdCredit;
 
+    /// <summary>Wave 19 pd (T2-212 (6)) — the GST liability adjustment screen, non-null only while it is open.</summary>
+    [ObservableProperty] private RecordLiabilityAdjustmentViewModel? _recordLiabilityAdjustment;
+
     /// <summary>The DRC-03 voluntary-payment action screen (census row 6.20), non-null only while that page is open.</summary>
     [ObservableProperty] private Drc03PaymentViewModel? _drc03Payment;
 
@@ -1036,7 +1041,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         && ItcGateReport is null && QrmpReport is null && GstAmendmentsReport is null
         && EInvoiceEWayStatusReport is null
         && ImsActions is null && RunSetOff is null && PostItcReversal is null && Drc03Payment is null
-        && RecordIsdCredit is null
+        && RecordIsdCredit is null && RecordLiabilityAdjustment is null
         && ImportGstr2b is null
         && GenerateEInvoice is null && GenerateEWayBill is null
         && NatureOfPaymentMaster is null && NatureOfGoodsMaster is null
@@ -1116,6 +1121,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     partial void OnRunSetOffChanged(RunSetOffViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnPostItcReversalChanged(PostItcReversalViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnRecordIsdCreditChanged(RecordIsdCreditViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
+    partial void OnRecordLiabilityAdjustmentChanged(RecordLiabilityAdjustmentViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnDrc03PaymentChanged(Drc03PaymentViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnImportGstr2bChanged(ImportGstr2bViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
     partial void OnGenerateEInvoiceChanged(GenerateEInvoiceViewModel? value) => OnPropertyChanged(nameof(IsMenuScreen));
@@ -3939,7 +3945,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             if (page is null) continue;
             if (ReferenceEquals(page, Reports)) return false;
             // Wave 17 mc: the two posting screens Alt+J opens over the GST Annual Computation.
-            if (page is PostItcReversalViewModel or RecordIsdCreditViewModel) return true;
+            if (page is PostItcReversalViewModel or RecordIsdCreditViewModel or RecordLiabilityAdjustmentViewModel) return true;
             if (page is VoucherDetailViewModel or InventoryVoucherDetailViewModel or LedgerVouchersViewModel
                 or VoucherEntryViewModel or InventoryVoucherEntryViewModel or PosBillingViewModel)
                 return true;
@@ -8739,16 +8745,20 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>
     /// <b>Ctrl+J (Exception Reports) on the GST Annual Computation</b> (wave 17 mc, T2-200 (5), IV-523). Vendor
     /// (help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/): <i>"Press Ctrl+J (Exception
-    /// Reports) to view such vouchers and take action."</i> Lists the two sets of vouchers that need correcting, for the
-    /// registration and year on screen. The vendor's own two lists (transactions accepted as valid, vouchers ignored with
-    /// conflicts) need a per-voucher override this product does not store, so they are not offered.
+    /// Reports) to view such vouchers and take action."</i> Lists, for the registration and year on screen, the vendor's two
+    /// lists — <i>"Transactions Accepted as Valid"</i> and <i>"Vouchers Ignored with Conflicts"</i> (wave 19 pd, T2-212 (5):
+    /// read off the v76 per-voucher mark) — and then our own two sets of vouchers that need correcting.
     /// </summary>
     public void OpenGstAnnualComputationExceptionReports()
     {
         if (!IsGstAnnualComputationReport || Company is null) return;
         var context = Reports!.GstAnnualComputationContext;
         var column = new GatewayColumn("Exception Reports");
-        foreach (var line in new[] { GstAnnualVoucherLine.Uncertain, GstAnnualVoucherLine.IncompleteHsn })
+        foreach (var line in new[]
+                 {
+                     GstAnnualVoucherLine.AcceptedAsValid, GstAnnualVoucherLine.IgnoredWithConflicts,
+                     GstAnnualVoucherLine.Uncertain, GstAnnualVoucherLine.IncompleteHsn,
+                 })
         {
             var chosen = line;
             column.Add(new MenuItemViewModel(GstAnnualComputation.CaptionOf(chosen), () =>
@@ -8764,8 +8774,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>
     /// <b>Alt+J (Stat Adjustment) on the GST Annual Computation</b> (wave 17 mc, T2-200 (5), IV-523). Vendor, same page:
     /// <i>"You can press Alt+J (Stat Adjustment) from the report to record adjustment entries for GST liability or input
-    /// tax credit."</i> Offers the two adjustment screens this product has, each opened beside the report; what they post
-    /// is on the report when Esc returns to it. There is no screen for a LIABILITY adjustment.
+    /// tax credit."</i> Offers the adjustment screens, each opened beside the report; what they post is on the report when
+    /// Esc returns to it. Wave 19 pd (T2-212 (6)) adds the GST liability adjustment.
     /// </summary>
     public void OpenGstAnnualComputationStatAdjustment()
     {
@@ -8789,7 +8799,67 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             OpenDrillColumn(new GatewayColumn("Record ISD Credit", page), Screen.RecordIsdCredit,
                 "Record ISD Credit", () => RecordIsdCredit = page);
         }, string.Empty, kind: MenuItemKind.Action));
+        // Wave 19 pd (T2-212 (6)): the GST liability adjustment, on the registration the report shows.
+        column.Add(new MenuItemViewModel("GST Liability Adjustment", () =>
+        {
+            PopMenuColumn(Screen.GstAnnualComputationMenu);
+            var page = new RecordLiabilityAdjustmentViewModel(Company, _storage, onChanged: RefreshGstAnnualComputationColumns)
+            { RegistrationId = registrationId };
+            OpenDrillColumn(new GatewayColumn("GST Liability Adjustment", page), Screen.RecordLiabilityAdjustment,
+                "GST Liability Adjustment", () => RecordLiabilityAdjustment = page);
+        }, string.Empty, kind: MenuItemKind.Action));
         PushMenuColumn(column, Screen.GstAnnualComputationMenu);
+    }
+
+    /// <summary>
+    /// Wave 19 pd (census 6.12, T2-212 (5)) — true on a voucher list of the annual computation whose vouchers can be
+    /// accepted as valid or ignored with conflicts by hand: the uncertain list, the vendor's two Ctrl+J lists, and the
+    /// not-relevant list (where an ignored voucher is "included again"). The guard of the Alt+J / Alt+H arms there.
+    /// </summary>
+    public bool IsGstAnnualComputationMarkableList =>
+        IsGstAnnualComputationReport
+        && Reports!.GstAnnualComputationLevel == GstAnnualComputationLevel.VoucherList
+        && Reports.GstAnnualComputationContext.Line is GstAnnualVoucherLine.Uncertain
+            or GstAnnualVoucherLine.AcceptedAsValid or GstAnnualVoucherLine.IgnoredWithConflicts
+            or GstAnnualVoucherLine.NotRelevant;
+
+    /// <summary>
+    /// Wave 19 pd (census 6.12, T2-212 (5)) — <b>Alt+J (Accept as is)</b> and <b>Alt+H (Exclude Vouchers)</b> on a markable
+    /// voucher list of the annual computation: toggles the highlighted voucher's stored mark (<paramref name="mark"/> set, or
+    /// cleared when it is already set), saves the book, and rebuilds every open level.
+    ///
+    /// <para><b>The keys are the vendor's own on its GSTR-3B exception lists</b>
+    /// (<c>help.tallysolutions.com/tally-prime/gstr-3b/india-gst-resolve-incomplete-mismatch-in-information-gstr-3b-tally/</c>,
+    /// last updated 2026-03-12, read by content 2026-12-22): <i>"Press Alt+J (Accept as is to) accept the transaction and
+    /// include it in the relevant table of GSTR-3B."</i> and <i>"Press Alt+H (Exclude Vouchers) to move the transaction
+    /// under Summary of Excluded Vouchers."</i> The annual-computation page names no key on its lists, so their use here is
+    /// ours by analogy (IV-611). Pressing the same key again clears the mark — the vendor's <i>"include the vouchers again"</i>
+    /// for an excluded one — and that toggle is ours too. One voucher at a time: the vendor's Spacebar multi-select is not
+    /// built.</para>
+    /// </summary>
+    public void ToggleGstAnnualComputationMark(GstAnnualOverride mark)
+    {
+        if (!IsGstAnnualComputationMarkableList || Company is null) return;
+        if (Reports!.SelectedRow is not { DrillVoucherId: var id } || id == Guid.Empty)
+        {
+            RaiseLifecycleNotice("Highlight a voucher to accept or exclude.");
+            return;
+        }
+        var refusal = GstAnnualComputation.ToggleMark(Company, id, mark);
+        if (refusal is not null)
+        {
+            RaiseLifecycleNotice(refusal);
+            return;
+        }
+        _storage.Save(Company);
+        var now = Company.FindVoucher(id)!.GstAnnualOverride;
+        RefreshGstAnnualComputationColumns();
+        RaiseLifecycleNotice(now switch
+        {
+            GstAnnualOverride.AcceptedAsValid => "Accepted as valid: listed under Transactions Accepted as Valid (Ctrl+J).",
+            GstAnnualOverride.Ignored => "Excluded: listed under Vouchers Ignored with Conflicts (Ctrl+J).",
+            _ => "The mark is cleared: the computation places the voucher again.",
+        });
     }
 
     /// <summary>Every open level of the annual computation is rebuilt, so no column keeps a figure from before a posting.</summary>
@@ -10447,6 +10517,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         RunSetOff = null;
         PostItcReversal = null;
         RecordIsdCredit = null;
+        RecordLiabilityAdjustment = null;
         Drc03Payment = null;
         ImportGstr2b = null;
         GenerateEInvoice = null;
@@ -14794,6 +14865,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case Screen.RecordIsdCredit:
                 RecordIsdCredit?.Record(); // Ctrl+A = record the form's ISD credit receipt
                 return;
+            case Screen.RecordLiabilityAdjustment:
+                RecordLiabilityAdjustment?.Record(); // Ctrl+A = post the GST liability adjustment (T2-212 (6))
+                return;
             case Screen.Drc03Payment:
                 Drc03Payment?.Post();      // Ctrl+A = file the form's DRC-03 (Rule 142(2)/142(3))
                 return;
@@ -15803,6 +15877,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case RecordIsdCreditViewModel ric:
                 RecordIsdCredit = ric;
                 return Screen.RecordIsdCredit;
+            case RecordLiabilityAdjustmentViewModel rla:
+                RecordLiabilityAdjustment = rla;
+                return Screen.RecordLiabilityAdjustment;
             // Census 4.9–4.16 — the pure-stock drill column, on the same rule as the accounting one beside it.
             // Without this arm ClearSubScreens would null the property on a pop and the surviving column would
             // render EMPTY while its GatewayColumn was still in the cascade.

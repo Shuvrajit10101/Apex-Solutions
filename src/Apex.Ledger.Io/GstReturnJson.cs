@@ -162,6 +162,7 @@ public static class GstReturnJson
             Tbl6ItcAvailed = MoneyCodec.ToPaisa(r.Table6ItcAvailed),
             Tbl6HReclaimed = MoneyCodec.ToPaisa(r.Table6HReclaimed),
             Tbl7Rule37 = MoneyCodec.ToPaisa(r.Table7Rule37),
+            Tbl7Rule39 = MoneyCodec.ToPaisa(r.Table7Rule39),
             Tbl7Rule42 = MoneyCodec.ToPaisa(r.Table7Rule42),
             Tbl7Rule43 = MoneyCodec.ToPaisa(r.Table7Rule43),
             Tbl7Section17_5 = MoneyCodec.ToPaisa(r.Table7Section17_5),
@@ -634,6 +635,10 @@ public static class GstReturnJson
         [JsonPropertyName("tbl6_itc_availed_paisa")] public long Tbl6ItcAvailed { get; init; }
         [JsonPropertyName("tbl6h_reclaimed_paisa")] public long Tbl6HReclaimed { get; init; }
         [JsonPropertyName("tbl7a_rule37_paisa")] public long Tbl7Rule37 { get; init; }
+        // Wave 19 pd (T2-212 (4)): Table 7B, ISD credit notes received. Written only when non-zero, so a book that records
+        // none emits the bytes it did before (ER-13).
+        [JsonPropertyName("tbl7b_rule39_paisa"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long Tbl7Rule39 { get; init; }
         [JsonPropertyName("tbl7c_rule42_paisa")] public long Tbl7Rule42 { get; init; }
         [JsonPropertyName("tbl7d_rule43_paisa")] public long Tbl7Rule43 { get; init; }
         [JsonPropertyName("tbl7e_section17_5_paisa")] public long Tbl7Section17_5 { get; init; }

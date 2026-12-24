@@ -806,6 +806,25 @@ public enum GstAdjustmentKind
     /// never receives ISD credit stores nothing new and is byte-identical (ER-13).</para>
     /// </summary>
     IsdCreditReceived = 10,
+
+    /// <summary>
+    /// Wave 19 pd (census 6.12, T2-212 (4)): an <b>ISD credit note received</b> — the Input Service Distributor has
+    /// reduced credit it distributed earlier, so this registration <b>reverses</b> that ITC. The tagged leg is a
+    /// <b>credit</b> of the <c>Input {head}</c> pool, like every other <c>Reversal*</c> member.
+    ///
+    /// <para><b>Vendor, read by content</b> (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>,
+    /// last updated 2026-04-15): the annual computation's row <i>"ISD credit note received (Rule 39)"</i> displays
+    /// <i>"the values of journal vouchers recorded with the Nature of adjustment Reversal of Input Tax Credit with ISD
+    /// credit note – Rule 39(1)(j)(ii)"</i>. <b>Statute, read by content</b> (CBIC, CGST Rules rule 39,
+    /// <c>taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter5/rule39_v1.00.html</c>):
+    /// clause (1)(l) — the ISD issues <i>"an Input Service Distributor credit note … for reduction of credit in case the
+    /// input tax credit already distributed gets reduced for any reason"</i>. The vendor's "(1)(j)(ii)" is the clause
+    /// number before Notification 12/2024-CT re-lettered the rule; the caption is kept verbatim.</para>
+    ///
+    /// <para>Not a schema change, for the reason <see cref="IsdCreditReceived"/> gives (a bare <c>INTEGER NULL</c>
+    /// column; Io maps by name).</para>
+    /// </summary>
+    ReversalRule39 = 11,
 }
 
 /// <summary>
@@ -927,4 +946,27 @@ public enum GstPartyType
 
     /// <summary>A recipient of deemed exports (CGST Act s.147).</summary>
     DeemedExport = 2,
+}
+
+/// <summary>
+/// Wave 19 pd (census 6.12, T2-212 (5); schema v76): a voucher's standing on the GST Annual Computation set <b>by hand</b>,
+/// the stored per-voucher flag behind the vendor's two Ctrl+J lists. Vendor
+/// (<c>help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/</c>, last updated 2026-04-15, read by
+/// content 2026-12-22): <i>"Transactions Accepted as Valid: Drill down to view vouchers that had issues but were manually
+/// included in GST computation"</i>; <i>"Vouchers Ignored with Conflicts: Drill down to view vouchers that have issues and
+/// are excluded from GST computation. You can open these vouchers, fix the errors, and include them in the computation."</i>;
+/// and <i>"Not relevant for this Report: Displays vouchers that have no GST implication or have been manually excluded from
+/// the computation. You can drill down to view the voucher list and include the vouchers again if required."</i>
+/// Stored as its integer value; <see cref="None"/> (0) on every voucher no one has marked (ER-13).
+/// </summary>
+public enum GstAnnualOverride
+{
+    /// <summary>Not marked: the computation decides the voucher's standing.</summary>
+    None = 0,
+
+    /// <summary>Accepted as valid: a voucher with issues, included in the computation by hand.</summary>
+    AcceptedAsValid = 1,
+
+    /// <summary>Ignored with conflicts: a voucher with issues, excluded from the computation by hand.</summary>
+    Ignored = 2,
 }

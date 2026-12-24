@@ -483,6 +483,10 @@ public sealed class LedgerService
         // Past this point nothing can throw, so the swap is safe.
         var raised = new List<VoucherAlterationWarning>();
         CarryBankDatesForward(existing, replacement, raised);
+        // Wave 19 pd (T2-212 (5), v76): the GST Annual Computation mark set by hand outlives an alteration — the vendor's
+        // Ctrl+J list says the operator may "open these vouchers, fix the errors, and include them", so the mark stays
+        // until it is cleared by hand. No screen rebuilds it, so it is carried here, for every alteration path.
+        replacement.GstAnnualOverride = existing.GstAnnualOverride;
 
         if (replacement.Date != existing.Date)
             raised.Add(new VoucherAlterationWarning(

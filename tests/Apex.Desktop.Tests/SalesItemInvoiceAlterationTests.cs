@@ -154,7 +154,7 @@ public sealed class SalesItemInvoiceAlterationTests
         using (var conn = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={db}"))
         {
             conn.Open();
-            SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn);
+            SchemaDowngrade.V76ToV75(conn); SchemaDowngrade.V75ToV74(conn); SchemaDowngrade.V74ToV73(conn);
         }
         var (before, _) = k.Reload();
         Assert.Equal("3 @ 1141.98 (- less -)", Terms(before, id)[0]);
