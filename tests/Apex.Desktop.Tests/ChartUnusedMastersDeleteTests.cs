@@ -263,6 +263,13 @@ public sealed class ChartUnusedMastersDeleteTests
                          "1,500", "3.35", "5,025.00" })
                 Assert.Contains(expected, texts);
 
+            // The four extra columns must not starve the name on a small laptop (1280 x 720).
+            w.Width = 1280;
+            KdKeys.Pump(w);
+            var name = QdMasterBook.Named<ItemsControl>(w, "ChartRows").GetVisualDescendants().OfType<TextBlock>()
+                .First(t => t.Text == "Opened Washer");
+            Assert.InRange(name.Bounds.Width, 160, 2_000);
+
             QdMasterBook.Tick(w, vm, "Bom Tooth", "Moved Rivet", "Opened Washer");
             KdKeys.Press(w, PhysicalKey.D, RawInputModifiers.Alt);
             Assert.False(vm.IsAcceptPromptOpen);

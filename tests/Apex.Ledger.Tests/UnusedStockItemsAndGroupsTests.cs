@@ -87,6 +87,24 @@ public class UnusedStockItemsAndGroupsTests
         Assert.Contains("1 inventory-voucher line", refusal.Message);
     }
 
+    /// <summary>The multi-master rollback point covers the seventh collection: a refused cost-category batch leaves
+    /// neither the altered fields nor an added category behind.</summary>
+    [Fact]
+    public void The_master_snapshot_restores_cost_categories()
+    {
+        var c = Seed();
+        var primary = c.CostCategories.Single();
+        var snapshot = MasterStateSnapshot.Capture(c);
+        new CostMasterService(c).AlterCostCategory(primary.Id, "Changed", true, true, "CH");
+        c.AddCostCategory(new CostCategory(Guid.NewGuid(), "Added"));
+
+        snapshot.Restore();
+
+        Assert.Same(primary, Assert.Single(c.CostCategories));
+        Assert.Equal(("Primary Cost Category", true, false, (string?)null), (primary.Name,
+            primary.AllocateRevenueItems, primary.AllocateNonRevenueItems, primary.Alias));
+    }
+
     [Fact]
     public void A_custom_group_is_unused_exactly_when_the_delete_guard_passes()
     {
