@@ -402,6 +402,23 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
         Assert.Equal(["841370 1234.11 0.00 111.07 111.07"], Table12(c));
     }
 
+    /// <summary>The round-off ledger sits under a group that declares a service SAC, and the invoice rounds up: 4 Pumps
+    /// 1,645.48, Cartage 20.20, CGST / SGST 148.09 each, 1,961.86 to 1,962.00. The 0.14 is the round-off, never a service
+    /// row as well, or the Grand Total misses the party leg.</summary>
+    [AvaloniaFact]
+    public void A_round_off_ledger_under_a_service_sac_is_not_printed_as_a_service_row_too()
+    {
+        var vm = Seed();
+        vm.Company!.FindGroupByName("Indirect Expenses")!.Gst = new MasterGstDetails { HsnSac = "998599", RateBasisPoints = 1800 };
+        var id = KeyInvoice(vm, "Pune Buyer", "C Cartage Rounded", "Pump", "4", "411.37");
+
+        var c = Reload();
+        Assert.Contains("Paise Adjusted Cr 0.14", Legs(c, id));
+        Assert.Equal(["Pump 841370 1645.48", "Grand 1962.00"], Printed(c, id));
+        Assert.Equal(["Cartage 20.20"], Charges(c, id));
+        Assert.Equal(0.14m, VoucherPrintProjector.ProjectInvoice(c, c.FindVoucher(id)!).RoundOff.Amount);
+    }
+
     // ================================================================ (2) additional ledgers keyed under the items
 
     /// <summary>301 Scrap at 41.39 with Freight 1,000.01 (18%, TCS), Packing 77.77 (5%, no TCS) and Cartage 55.55 (untaxed) keyed
