@@ -81,9 +81,18 @@ public sealed class PickerDisplayTextConverter : IValueConverter
                 return string.IsNullOrWhiteSpace(ledger.Alias)
                     ? ledger.Name
                     : $"{ledger.Name} ({ledger.Alias})";
+
+            // The three masters with neither a Name nor a Display. Their pickers paint the symbol (the formal name for
+            // a currency), and without these cases they searched by the type name (T2-241's class).
+            case Apex.Ledger.Domain.Unit unit:
+                return unit.Symbol;
+            case Apex.Ledger.Domain.PayrollUnit payrollUnit:
+                return payrollUnit.Symbol;
+            case Apex.Ledger.Domain.Currency currency:
+                return currency.FormalName;
         }
 
-        // Any other domain entity with a Name (StockItem, Godown, Unit, Employee, Group, …). Reflection is
+        // Any other domain entity with a Name (StockItem, Godown, Employee, Group, …). Reflection is
         // cached per type and only ever runs on a keystroke/paint, never in a posting path.
         var type = item.GetType();
         if (StringProperty(NameProperties, type, "Name")?.GetValue(item) is string name
