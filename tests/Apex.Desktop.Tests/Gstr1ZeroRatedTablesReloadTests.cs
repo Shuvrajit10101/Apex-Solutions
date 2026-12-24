@@ -668,6 +668,7 @@ public sealed class Gstr1ZeroRatedTablesReloadTests : IDisposable
         Assert.Equal("1,999.99|360.00", Row("(b) Outward"));
         Assert.Equal("|500.00", Row("Total tax payable"));
         Assert.Equal("|500.00", Row("Payable other than reverse charge"));
+        Assert.Equal("360.00", new GstOfflineReturnsViewModel(c, GstOfflineReturnKind.Gstr3b).Figures.Single(f => f.Label == "3.1(b) IGST").Value);
     }
 
     // ================================================================================ books without the shapes
