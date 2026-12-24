@@ -283,13 +283,15 @@ public sealed class MemorandumConversionNbFinishTests
     // ===================================================================== (2b) the accounting invoice view is refused
 
     /// <summary>
-    /// The sibling of the item-invoice refusal (IV-550): F9 makes the memo a Purchase, Ctrl+H twice moves the screen to
-    /// the Accounting Invoice view, and Ctrl+A is refused BY NAME (the accounting invoice is named) with no question;
-    /// the memo is untouched on a fresh store and the log is empty.
-    /// <para>Mutation N5b (drop the accounting-invoice arm of <c>MemorandumConversionRefusal</c>) reddens it.</para>
+    /// The sibling of the empty item-invoice refusal: F9 makes the memo a Purchase, Ctrl+H twice moves the screen to the
+    /// Accounting Invoice view, and with nothing keyed on it Ctrl+A is refused BY NAME (the accounting invoice is named)
+    /// with no question; the memo is untouched on a fresh store and the log is empty.
+    /// 🔴 Wave 19 pc (T2-228): the view itself is no longer refused (IV-550 superseded, IV-598); an EMPTY invoice is.
+    /// <para>Mutation P13 (drop the <c>CanAccept</c> gate for the invoice views in <c>MemorandumConversionRefusal</c>)
+    /// reddens it.</para>
     /// </summary>
     [AvaloniaFact]
-    public void An_accounting_invoice_view_is_refused_by_name_and_the_memo_survives()
+    public void An_empty_accounting_invoice_view_is_refused_by_name_and_the_memo_survives()
     {
         const string name = "Nb Acct Invoice Shape Co";
         var dir = NewDir();

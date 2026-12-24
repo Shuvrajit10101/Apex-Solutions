@@ -1813,7 +1813,16 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // lines survive the flip intact" — so a gate that only refused while IsSingleEntry was true would be walked
         // past by pressing Ctrl+H twice. Blocking the stamp itself makes the mode a pure view switch on an altering
         // screen, and AcceptAlteration still refuses to POST from that view (it does not describe the voucher).
-        if (IsAltering && !_alteringPostedAsSingleEntry) return;
+        //
+        // Wave 19 pc (T2-228): NOT on a memorandum conversion. After the type key the screen is a FRESH entry of the
+        // target type (the post is a new voucher, never a Replace), so Ctrl+H into Single Entry stamps the polarity
+        // exactly as it does on a fresh Payment / Receipt / Contra; the vendor names no limit on the changes.
+        if (IsAlteringInPlace && !_alteringPostedAsSingleEntry) return;
+
+        // Wave 19 pc review R1: nor on a conversion whose memorandum lines cannot be put in Single Entry order without
+        // reversing one (see PrepareConversionSingleEntry). The view stays a pure view switch, as L1-02's is, and the
+        // conversion is refused from it by name (MemorandumConversionRefusal).
+        if (_conversionSingleEntryUnstamped) return;
 
         if (_syncingSingleEntry) return;
         _syncingSingleEntry = true;
@@ -1837,6 +1846,42 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     /// <summary>Re-entrancy guard: stamping a side/amount raises change notifications that re-enter Recalculate.</summary>
     private bool _syncingSingleEntry;
+
+    /// <summary>
+    /// Wave 19 pc review R1 — true while a memorandum CONVERSION screen is in Single Entry and its keyed lines could
+    /// not be put in Single Entry order without reversing one. <see cref="SyncSingleEntrySides"/> does not stamp while
+    /// it is set, and <see cref="MemorandumConversionRefusal"/> refuses the conversion from that view by name.
+    /// </summary>
+    private bool _conversionSingleEntryUnstamped;
+
+    /// <summary>
+    /// 🔴 Wave 19 pc review R1 — the Single Entry stamp makes line 0 the Account and puts EVERY other line on the
+    /// opposite side. A memorandum arrives on the conversion screen already keyed on the Dr/Cr grid, usually debit
+    /// first (Dr Travel / Cr Petty Cash), so one Ctrl+H into Single Entry on a Payment made Travel the Account and
+    /// posted Dr Petty Cash / Cr Travel — cash UP on a payment, an expense credited — under a question naming the same
+    /// total either way (measured by the reviewer on a reloaded book). That is finding L1-02's defect, whose guard the
+    /// conversion route had lifted. Called on every mode change, before the stamp can run: on a conversion entering
+    /// Single Entry, the ONE keyed line already on the Account's side is moved to the top, so the stamp reverses
+    /// nothing; when there is no such single line (two cash lines, say), the stamp is withheld instead.
+    /// </summary>
+    private void PrepareConversionSingleEntry()
+    {
+        _conversionSingleEntryUnstamped = false;
+        if (!IsSingleEntry || !IsConvertingMemorandum) return;
+
+        bool InOrder() => Lines.Select((l, i) => (l, i)).All(x =>
+            x.l.IsBlank || x.l.Side == (x.i == 0 ? SingleEntryAccountSide : SingleEntryParticularsSide));
+        if (InOrder()) return;
+
+        var onAccountSide = Lines.Where(l => !l.IsBlank && l.Side == SingleEntryAccountSide).ToList();
+        if (onAccountSide.Count == 1)
+        {
+            // Polarity already holds once it is on top: the move itself can only re-stamp what is already right.
+            if (Lines.IndexOf(onAccountSide[0]) is var from and > 0) Lines.Move(from, 0);
+            if (InOrder()) return;
+        }
+        _conversionSingleEntryUnstamped = true;
+    }
 
     /// <summary>Removes a line (keeping a minimum of two); recomputes the balance.</summary>
     public void RemoveLine(VoucherLineViewModel line)
@@ -3563,12 +3608,19 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // (AcceptMemorandumConversion). Nothing is posted here.
         _type = target;
         _memorandumConvertTarget = target;
+        // Wave 19 pc verify V1: Single Entry sits inside IsAsVoucherMode, so this key is taken IN Single Entry and the
+        // Account's side can flip (Contra Dr -> Payment Cr) with no mode change. Re-prepare the order for the NEW type
+        // before anything below can stamp, or line 0 keeps the old type's Account and every line is reversed.
+        PrepareConversionSingleEntry();
         VoucherNumber = _service.NextNumber(target.Id);   // the target series' next number, not the memo's
         Title = $"{target.Name} Voucher";
         BuildVoucherClassOptions();
         BuildSection34Pickers();
         BuildAdvancePickers();
         RebuildAccountingInvoiceLedgers();
+        // Wave 19 pc (T2-228): the item invoice's value-ledger picker was built for the MEMORANDUM's family when the
+        // screen opened; a Purchase target needs the Purchases family, exactly as a fresh Purchase entry offers.
+        RefreshValueLedgerFamily();
         Message = $"Voucher type changed to {target.Name}. Make any changes the {target.Name} voucher needs, then "
                 + "press Ctrl+A to convert the memorandum (you will be asked Y/N).";
         OnPropertyChanged(string.Empty);   // every type-derived gate and caption on the screen
@@ -3596,9 +3648,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// <see cref="AcceptMemorandumConversion"/> posts them through the target type's ordinary build. Nothing is
     /// compared with the memorandum any more, because nothing is carried from it.</para>
     /// <para>What is still refused, each by name (<see cref="MemorandumConversionRefusal"/>): no type changed, the
-    /// memorandum gone or cancelled, an item or accounting invoice view (IV-550: a shape this conversion cannot
-    /// take), the Single Entry view, and a grid the ordinary accept would refuse (half-filled, a bad split, out of
-    /// balance).</para>
+    /// memorandum gone or cancelled, a grid the ordinary accept would refuse (half-filled, a bad split, out of
+    /// balance), and an invoice view whose own Accept gate is closed. 🔴 Wave 19 pc (T2-228): the item and accounting
+    /// invoice views and Single Entry are NO LONGER refused (IV-550 superseded); each posts through its own build.</para>
     /// </summary>
     public bool TryReadMemorandumConversion(out VoucherType? target, out Money? total, out string? refusal)
     {
@@ -3607,7 +3659,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         refusal = MemorandumConversionRefusal();
         if (refusal is not null) return false;
 
-        total = new Money(Lines.Where(l => l.IsComplete && l.Side == DrCr.Debit).Sum(l => l.ParsedAmount));
+        // Wave 19 pc (T2-228): on an invoice view the question names the invoice value the party leg will carry (the
+        // figure the screen shows as the party total), not the memorandum's grid, which an invoice view does not post.
+        total = IsItemInvoice || IsAccountingInvoice
+            ? new Money(decimal.Parse(PartyTotalText, System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture))
+            : new Money(Lines.Where(l => l.IsComplete && l.Side == DrCr.Debit).Sum(l => l.ParsedAmount));
         return true;
     }
 
@@ -3624,19 +3681,29 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (memo.Cancelled)
             return "This memorandum is cancelled; a cancelled memorandum is not converted.";
 
-        // IV-550 — the one shape this conversion cannot take: an invoice view. A memorandum carries no stock and no
-        // invoice particulars, and its alteration screen re-keys it on the Dr/Cr grid; Ctrl+H on a Sales / Purchase
-        // target can move the screen to an item or accounting invoice view, whose builders are not wired to retire a
-        // memorandum. Refused by name rather than posted half-built.
-        if (IsItemInvoice)
-            return $"A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a {target.Name} "
-                 + "item invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice.";
-        if (IsAccountingInvoice)
-            return $"A memorandum is converted from the Dr/Cr grid; it cannot be recorded here as a {target.Name} "
-                 + "accounting invoice. Press Ctrl+H back to As Voucher, or convert it and then enter the invoice.";
+        // 🔴 Wave 19 pc (census 4.17, T2-228) — SUPERSEDES IV-550. Vendor, by content
+        // (help.tallysolutions.com/create-memorandum-voucher/, last updated November 23, 2026): "Select the required
+        // voucher type and make the necessary changes." — no limit is named, so the item and accounting invoice views
+        // (Ctrl+H) and Single Entry are taken here exactly as on a fresh entry of the target type, and the post runs
+        // through that view's own build (AcceptMemorandumConversion). The invoice views' readiness is the screen's own
+        // Accept gate (CanAccept, kept by each view's recalculation); a not-ready invoice is refused before the
+        // question, so "Y" is never asked about an invoice that cannot post.
+        if (IsItemInvoice || IsAccountingInvoice)
+        {
+            if (IsAccountingInvoice && HeaderNarrationOrphanedByModeError() is { } orphanedOnInvoice)
+                return orphanedOnInvoice;
+            if (!CanAccept)
+                return $"The {target.Name} {(IsItemInvoice ? "item" : "accounting")} invoice on this screen is not "
+                     + "complete yet — it needs its party and at least one complete line. Nothing was converted.";
+            return null;
+        }
 
-        if (!IsAsVoucherMode || IsSingleEntry)
-            return "Switch back to the Dr/Cr grid before converting — the memorandum was not entered in this view.";
+        // Wave 19 pc review R1: Single Entry has ONE Account line; a memorandum with more than one line on the Account's
+        // side cannot be shown in it without reversing a line, so the stamp was withheld and the conversion is refused.
+        if (IsSingleEntry && _conversionSingleEntryUnstamped)
+            return $"This memorandum does not have exactly one {(SingleEntryAccountSide == DrCr.Credit ? "Cr" : "Dr")} line, so it "
+                 + "has no single Account for Single Entry. Press Ctrl+H back to As Voucher to convert it to "
+                 + $"{target.Name}. Nothing was converted.";
 
         if (HeaderNarrationOrphanedByModeError() is { } orphaned) return orphaned;
         if (PlainGridRefusal() is { } gridRefusal) return gridRefusal;
@@ -3687,14 +3754,34 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return null;
         }
 
-        if (!ValidateSection34()) return null;
-
-        var voucherId = Guid.NewGuid();
+        // Wave 19 pc (T2-228): the whole-book guard. Each view's own accept removes its posted voucher on its refusal
+        // exits; this window holds the rest of "a failure leaves the book unchanged" for every view in ONE place: the
+        // retired memorandum and its log line go back, and a tax or reverse-charge ledger an engine created on the way
+        // is removed (as AcceptAlteration's own window does).
+        var ledgersBefore = _company.Ledgers.Select(l => l.Id).ToHashSet();
         var undo = new Stack<Action>();
         var committed = false;
         _convertingMemorandumId = memoId;
         try
         {
+            // Wave 19 pc (T2-228) — the view's OWN build, in Accept()'s own order: an item invoice through
+            // AcceptItemInvoice (its §34 essentials, stock, GST and TCS legs), an accounting invoice through
+            // AcceptAccountingInvoice (SAC GST, its TDS carve and reverse charge), and the Dr/Cr grid or Single Entry
+            // through PostAndSave. Each retires the memorandum in its own guarded window, before its one save
+            // (RetireConvertingMemorandum).
+            if (IsItemInvoice)
+            {
+                committed = AcceptItemInvoice();
+                return committed ? _company.FindVoucher(SavedVoucherId) : null;
+            }
+            if (IsAccountingInvoice)
+            {
+                committed = AcceptAccountingInvoice();
+                return committed ? _company.FindVoucher(SavedVoucherId) : null;
+            }
+
+            if (!ValidateSection34()) return null;
+            var voucherId = Guid.NewGuid();
             committed = PostAndSave(voucherId, undo);
             return committed ? _company.FindVoucher(voucherId) : null;
         }
@@ -3717,9 +3804,56 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         {
             _convertingMemorandumId = Guid.Empty;
             if (!committed)
+            {
                 while (undo.Count > 0) undo.Pop().Invoke();
+                // Wave 19 pc backstop (T2-228): whatever exit was taken, the book goes back to what it was — the
+                // memorandum and its log line on it, no ledger an engine created on the way.
+                RestoreRetiredMemorandum();
+                UnwindLedgersCreatedSince(ledgersBefore);
+            }
+            _retiredMemorandum = null;
         }
     }
+
+    /// <summary>
+    /// Wave 19 pc (T2-228) — the memorandum this conversion retired, held until the save commits so any refusal exit
+    /// of any view's accept (or <see cref="AcceptMemorandumConversion"/>'s own backstop) can put it back.
+    /// </summary>
+    private LedgerService.MemorandumRetirement? _retiredMemorandum;
+
+    /// <summary>
+    /// Wave 19 pc (T2-228) — called by EVERY accept path (plain grid / Single Entry, item invoice, accounting invoice)
+    /// after its post and before its one save: when this screen is converting a memorandum, writes the ONE
+    /// <see cref="VoucherEditVerb.ConvertMemorandum"/> line and removes the memorandum. A no-op (null) on any other
+    /// screen. Returns the named refusal when the engine refuses; the caller then unwinds its post.
+    /// </summary>
+    private string? RetireConvertingMemorandum(Guid postedId)
+    {
+        if (_convertingMemorandumId == Guid.Empty) return null;
+        try
+        {
+            _retiredMemorandum = _service.RetireConvertedMemorandum(_convertingMemorandumId, postedId);
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return $"Cannot convert: {ex.Message}";
+        }
+    }
+
+    /// <summary>Puts a retired memorandum (and its log line) back; a no-op when none was retired.</summary>
+    private void RestoreRetiredMemorandum()
+    {
+        if (_retiredMemorandum is not { } retired) return;
+        _retiredMemorandum = null;
+        _service.RestoreUnconvertedMemorandum(retired);
+    }
+
+    /// <summary>The success sentence of every accept path: a conversion names itself, any other post reads as before.</summary>
+    private string AcceptedMessage(Voucher posted, string tail = "") =>
+        _convertingMemorandumId != Guid.Empty
+            ? $"Memorandum converted to {_type.Name} No. {_company.FormatVoucherNumber(posted)}.{tail}"
+            : $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{tail}";
 
     // =============================================================== F3 — Company/Tax Registration (census 6.23)
 
@@ -3788,6 +3922,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         "registration.";
 
     /// <summary>
+    /// Whether F3 (Company/Tax Registration) is locked on this screen: an alteration of a posted voucher keeps the
+    /// registration it was recorded under (<see cref="RegistrationLockedOnAlterationRefusal"/>).
+    /// <para>🔴 Wave 19 pc (census 4.17, T2-228) — SUPERSEDES IV-549 (a): NOT locked on a memorandum conversion. After
+    /// the voucher-type key the screen posts a NEW voucher of the target type (the memorandum belongs to no filed return
+    /// — it is off the books), so the registration is picked exactly as on a fresh entry. Vendor, by content
+    /// (<c>help.tallysolutions.com/create-memorandum-voucher/</c>, last updated November 23, 2026): <i>"Select the
+    /// required voucher type and make the necessary changes."</i></para>
+    /// </summary>
+    public bool IsGstRegistrationLocked => IsAlteringInPlace;
+
+    /// <summary>
     /// Applies an F3 (Company/Tax Registration) selection. Returns <c>null</c> on success, or the named sentence
     /// to show the operator.
     /// <para>Refuses an id the company does not hold, so a stale picker row can never stamp a voucher with a
@@ -3795,7 +3940,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// </summary>
     public string? SelectGstRegistration(Guid registrationId)
     {
-        if (IsAltering) return RegistrationLockedOnAlterationRefusal;
+        if (IsGstRegistrationLocked) return RegistrationLockedOnAlterationRefusal;
         if (_company.Gst is not { } gst)
             return "This company has no GST details, so there is no registration to record the voucher under.";
         if (gst.FindRegistration(registrationId) is not { } chosen)
@@ -4130,7 +4275,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
             // 🔴 v66 / census 6.23 — the posted voucher's GST REGISTRATION, seeded so the header shows which
             // registration's return this voucher belongs to while it is being altered. It is seeded and NOT
-            // editable: SelectGstRegistration refuses while IsAltering, and StampGstRegistration carries the
+            // editable: SelectGstRegistration refuses while IsGstRegistrationLocked (an in-place alteration; wave 19 pc:
+            // a memorandum conversion is a fresh entry and may re-pick it), and StampGstRegistration carries the
             // posted value verbatim onto the replacement. See RegistrationLockedOnAlterationRefusal for why.
             _gstRegistrationId = voucher.GstRegistrationId ?? GstRegistration.PrimaryId;
 
@@ -6344,11 +6490,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         // Wave 18 nb (census 4.17, T2-215) — a memorandum converted on its alteration screen leaves the book HERE, in
         // the same guarded window as the post and before the one save: the ConvertMemorandum log line is written and
-        // the memo removed, and the undo puts both back if the save below (or anything after the post) fails.
-        if (_convertingMemorandumId != Guid.Empty)
+        // the memo removed, and AcceptMemorandumConversion's backstop puts both back if the save below (or anything
+        // after the post) fails (wave 19 pc: one restore for every view, RestoreRetiredMemorandum).
+        if (RetireConvertingMemorandum(posted.Id) is { } retireRefusal)
         {
-            var retired = _service.RetireConvertedMemorandum(_convertingMemorandumId, posted.Id);
-            undo.Push(() => _service.RestoreUnconvertedMemorandum(retired));
+            Message = retireRefusal;   // the undo stack unwinds the post
+            return false;
         }
 
         // The save is INSIDE the guarded window on purpose. A store refusal (a constraint violation, a locked/missing
@@ -6367,9 +6514,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         SavedNumber = posted.Number;
         SavedVoucherId = posted.Id;                  // census 5.11 — see SavedVoucherId
-        Message = _convertingMemorandumId != Guid.Empty
-            ? $"Memorandum converted to {_type.Name} No. {_company.FormatVoucherNumber(posted)}.{rcmDocNote}"
-            : $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
+        Message = AcceptedMessage(posted, rcmDocNote);
         _onSaved();
         return true;
     }
@@ -6654,7 +6799,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// </list>
     /// </summary>
     private bool AllowsMarketValuationAutoFill =>
-        IsItemInvoice && _type.BaseType == VoucherBaseType.Sales && !IsAltering;
+        IsItemInvoice && _type.BaseType == VoucherBaseType.Sales && !IsAlteringInPlace;   // wave 19 pc: a memo conversion is a fresh Sales
 
     /// <summary>
     /// 🔴 <b>THE MARKET VALUATION AUTO-FILL — the route that makes <see cref="MarketValuationService"/> reachable
@@ -6861,6 +7006,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     partial void OnModeChanged(VoucherEntryMode value)
     {
+        // Wave 19 pc review R1 — FIRST, before anything below can re-enter the Single Entry stamp.
+        PrepareConversionSingleEntry();
+
         // Leaving accounting mode must not leave its band behind. ItemsTotalText / the GST texts / PartyTotalText /
         // DerivedSummary are SHARED with the item path, and the plain As-Voucher branch of Recalculate() writes none
         // of them — so without this the service invoice's CGST 450.00 and "Cr Services …" summary survived a Ctrl+H
@@ -7725,6 +7873,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 return false;
             }
 
+            // Wave 19 pc (T2-228): a memorandum converted from this view leaves the book here, before the one save.
+            if (RetireConvertingMemorandum(posted.Id) is { } retireRefusal)
+            {
+                while (rcmDocUndo.Count > 0) rcmDocUndo.Pop()();
+                _company.RemoveVoucher(posted);
+                Message = retireRefusal;
+                return false;
+            }
+
             // W0-13 S2b — THE SAVE GETS ITS OWN GUARD, and the restore runs FIRST and UNCONDITIONALLY. This is the
             // shape PostAndSave already had; the two invoice Accepts never got it. Post has appended the voucher to
             // the shared Company, Save is transactional, and the narrow filter below matches neither a
@@ -7747,7 +7904,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
             SavedNumber = posted.Number;
             SavedVoucherId = posted.Id;              // census 5.11 — see SavedVoucherId
-            Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.{rcmDocNote}";
+            Message = AcceptedMessage(posted, rcmDocNote);
             _onSaved();
             return true;
         }
@@ -8833,6 +8990,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             var undoSection34 = new Stack<Action>();
             if (ShowSection34Details) RegisterSection34Link(posted.Id, undoSection34);
 
+            // Wave 19 pc (T2-228): a memorandum converted from this view leaves the book here, before the one save.
+            if (RetireConvertingMemorandum(posted.Id) is { } retireRefusal)
+            {
+                while (undoSection34.Count > 0) undoSection34.Pop()();
+                _company.RemoveVoucher(posted);
+                Message = retireRefusal;
+                return false;
+            }
+
             // W0-13 S2b — the same save guard as AcceptAccountingInvoice and PostAndSave: restore FIRST and
             // UNCONDITIONALLY, and only then let SaveFailure.IsReportable decide message-vs-rethrow. See the note
             // there; on this path Post has also applied the stock movement, which RemoveVoucher reverses with it.
@@ -8852,7 +9018,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
             SavedNumber = posted.Number;
             SavedVoucherId = posted.Id;              // census 5.11 — see SavedVoucherId
-            Message = $"{_type.Name} No. {_company.FormatVoucherNumber(posted)} accepted.";
+            Message = AcceptedMessage(posted);
             _onSaved();
             return true;
         }
