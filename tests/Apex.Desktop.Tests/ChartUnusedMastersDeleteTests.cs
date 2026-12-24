@@ -182,6 +182,7 @@ public sealed class ChartUnusedMastersDeleteTests
             QdMasterBook.Tick(w, vm, "Alpha Party", "Traded Party");
             QdMasterBook.ShowUnused(w, vm);
             Assert.Equal(new[] { "Alpha Party" }, vm.ChartOfAccounts!.SelectedRows.Select(r => r.Name));
+            Assert.Contains("1 ledger selected. Alt+D deletes it.", QdMasterBook.Texts(w));
 
             KdKeys.Press(w, PhysicalKey.D, RawInputModifiers.Alt);
             KdKeys.Press(w, PhysicalKey.Y);

@@ -2085,7 +2085,7 @@ vendor's **SIX** families"* — has **no source behind the number six**. A regis
 | **What the families actually are, each on its own page** | **Ledgers**, **Groups**, **Stock Items**, **Employees** (Chart of Accounts page) · **Godowns** (`inventory-storage-using-godowns-locations-tally/`) · **Cost Centres** *and* **Cost Categories** (`cost-centre-or-profit-centre-tally/`) · **Stock Items** again, by screen name (`stock-items-faq/`). That is **at least seven named across pages, plus "and so on"** — not six. |
 | **How it got in** | Row 2.12's evidence sentence has been corrected once already (§1.3 item 19 struck a `Multi Ledger`/`MultiLedger` grep that targeted a Tally.ERP 9 name). The "six" appears to have been written in the same pass and was never sourced. It is the same shape as row **2.5**, where the census measured us against `{Automatic, Manual, None}` while the vendor's set was four — *"the TARGET LIST was wrong, so the gap could not have been closed by building to it."* |
 | **What was built instead** | Five families — Ledger, Group, **Stock Item**, **Godown**, **Cost Centre** — each with its own citation on `MultiMasterKind`, and **no test anywhere pins a family COUNT**. Pinning six would enshrine an uncited number as fidelity, which is precisely what cost row 3.5 its promotion (`IV-74`). |
-| **🔴 Deliberately NOT built, and why** | **Employees** and **Employee Groups** are vendor-attested and are **out of scope by user rulings 29+30** (Area 7, payroll). **Cost Categories** are attested on the cost-centre page and were left for a later slice rather than half-built. **`Delete Multiple Unused Masters`** is a THIRD Multi Masters verb, discovered as a heading on the Chart of Accounts page during this slice — it has **no census row at all** and is owed one. |
+| **🔴 Deliberately NOT built, and why** | **Employees** and **Employee Groups** are vendor-attested and are **out of scope by user rulings 29+30** (Area 7, payroll). **Cost Categories** are attested on the cost-centre page and were left for a later slice rather than half-built (built in wave 20; that page no longer attests them, see `IV-648`, `IV-649`). **`Delete Multiple Unused Masters`** is a THIRD Multi Masters verb, discovered as a heading on the Chart of Accounts page during this slice — it has **no census row at all** and is owed one. |
 | **Fix** | Correct row 2.12's cell to drop "of the vendor's six" and state the attested families with their URLs. **A12's call, not the build track's** — the build track proposes. |
 
 ---
@@ -6277,6 +6277,90 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **LOW. Class: known gaps. Area: GST.** |
 | **What we ship** | (1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen. (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
+| **Tests** | n/a (record). |
+
+## 2BM. ADDED 2026-12-24 — WAVE 20 TRACK `qd`: UNUSED STOCK ITEMS AND GROUPS, SPACEBAR SELECT AND BULK DELETE ON THE CHART OF ACCOUNTS, MULTI COST CATEGORY, PRICE LEVEL ALTERATION'S LABEL, TYPING IN OPTION PICKERS (T2-241) (census 2.12, 2.13, 3.10; IV-648..IV-655)
+
+> **This track's block is IV-648..IV-657**; IV-656 and IV-657 are unused. No schema change.
+>
+> **Ground, opened BY CONTENT 2026-12-24** (the page text itself, not a summary of it).
+> `help.tallysolutions.com/tally-prime/charts-of-accounts-tally/` (last updated November 19, 2026): "identify the
+> masters, such as ledgers, groups, and stock items, that are no longer in use, and delete them", "press **Ctrl+J**
+> (Exception Reports) > **Show Unused** and press **Enter**", "select one or more ledgers using **Spacebar** and press
+> **Alt+D** (Delete). Press **Y** to accept deletion.", "press **F10** (Other Master)", "press **F5** (Ledger View)";
+> a ledger cannot be deleted if it is predefined, has transactions, or "is used in another master or feature".
+> `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026, read whole): "Press **F5** (Stock Item View)
+> to view the additional details about the stock items such as group, units, opening quantity, rate, opening balance, and
+> so on.", "Press **F2** (Period) to set the period for which you want to view the unused stock items.", "Select the
+> required stock items using Spacebar > press **Alt+D**". `help.tallysolutions.com/cost-categories/` (last updated
+> October 30, 2026): Name, Allocate Revenue Items, Allocate Non-Revenue Items.
+
+### IV-648 · **Multi Cost Category is a multi-master family of ours** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours, vendor list open. Area: MST.** |
+| **What TallyPrime documents** | The multi-master list ends "stock items, groups, employees, and so on". No page read names Cost Categories as one of its members. The single Cost Category screen carries Name and the two allocation flags (above). |
+| **What we ship** | **Multi Cost Category Creation / Alteration** (Alt+H on the Chart of Accounts, and Masters > Create), beside the five earlier families, only while F11 Cost Centres is on. Columns: Name of Cost Category, Allocate Revenue Items, Allocate Non-Revenue Items; Spacebar turns a flag. A cost category sits under nothing, so the grid has no **Under** field and no parent column. A row with both flags off is refused by row, and the whole batch with it. The grid does not show the alias, so altering keeps it: `CostMasterService.AlterCostCategory` took `alias` as an optional parameter and wrote it unconditionally, the T2-77 trap on this master, and the parameter is now required. This closes the "Cost Categories" half of `IV-85`; Employees stay out (ruling 30). |
+| **Tests** | `MultiMasterReloadedBookKeysTests` (keyed, reloaded book); `UnusedStockItemsAndGroupsTests.The_master_snapshot_restores_cost_categories`. Mutations M4, M5, M15, M16, M19 redden. |
+
+### IV-649 · **The vendor sentence behind Multi Cost Centre is no longer on its page** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: stale citation. Area: record.** |
+| **What the vendor page says now** | `MultiMasterKind` and `IV-85` cite `help.tallysolutions.com/cost-centre-or-profit-centre-tally/` for "You can create and alter multiple Cost or Profit Centres from one screen". The page, last updated November 19, 2026 and read 2026-12-24, does not contain it, nor any other mention of multi-masters. |
+| **What we ship** | Unchanged. The live ground for both cost families is the Chart of Accounts page's "and so on". The code comment says so. |
+| **Tests** | n/a (record). |
+
+### IV-650 · **The F2 period narrows the unused stock-item list, never the delete** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (the vendor is silent on what the period does). Class: ours. Area: INV.** |
+| **What we ship** | F2 on **List of Stock Items (Unused)** opens From / To, seeded with the whole book; Enter or Ctrl+A applies, two blank boxes restore the whole book. An item is listed when no entry **dated in the period** names it. An opening balance and another master (a batch, a bill of materials, a price list) carry no date and always count, so the whole-book list is the same with and without a period that covers the book. **Alt+D asks the whole book**: an item used outside the period is on the list and is still refused by name. The ledger and group lists take no period: the page documents F2 for stock items only. The headings "List of Stock Items (Unused)" and "List of Groups (Unused)" are ours, in the shape of the ledger pane's. |
+| **Tests** | `ChartUnusedMastersDeleteTests.F2_sets_the_period_of_the_unused_list_and_the_delete_still_asks_the_whole_book`; `UnusedStockItemsAndGroupsTests`. Mutations M8, M12 redden. |
+
+### IV-651 · **A bulk delete is all or nothing, and only of what is on screen** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW-MEDIUM. Class: ours, vendor silent. Area: MST / INV.** |
+| **What TallyPrime documents** | Select, Alt+D, Y. It does not say what happens when one of the selected masters cannot be deleted. |
+| **What we ship** | Every selected master is put to its own delete guard before the question goes up. If any is refused nothing is deleted, and the notice names each one: with its reason when up to three are refused, by name alone (ten, then a count) beyond that. The question names the masters, "Y" re-asks every guard and deletes exactly the list the question froze, and "N" keeps the ticks. A ticked master that a filter, a view or another list takes off the screen is unticked. With nothing ticked Alt+D is the highlighted row, as before. Spacebar on a head (a group on the ledger chart) is refused by name. |
+| **Tests** | `ChartUnusedMastersDeleteTests` (keyed; masters re-read from SQLite). Mutations M6, M7, M10, M14 redden. |
+
+### IV-652 · **F10, F5 and the button bar on the Chart of Accounts** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: partly cloned. Area: NAV.** |
+| **What we ship** | On the Chart of Accounts only, **F10** is the vendor's Other Master (it was, and elsewhere still is, our Other Vouchers menu) and **F5** switches Group View and Ledger View, or Stock Item View (it opened a Payment). F10 offers **Ledgers, Groups, Stock Items**, the three masters the page says can be identified as unused; the vendor's chart covers every master. Ledgers opens as the group-and-ledger tree it always was. The stock item view's Rate is the opening value over the opening quantity, rounded to the paisa. A stock group row opens for alteration but is deleted from the Stock Group master. The badges F10, Alt+H, Space and Alt+D are on the bar only on this screen. **Fixed on the way:** the chart did not scroll to its highlight, so below the first screenful the arrows, and now Spacebar, acted on a row off the pane. |
+| **Not built** | Ctrl+H as a second route to the views; F12 Display name; Ctrl+B altered / non-altered ledgers; E-mail Validations and Update Party GSTIN under Ctrl+J. |
+| **Tests** | `ChartUnusedMastersDeleteTests`. Mutations M9, M11, M13, M17, M18 redden. |
+
+### IV-653 · **The unused lists show predefined masters that cannot be deleted** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours, vendor silent. Area: MST.** |
+| **What we ship** | Cash is unused in a book that never touched it and is listed as such; Alt+D refuses it as predefined. The same holds for the seeded groups. The page says a predefined master cannot be deleted and does not say whether it is listed. **The single Y prompt is the vendor's:** the page now reads "Press **Y** to accept deletion", so the one-prompt choice recorded as a divergence in `MainWindowViewModel.RequestDeleteHighlighted` (ruling of 2026-08-18, against the old book) is what the live page documents for these masters. |
+| **Tests** | `ChartUnusedMastersDeleteTests.A_predefined_or_used_ledger_in_the_selection_is_refused_by_name_and_nothing_is_deleted`. |
+
+### IV-654 · **Option pickers are found by typing the label they show** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed; T2-241). Class: keyboard contract. Area: NAV.** |
+| **What we ship** | `PickerDisplayTextConverter` reads a ledger, then `Name`, then **`Display`**, then `ToString()`. 88 option classes carry only `Display`, so typing in their pickers searched the class name. One converter, so all of them move together. `Name` still wins where a class has both. |
+| **Tests** | `PickerDisplayFallbackTests` (typed on the parent group and the parent stock group pickers, saved, re-read). Mutation M3 reddens both. |
+
+### IV-655 · **Found by this track and not changed** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps. Area: MST / INV.** |
+| **What we ship** | (1) The **Stock Category** and **Unit** masters still head their alteration screen "Stock Category Creation" / "Unit of Measure Creation": the axaml literal, where `Caption` exists and is unread. The button is right on both. Same shape as the one closed here for Price Level (census 3.2, 3.5). (2) `stock-items-faq/` documents **Alt+B (Zero Opening Balance)** on Multi Stock Item Alteration too ("The opening balances of all Stock Items will get removed"); ours is on the ledger grid only (`IV-88`). |
 | **Tests** | n/a (record). |
 
 ## 3. Grouped by area

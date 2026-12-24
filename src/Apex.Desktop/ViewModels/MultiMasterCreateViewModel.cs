@@ -33,7 +33,9 @@ namespace Apex.Desktop.ViewModels;
 ///     for each godown name that you specify under the <b>Name</b> column</i>".</item>
 ///   <item><b>Cost Centres</b> (and Cost Categories) — <c>help.tallysolutions.com/cost-centre-or-profit-centre-tally/</c>:
 ///     "<i>You can create and alter multiple Cost or Profit Centres from one screen. Use the <b>multi-master
-///     creation and alteration feature</b> … from the Chart of Accounts</i>".</item>
+///     creation and alteration feature</b> … from the Chart of Accounts</i>". ⚠️ Read again by content 2026-12-24, that
+///     page (now last updated November 19, 2026) no longer carries the sentence, so the live ground for the cost
+///     families is the Chart of Accounts page's "<i>and so on</i>" (docs/invented-vs-cloned.md IV-649).</item>
 /// </list>
 /// <para><b>Employees</b> and <b>Employee Groups</b> are attested too and are deliberately NOT built: payroll
 /// (census Area 7) is out of scope by user rulings 29+30.</para>

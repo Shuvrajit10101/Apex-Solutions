@@ -3478,3 +3478,15 @@ classes not searchable by typing); `T2-242` LOW (test gaps); `T2-243` LOW (other
 **▶ NEXT.** Wave 20: `T2-233` first (HIGH, filed), then `T2-234` (read the vendor first), `T2-236`, `T2-237`. `T2-235` with
 `T2-233` regrades 6.12; `T2-241` is a one-place fix. **v77 is the next free migration.** Evidence:
 `Apex-Review-Artifacts/w19land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-24 — WAVE 20 TRACK `qd` (builder): rows 3.10, 2.12, 2.13 and T2-241 (branch `claude/apex-qd-masters-close-rows`, no schema)
+
+**3.10:** the Price Level screen's button and heading are bound (`CommitLabel`, `Caption`), so an alteration says "Save
+(Ctrl+A)" / "Price Level Alteration". **2.12:** Multi Alter, the families and Alt+H were already on main; each is now
+proved by keys on a reloaded book for all six families, and **Multi Cost Category** is added (`IV-648`). T2-77's trap also
+sat on `AlterCostCategory` (optional alias, written unconditionally) and is closed; T2-80 is met. **2.13:** (a) the Chart of
+Accounts lists Groups and Stock Items too (F10), with F5 Ledger / Stock Item View and F2 period on unused stock items; (b)
+Spacebar selects, Alt+D then Y deletes the selection, predefined and used masters refused by name, all or nothing
+(`IV-650`..`IV-653`). The chart now scrolls to its highlight. **T2-241:** `Display` fallback in the one picker converter
+(`IV-654`). Rows 3.10, 2.12, 2.13 are PROPOSED complete; A12 grades. Found, not changed: `IV-655`.
+Report: `Apex-Review-Artifacts/w20-build-qd.json`; mutations `Apex-Review-Artifacts/w20/mutations-qd.log`.
