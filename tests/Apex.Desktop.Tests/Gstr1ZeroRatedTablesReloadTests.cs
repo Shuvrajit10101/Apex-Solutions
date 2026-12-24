@@ -552,6 +552,41 @@ public sealed class Gstr1ZeroRatedTablesReloadTests : IDisposable
         Assert.Equal("300.03", rows.Single(r => r.Col1 == "Exempt / Nil-rated / Non-GST outward").Col5);
     }
 
+    /// <summary>Review of wave 20 qa: Table 6A states the cess on the rate that bore it, in the file and on the screen, and an export
+    /// leaves the GSTIN blank even when the overseas party's master holds one (form Instruction 10).</summary>
+    [AvaloniaFact]
+    public void Table_6A_states_the_cess_and_leaves_the_GSTIN_of_an_export_blank()
+    {
+        var c = Seed().Company!;
+        var dubai = c.FindLedgerByName("Dubai Buyer")!;
+        dubai.PartyGst = new PartyGstDetails
+            { RegistrationType = GstRegistrationType.Regular, Gstin = GstinFor("33", "AABCS1431B"), StateCode = "96" };
+        var tax = new GstService(c).ComputeInvoiceTax(
+            [
+                new GstService.TaxableLine(new Money(1_000.01m), 1800,
+                    new GstService.CessCharge(CessValuationMode.AdValorem, 1200, Money.Zero, 0, Money.Zero, 1m)),
+                new GstService.TaxableLine(new Money(500.05m), 1200),
+            ],
+            interState: true, GstTaxDirection.Output);
+        new LedgerService(c).Post(new Voucher(Guid.NewGuid(), c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales).Id,
+            c.FinancialYearStart.AddDays(3), new List<EntryLine>
+            {
+                new(dubai.Id, new Money(1_500.06m + tax.TaxLines.Sum(l => l.Amount.Amount)), DrCr.Debit),
+                new(c.FindLedgerByName("Consulting")!.Id, new Money(1_000.01m), DrCr.Credit),
+                new(c.FindLedgerByName("Repairs")!.Id, new Money(500.05m), DrCr.Credit),
+            }.Concat(tax.TaxLines).ToList(), number: 1, partyId: dubai.Id));
+        c = SaveAndReload(c);
+        var g1 = G1(c);
+        Assert.Equal(["(blank) @1200 500.05 i60.01 cess 0.00", "(blank) @1800 1000.01 i180.00 cess 120.00"],
+            g1.GetProperty("tbl6a_exports").EnumerateArray().Select(z =>
+                $"{z.GetProperty("ctin").GetString() ?? "(blank)"} @{z.GetProperty("rt_bp").GetInt32()} {R(P(z, "txval_paisa"))}"
+                + $" i{R(P(z, "iamt_paisa"))} cess {R(P(z, "csamt_paisa"))}"));
+        Assert.Empty(g1.GetProperty("b2b").EnumerateArray());
+        Assert.Equal(["12%  Dubai Buyer||", "18%  Dubai Buyer||120.00"],
+            ReportRowsByKeys("GSTR-1").Where(r => r.Col1.EndsWith("  Dubai Buyer", StringComparison.Ordinal))
+                .Select(r => $"{r.Col1}|{r.Col2}|{r.Col9}"));
+    }
+
     private List<ReportRow> ReportRowsByKeys(string report)
     {
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -670,6 +705,29 @@ public sealed class Gstr1ZeroRatedTablesReloadTests : IDisposable
         Assert.Equal("|500.00", Row("Payable other than reverse charge"));
         // The offline preview opens on the first month of the year, April: the SEZ unit's advance.
         Assert.Equal("200.00", new GstOfflineReturnsViewModel(c, GstOfflineReturnKind.Gstr3b).Figures.Single(f => f.Label == "3.1(b) IGST").Value);
+    }
+
+    /// <summary>Review of wave 20 qa: whose advance it is. April's receipt names the SEZ unit as its party and credits a general
+    /// ledger: 3.1(b). May's credits the SEZ unit and an ordinary customer together: not every payer is zero-rated, so 3.1(a).</summary>
+    [Fact]
+    public void An_advance_takes_its_customer_from_the_receipt_party_or_from_every_credited_party()
+    {
+        var c = Seed().Company!;
+        c.AddLedger(new DomainLedger(Guid.NewGuid(), "Advance from customers", c.FindGroupByName("Current Liabilities")!.Id, Money.Zero, false));
+        void Receive(int day, string? party, params (string Ledger, decimal Amount)[] credits)
+        {
+            var id = Guid.NewGuid();
+            var advance = new AdvanceReceiptService(c).BuildAdvanceReceipt(id, true, new Money(1_111.11m), 1800, true, "33");
+            var lines = new List<EntryLine> { new(c.FindLedgerByName("Cash")!.Id, new Money(credits.Sum(x => x.Amount)), DrCr.Debit) };
+            lines.AddRange(credits.Select(x => new EntryLine(c.FindLedgerByName(x.Ledger)!.Id, new Money(x.Amount), DrCr.Credit)));
+            new LedgerService(c).Post(new Voucher(id, c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Receipt).Id,
+                c.FinancialYearStart.AddDays(day), lines.Concat(advance.TaxLines).ToList(), number: day,
+                partyId: party is null ? null : c.FindLedgerByName(party)!.Id));
+        }
+        Receive(9, "Chennai Sez Unit", ("Advance from customers", 1_311.11m));
+        Receive(39, null, ("Chennai Sez Unit", 1_000.00m), ("Surat Buyer", 311.11m));
+        c = SaveAndReload(c);
+        Assert.Equal(["a 0.00 i0.00 b 1111.11 i200.00", "a 1111.11 i200.00 b 0.00 i0.00"], new[] { AandB(c, 4), AandB(c, 5) });
     }
 
     // ================================================================================ books without the shapes
