@@ -331,13 +331,14 @@ public static class EInvoiceJson
             throw new InvalidOperationException(
                 $"The GSTIN of '{party!.Name}' ({gstin}) does not begin with a State code, so the e-invoice of {Document()} "
                 + "cannot state the buyer's State. Correct the GSTIN on the party ledger and generate it again.");
-        if (gstinState is not null && !string.Equals(state, gstinState, StringComparison.Ordinal))
+        if (gstinState is not null && gstinState != state)
             throw new InvalidOperationException(
                 $"'{party!.Name}' is recorded in {Named(state)}, but its GSTIN {gstin} belongs to {Named(gstinState)}. The "
                 + $"e-invoice portal refuses {Document()} when the two differ. Correct the State or the GSTIN on the party "
                 + "ledger and generate it again.");
-        if (home is not null && state is not null && GstReportSupport.PostedForwardRouting(voucher) is { } postedInter
-            && postedInter == string.Equals(home, state, StringComparison.Ordinal))
+        if (GstReportSupport.PostedForwardRouting(voucher) is { } postedInter
+            && GstReportSupport.RoutingOf(company, state, GstReportSupport.RegistrationOf(voucher)) is { } inter
+            && postedInter != inter)
             throw new InvalidOperationException(
                 $"{(postedInter ? "IGST was" : "CGST and SGST were")} charged on {Document()}, but "
                 + (postedInter
