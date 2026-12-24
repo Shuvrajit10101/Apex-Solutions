@@ -211,6 +211,12 @@ public partial class MainWindow : Window
         var vm = Vm;
         if (vm is null) return;
 
+        // Wave 20 qd review — a delete, F5, F10 or Ctrl+J rebuilds the chart's rows and can put the highlight on a row
+        // off the pane, where the next Spacebar would tick a master nobody can see. Posted, so it runs after whatever
+        // this key does and after the new rows have been laid out.
+        if (vm.ChartOfAccounts is not null)
+            Dispatcher.UIThread.Post(() => ScrollChartHighlightIntoView(vm), DispatcherPriority.Loaded);
+
         // ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
         // │ W2-14 (census 14.1) — GO TO (Alt+G), and the keys that belong to it while it is up.              │
         // └──────────────────────────────────────────────────────────────────────────────────────────────────┘

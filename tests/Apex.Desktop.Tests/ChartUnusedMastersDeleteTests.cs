@@ -440,6 +440,47 @@ public sealed class ChartUnusedMastersDeleteTests
         finally { w.Close(); }
     }
 
+    /// <summary>🔴 The usual delete ticks a row and deletes it while it is highlighted, so the highlight falls to the
+    /// top of the list. The pane must go with it, or the next Spacebar ticks a master nobody can see.</summary>
+    [AvaloniaFact]
+    public void After_a_delete_and_after_F5_the_highlighted_row_is_on_screen()
+    {
+        using var book = new QdMasterBook("Qd Scroll Delete Co", c =>
+        {
+            for (var i = 0; i < 60; i++)
+                c.AddLedger(new DomainLedger(Guid.NewGuid(), $"Party {i:00}",
+                    c.FindGroupByName("Sundry Debtors")!.Id, Money.Zero, true));
+        });
+        var (w, vm) = book.Open();
+        try
+        {
+            QdMasterBook.OpenChart(w, vm);
+            QdMasterBook.Tick(w, vm, "Party 50", "Party 55");
+            KdKeys.Press(w, PhysicalKey.D, RawInputModifiers.Alt);
+            KdKeys.Press(w, PhysicalKey.Y);
+            Assert.Null(book.Reload().FindLedgerByName("Party 55"));
+            AssertHighlightOnScreen(w, vm);
+
+            KdKeys.Press(w, PhysicalKey.F5);                            // Ledger View, then back to the longer tree
+            QdMasterBook.ArrowToRow(w, vm, "Party 59");
+            KdKeys.Press(w, PhysicalKey.F5);
+            Assert.Equal("Party 59", vm.ChartOfAccounts!.HighlightedRow!.Name);
+            AssertHighlightOnScreen(w, vm);
+        }
+        finally { w.Close(); }
+    }
+
+    private static void AssertHighlightOnScreen(MainWindow w, MainWindowViewModel vm)
+    {
+        KdKeys.Pump(w);
+        var list = QdMasterBook.Named<ItemsControl>(w, "ChartRows");
+        var row = list.ContainerFromIndex(vm.ChartOfAccounts!.HighlightedIndex)!;
+        var scroller = list.GetVisualAncestors().OfType<ScrollViewer>().First();
+        Assert.True(scroller.Extent.Height > scroller.Viewport.Height, "premise: the list does not fit");
+        Assert.InRange(row.TranslatePoint(new Point(0, 0), scroller)!.Value.Y, 0,
+            scroller.Viewport.Height - row.Bounds.Height);
+    }
+
     /// <summary>Off the chart F10 is still Other Vouchers and F5 still opens a Payment.</summary>
     [AvaloniaFact]
     public void F10_and_F5_keep_their_meaning_everywhere_else()
