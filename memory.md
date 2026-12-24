@@ -3478,3 +3478,15 @@ classes not searchable by typing); `T2-242` LOW (test gaps); `T2-243` LOW (other
 **▶ NEXT.** Wave 20: `T2-233` first (HIGH, filed), then `T2-234` (read the vendor first), `T2-236`, `T2-237`. `T2-235` with
 `T2-233` regrades 6.12; `T2-241` is a one-place fix. **v77 is the next free migration.** Evidence:
 `Apex-Review-Artifacts/w19land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-24 — WAVE 20 TRACK `qb` (builder): SINGLE ENTRY KEEPS ITS SIDES, AND THE CHARGES ON A SALES ITEM INVOICE — T2-234, T2-238 (branch `claude/apex-qb-single-entry-item-ledgers`, no schema)
+
+**▶ T2-234 (5.12).** The vendor's payment, receipt and contra pages describe both modes and are silent on switching a voucher
+already keyed, so the rule is ours (`IV-628`): Ctrl+H to Single Entry orders the lines and changes no side; two lines on the
+Account's side are refused by name. Covers fresh entry, a duplicate, a conversion, and a posted Single Entry voucher being
+altered. **▶ T2-238 (6.5).** (1) TCS on a charge whose ledger is enabled for it (`IV-629`), and a class that pre-maps the
+sales ledger now gives the TCS nature; (3) a no-block charge ledger under a service SAC takes the group's rate (`IV-630`);
+(2) *Additional Ledgers* rows under the items of a Sales invoice (`IV-631`), alterable; (4) a class round-off on any ledger
+and an untaxed charge print (`IV-632`). **Open:** a discount as an additional ledger (needs Table 12 to net a deduction leg on
+an item invoice), the rows on a Purchase, `IV-633`. Tests `SingleEntrySwitchKeepsSidesTests`,
+`ItemInvoiceAdditionalLedgerTests`; mutations `Apex-Review-Artifacts/w20/qb-mutations.log`.

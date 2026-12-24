@@ -6243,7 +6243,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **HIGH (closed). Class: vendor-attested tax not charged. Area: GST / ENT.** |
 | **What TallyPrime does** | Above: GST is calculated on additional ledgers such as freight, which must be enabled for GST. |
-| **What we ship** | 🔴 **Measured by keys on the base commit `1a866c0e`** (Ctrl+H, the Voucher Class picker by Enter / Down / Enter, Ctrl+A; `Apex-Review-Artifacts/w19/pb/T2-223-keyed-measurement-on-1a866c0e.txt`): 3 Pumps at 411.37 to a Surat buyer under a class whose additional entry posts 3 × 12.35 = 37.05 of Freight (SAC 996511, 18%) **posted the freight with no tax: the party owed 1,493.30 and the IGST was 222.14**; under a class with Packing at 5% and a rupee round-off, the invoice rounded 1,194.26 to 1,194.00. Now every Additional Accounting Entry except the round-off, on a ledger that carries a GST block, is taxed at that ledger's rate (the Accounting Invoice's own rule, `TryAddServiceTaxable`) in the same engine call as the goods: a same-rate charge joins the goods' group, another rate has its own (Freight: IGST 228.81 on 1,271.16, party 1,499.97; Packing: CGST 0.36 / SGST 0.35 beside 90.01 / 90.01). **The round-off is still taken last**, on the invoice with that tax in it (1,194.97 → 1,195.00, 0.03 on Round Off). GSTR-1 Table 12 files the charge under its own SAC with its share of the group's tax, and GSTR-3B 3.1(a) carries its value and tax. **Ours:** a class ledger with **no** GST block is not taxed (the vendor's step is to enable it; nothing tells us what an un-enabled one means), so a book whose class ledgers carry no block posts as before; a GST-enabled class ledger with no rate at any level refuses the invoice by name; a charge's tax is not added to the TCS base; cess is resolved for it as for an accounting-invoice service line. A posted class invoice is still refused alteration at open, by name, as before (measured). |
+| **What we ship** | 🔴 **Measured by keys on the base commit `1a866c0e`** (Ctrl+H, the Voucher Class picker by Enter / Down / Enter, Ctrl+A; `Apex-Review-Artifacts/w19/pb/T2-223-keyed-measurement-on-1a866c0e.txt`): 3 Pumps at 411.37 to a Surat buyer under a class whose additional entry posts 3 × 12.35 = 37.05 of Freight (SAC 996511, 18%) **posted the freight with no tax: the party owed 1,493.30 and the IGST was 222.14**; under a class with Packing at 5% and a rupee round-off, the invoice rounded 1,194.26 to 1,194.00. Now every Additional Accounting Entry except the round-off, on a ledger that carries a GST block, is taxed at that ledger's rate (the Accounting Invoice's own rule, `TryAddServiceTaxable`) in the same engine call as the goods: a same-rate charge joins the goods' group, another rate has its own (Freight: IGST 228.81 on 1,271.16, party 1,499.97; Packing: CGST 0.36 / SGST 0.35 beside 90.01 / 90.01). **The round-off is still taken last**, on the invoice with that tax in it (1,194.97 → 1,195.00, 0.03 on Round Off). GSTR-1 Table 12 files the charge under its own SAC with its share of the group's tax, and GSTR-3B 3.1(a) carries its value and tax. **Ours:** ~~a class ledger with **no** GST block is not taxed (the vendor's step is to enable it; nothing tells us what an un-enabled one means), so a book whose class ledgers carry no block posts as before~~ 🟡 **superseded by `IV-630`** (taxed when its group or the company declares a service SAC); a GST-enabled class ledger with no rate at any level refuses the invoice by name; ~~a charge's tax is not added to the TCS base~~ 🟡 **superseded by `IV-629`**; cess is resolved for it as for an accounting-invoice service line. A posted class invoice is still refused alteration at open, by name, as before (measured). |
 | **Tests** | `VoucherClassLedgerGstTests` (three cases, each keyed on the real window, read off a reloaded book). Mutations M1, M5, M6 (log `Apex-Review-Artifacts/w19/pb/mutations.log`) each redden. |
 
 ### IV-589 · **A service ledger beside the stock prints as a row of the invoice** (wave 19, track pb; T2-223 (3), closes `IV-542` (3))
@@ -6251,7 +6251,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW (closed). Class: document refused. Area: PRT.** |
-| **What we ship** | An item invoice carrying a service ledger (the class freight above, or any taxed / exempt service ledger on the value side) used to fall short of the party leg by the charge and was refused the invoice print (`FootingRefusal`), printing as a plain voucher. The item pass now lists each such ledger as a row — its name, its SAC, no quantity, no rate, its value — from the same set GSTR-1 Table 12 and INV-01 read (`ItemInvoiceTaxSplit.ServiceLedgerLegs`); the tax breakup already carried its tax. **Ours:** the row's layout (the vendor page does not show the print); an additional cost of purchase is not listed again (it stays under other charges); a class round-off on a ledger other than *Round Off* still cannot be stated and is still refused. An invoice with no service ledger prints byte-identically. |
+| **What we ship** | An item invoice carrying a service ledger (the class freight above, or any taxed / exempt service ledger on the value side) used to fall short of the party leg by the charge and was refused the invoice print (`FootingRefusal`), printing as a plain voucher. The item pass now lists each such ledger as a row — its name, its SAC, no quantity, no rate, its value — from the same set GSTR-1 Table 12 and INV-01 read (`ItemInvoiceTaxSplit.ServiceLedgerLegs`); the tax breakup already carried its tax. **Ours:** the row's layout (the vendor page does not show the print); an additional cost of purchase is not listed again (it stays under other charges); ~~a class round-off on a ledger other than *Round Off* still cannot be stated and is still refused~~ 🟡 **superseded by `IV-632`**. An invoice with no service ledger prints byte-identically. |
 | **Tests** | `VoucherClassLedgerGstTests` (`Printed`: rows and Grand Total = party leg). Mutation M2 reddens. |
 
 ### IV-590 · **A supply to or by an SEZ unit is inter-State** (wave 19, track pb; T2-226, closes the open clause of `IV-573`)
@@ -6276,7 +6276,78 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW. Class: known gaps. Area: GST.** |
-| **What we ship** | (1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen. (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
+| **What we ship** | 🟡 **(1) and (2) closed by `IV-629` and `IV-631` (wave 20, track qb).** ~~(1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen.~~ (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
+| **Tests** | n/a (record). |
+
+## 2BK. ADDED 2026-12-24 — WAVE 20 TRACK `qb`: Ctrl+H TO SINGLE ENTRY REVERSES NO SIDE (census 5.12, T2-234), AND THE CHARGES ON A SALES ITEM INVOICE (census 6.5, T2-238) (IV-628..IV-633)
+
+> **This track's block is IV-628..IV-637**; IV-634..IV-637 are unused. No schema change.
+>
+> **Vendor pages opened BY CONTENT on 2026-12-24 (R7, ruling 14; saved as text and searched whole):**
+> - `help.tallysolutions.com/payments-and-receipts-tally/` (last updated November 5, 2026): *"Press Ctrl+H (Change Mode), if
+>   needed, to change the default single entry mode to double entry mode."* Single Entry: *"Select the Cash ledger under
+>   Account"*, *"Select the expense or party ledger under Particulars."* Double Entry: *"Under Particulars, debit the expense
+>   or party ledger."*, *"Credit the Cash, or Petty Cash ledger, as applicable."*
+> - `help.tallysolutions.com/record-receipt-transactions/` (November 5, 2026) and `/record-contra-entry/` (November 6, 2026): the
+>   same two modes on Receipt and Contra. `/keyboard-shortcuts-tally-prime/` (September 24, 2026): *"To change mode – open
+>   vouchers in different modes"*, Ctrl+H. `/tally/release-notes-tally-prime-1/`: Ctrl+H on a payment *"to use the Double
+>   Entry mode or vice versa"*. `/accounting-entry-tally/` (November 23, 2026) does not mention Ctrl+H.
+> - `help.tallysolutions.com/tcs-transactions-tally/` (November 18, 2026): *"Use additional ledgers when you need to record
+>   items such as discounts or freight charges and calculate GST and TCS on them."*; on the ledger, *"Set Is TCS Applicable to
+>   Applicable."* and *"Select the Nature of Goods."*; on the invoice, *"Enter the Stock Item details."*, *"Select the required
+>   income ledgers."*, *"Select the GST and TCS ledgers. The tax values are calculated automatically."* No numeric example.
+> - `help.tallysolutions.com/sales-of-goods-services/` (December 3, 2026), item invoice: *"Select the additional charges ledger
+>   created under Indirect Expenses, if any."*
+
+### IV-628 · **Ctrl+H to Single Entry reverses no side** (wave 20, track qb; T2-234; extends the rule of `IV-599`'s review)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: a wrong posting if the flip was missed. Area: ENT.** |
+| **What TallyPrime does** | It describes the two modes of one payment (above): the cash ledger is the Account and is credited, the expense is a particular and is debited. **No page read says what happens to lines already keyed when the mode is switched**, so the behaviour on the switch is ours. |
+| **What we ship** | Measured before (wave 19 review R3): a fresh Payment keyed Travel Dr / Petty Cash Cr, then Ctrl+H, became Travel Cr / Petty Cash Dr. **Ours:** on every Payment, Receipt and Contra whose Single Entry stamp is live (fresh, duplicated, a memorandum conversion, and a posted Single Entry voucher being altered) the switch orders the lines instead of re-siding them: the one keyed line on the Account's side goes to the top; if no keyed line is on that side, a blank line does and the Account is still to be picked; if more than one is (two cash lines), nothing moves, the screen says why at once, and Ctrl+A is refused by name until Ctrl+H goes back to the grid. An empty grid still takes the polarity. The Account's amount is still derived from the particulars, so an amount that did not balance on the grid is replaced by their sum, as Single Entry always does. A posted voucher keyed on the grid and being altered is unchanged: its Single Entry view never stamps and is refused at accept (finding L1-02). |
+| **Tests** | `SingleEntrySwitchKeepsSidesTests` (Payment, Receipt, Contra by real keys, read off a reloaded book and the Day Book's drill). Mutations MQ1..MQ4. |
+
+### IV-629 · **A charge enabled for TCS is in the collection** (wave 20, track qb; T2-238 (1), closes `IV-592` (1))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: vendor-attested tax under-collected. Area: TCS (census 6.5).** |
+| **What TallyPrime does** | GST and TCS are calculated on an additional ledger that is enabled for both, with a Nature of Goods (above). It gives no base rule or example. |
+| **What we ship** | Every charge on a Sales item invoice (a voucher class's additional entry, or a ledger keyed under the items) whose ledger is TCS Applicable with a Nature of Goods joins that nature's base, with its own GST where the nature's base includes GST; it collects even when no item carries a nature. 301 Scrap at 41.39 with class freight 3,717.35: base 19,087.37, TCS 191 (before: 147). Under a class that pre-maps the value ledger the nature (and the rate) now come from the class's ledger; before, the hidden picker's ledger was read and a class on a TCS sales ledger collected nothing. **Ours:** a charge whose ledger is **not** enabled for TCS stays out of the base, because the vendor's step is to enable it; the collection is never prompted (no *Use TCS Allocations*). |
+| **Tests** | `ItemInvoiceAdditionalLedgerTests` (posted legs and Form 27EQ of a reloaded book). Mutations MQ5, MQ6. |
+
+### IV-630 · **A no-block charge ledger takes its group's rate** (wave 20, track qb; T2-238 (3); supersedes that clause of `IV-588`)
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: ours (follows `IV-368`). Area: GST.** |
+| **What we ship** | A charge ledger with no GST block is taxed on the item invoice when it is the ledger `IV-368` files as a service leg (`Gstr1.IsNoBlockServiceLedger`: an income or expense ledger whose group or company declares a chapter-99 SAC), at the rate the Accounting Invoice charges on it. **Ours:** (a) one whose group declares a **rate but no service SAC** stays untaxed on the item invoice, though the Accounting Invoice taxes it: no return would file that leg; (b) one with a service SAC and no rate at any level now refuses the invoice by name, as the Accounting Invoice does, where a class charge used to post untaxed. |
+| **Tests** | `A_no_block_class_ledger_takes_its_groups_rate_as_the_accounting_invoice_does`, `A_ledger_with_a_sac_and_no_rate_at_any_level_is_refused_by_name`; `VoucherClassLedgerGstTests.A_class_ledger_with_no_gst_block_stays_untaxed` still holds. Mutation MQ7. |
+
+### IV-631 · **Additional ledgers under the items of a Sales invoice** (wave 20, track qb; T2-238 (2), closes `IV-592` (2))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed for charges; the discount is open). Class: vendor-attested, was absent. Area: ENT / GST / TCS.** |
+| **What we ship** | Under the item grid of a Sales item invoice, *Additional Ledgers*: rows of a ledger and an amount, taxed by the one rule a class charge follows (GST at the ledger's rate, TCS by its nature), added to what the party owes, ahead of a class's round-off, printed and filed. The invoice re-opens in alteration on the same rows. **Ours:** (a) **a negative amount is refused by name.** The vendor's sentence includes *discounts*; a taxed deduction needs GSTR-1 Table 12 to net a leg on the other side of an item invoice, which it does not, so a discount is entered on the item's Rate or Disc %. (b) Offered on **Sales only**; a Purchase has its Additional Cost panel, and a freight there may bear TDS or reverse charge this screen does not compute. (c) The tax ledgers are derived, never picked by the operator. (d) The list offers income and expense ledgers that are not Sales, Purchase, Stock-in-Hand, tax or round-off ledgers. (e) In alteration, a leg equal to what one of the type's classes would post for the same quantity is refused as a class's, since the voucher does not record which wrote it. |
+| **Tests** | `ItemInvoiceAdditionalLedgerTests` (ledger and amount by real keys; legs, Form 27EQ, Table 12, 3.1(a), print, alteration, off a reloaded book). Mutations MQ8..MQ10. |
+
+### IV-632 · **A class round-off on any ledger, and an untaxed charge, print** (wave 20, track qb; T2-238 (4), closes `IV-589`'s round-off clause)
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: document refused. Area: PRT.** |
+| **What TallyPrime does** | `help.tallysolutions.com/round-off-invoice-and-ledger-values/` (cited on `VoucherClassPosting`): the operator picks the round-off ledger. |
+| **What we ship** | The print's round-off line now reads the ledger a voucher class of the type rounds on, whatever its name, as well as *Round Off* (`VoucherClassPosting.RoundOffLedgerIds`). A charge on a ledger that is no supply for GST (Cartage with no GST block) is stated under other charges in the ledger's own name; before, either one made the Grand Total miss the party leg and the invoice printed as a plain voucher. **Ours:** the class is not recorded on the voucher, so if it is later deleted a round-off on another ledger is again refused (downward) or stated as an other charge (upward). A leg on the reducing side that is not a round-off is still refused. |
+| **Tests** | `A_class_round_off_on_any_ledger_and_an_untaxed_charge_print_on_the_invoice`. Mutations MQ11, MQ12. |
+
+### IV-633 · **Found by this track and not changed** (wave 20, track qb)
+
+| | |
+|---|---|
+| **Severity** | **LOW-MEDIUM. Class: known gaps (read from source, not run). Area: GST.** |
+| **What we ship** | (1) INV-01's `TotInvVal` is the assessable value plus GST and cess (`EInvoiceJson.cs`), so an untaxed charge, TCS or a round-off is in what the buyer owes and not in it; an untaxed charge can now be keyed, not only posted by a class. (2) A class round-off ledger **not** named *Round Off* that has no GST block but sits under a group or company declaring a service SAC is a service leg to `Gstr1.IsNoBlockServiceLedger`, so Table 12 may attribute tax to it; the exclusion there is by name. |
 | **Tests** | n/a (record). |
 
 ## 3. Grouped by area

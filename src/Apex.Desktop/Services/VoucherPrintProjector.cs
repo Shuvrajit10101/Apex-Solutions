@@ -1094,7 +1094,7 @@ public static class VoucherPrintProjector
     /// is a debit, so a Round-Off CREDIT raised the total; on a purchase the party is a credit, so the sides invert —
     /// the same convention <c>GstService.RoundOffSide</c> posts with.
     ///
-    /// <para>Zero for every voucher this app posts: nothing in <c>src/</c> ever posts a Round-Off leg (the accept paths
+    /// <para>Zero unless a voucher class rounded the invoice (census 2.6): the GST engine itself posts none (the accept paths
     /// call <c>ComputeInvoiceTax</c> without <c>applyInvoiceRoundOff</c>, so <c>InvoiceTax.RoundOffLine</c> is always
     /// null and is read by nobody). Reading the posted leg rather than hardcoding zero is what makes the rule "print
     /// the round-off that was POSTED" rather than "print no round-off", so a crafted or imported document that genuinely
