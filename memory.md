@@ -3478,3 +3478,13 @@ classes not searchable by typing); `T2-242` LOW (test gaps); `T2-243` LOW (other
 **▶ NEXT.** Wave 20: `T2-233` first (HIGH, filed), then `T2-234` (read the vendor first), `T2-236`, `T2-237`. `T2-235` with
 `T2-233` regrades 6.12; `T2-241` is a one-place fix. **v77 is the next free migration.** Evidence:
 `Apex-Review-Artifacts/w19land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-24 — WAVE 20 TRACK `qc` BUILT (not merged): T2-237 AND T2-236
+
+Branch `claude/apex-qc-advance-setoff-pos`, base `8fe8dc6e`, no schema change, block IV-638..IV-641 (§2BL). **T2-237:** new
+`GstOutputLiability` (GSTR-3B 3.1(a) + 3.1(b) tax per head, net advances in, reverse charge out) feeds ITC Set-Off, Run
+Set-Off and the QRMP self-assessment. A head below zero is not payable and is carried forward on the same head (CBIC Circular
+26/26/2017 para 4). **T2-236:** the INV-01 buyer State is the recorded one, else the GSTIN's first two digits; a document
+whose GSTIN, State and posted tax disagree is refused by name. The `PINNED_GAP` test is replaced. 21 mutations, each red
+(`Apex-Review-Artifacts/w20/qc/mutations.log`). **Found, not changed (IV-641):** INV-01 files State 96 for an SEZ buyer,
+which the NIC page as read today no longer excepts. Report: `Apex-Review-Artifacts/w20-build-qc.json`. Census untouched.

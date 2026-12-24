@@ -283,7 +283,8 @@ public static class EInvoiceJson
     /// 96") and rule 17 ("… except if supply type is SEZ or exports wherein Recipient state code will be 96"). This
     /// normalises the OTHER overseas code the domestic state master admits —
     /// <see cref="GstReportSupport.IsOverseasStateCode"/> accepts both 96 and 99 — down to the single value the INV-01
-    /// rules name.</item>
+    /// rules name. 🔴 <b>Open (IV-641):</b> the NIC page read on 2026-12-24 excepts exports only and carries no SEZ rule, so an SEZ
+    /// buyer's 96 beside its own GSTIN is now doubtful; it is left as it was.</item>
     /// </list>
     /// <para><b>Otherwise both are the recipient's own State</b> (<see cref="DomesticBuyerStateCode"/>): the recorded one,
     /// or, when none is recorded, the State its GSTIN begins with. Never the supplier's State beside another State's GSTIN
