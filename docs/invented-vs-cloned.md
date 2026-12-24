@@ -6290,8 +6290,14 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 >   may be claimed."*
 > - **Notification No. 12/2024-Central Tax**, 10-07-2024, para 32 (`www.gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf`):
 >   *"with effect from date to be notified, in FORM GSTR-3B"* Table 6.1 is substituted; column 3 *"Adjustment of negative
->   liability of previous tax period"*, column 4 *"Net Tax Payable (2-3)"*, one row per head. The date it was brought
->   into force was not found, so the rule rests on the circular; the table shows the same rule per head.
+>   liability of previous tax period"*, column 4 *"Net Tax Payable (2-3)"*, one row per head. No commencement
+>   notification was found, but the portal applies it:
+> - GSTN, **"Create and Submit GSTR3B"** user guide (`tutorial.gst.gov.in/userguide/returns/Create_and_Submit_GSTR3B.htm`, added
+>   by the review): *"Due to the allowing negative values in Table 3.1 and Table 3.1.1 of Form GSTR-3B from September, 2024"*;
+>   *"If any negative liability balance is available in negative liability statement from previous tax periods, then the same
+>   can be utilized towards the payment of the positive liability of current return period"*; *"The Tax Payable will first be
+>   adjusted with the accumulated negative liability balance from the negative liability statement."* **So the circular's "no
+>   negative entries" no longer holds for Table 3.1; its carry-forward does.**
 > - NIC, **"Validations in e-Invoicing System"** and the request schema (`einv-apisandbox.nic.in/version1.03/generate-irn.html`):
 >   *"First two digits of the Supplier / Recipient GSTIN should match with the state code passed in the Supplier / Recipient
 >   details accordingly except if supply type is exports wherein Recipient state code will be 96."*; *"if the State code of
@@ -6321,7 +6327,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM before (the supplier's State was filed beside another State's GSTIN). Class: NIC's rules; refusing before upload is ours. Area: e-Invoice.** |
-| **What we ship** | `Pos` = `Stcd` = the State recorded on the party, else the first two digits of its GSTIN. Refused, naming the party and the document, when the GSTIN begins with no State code, when the recorded State is not the GSTIN's, or when the tax posted says the other routing (IGST within one State, CGST / SGST across two). A refusal leaves no e-invoice record. No GSTIN and no State (outward reverse charge to an unregistered person) keeps the supplier's State. |
+| **What we ship** | `Pos` = `Stcd` = the State recorded on the party, else the first two digits of its GSTIN. Refused, naming the party and the document, when the GSTIN begins with no State code, when the recorded State is not the GSTIN's, or when the tax posted says the other routing (IGST within one State, CGST / SGST across two). A refusal leaves no e-invoice record. (Vendor, `help.tallysolutions.com/gstin-state-code-mismatch-error/`: the portal's *"Recipient GSTIN state code does not match with the state code passed in recipient details"* is resolved by correcting the State on the ledger and generating again, which is what the message asks.) No GSTIN and no State (outward reverse charge to an unregistered person) keeps the supplier's State. |
 | **Tests** | `EInvoiceInv01SchemaConformanceTests.The_inv01_buyer_state_is_the_state_of_its_gstin_when_none_is_recorded` (replaces the `PINNED_GAP` test) and `An_inv01_whose_buyer_state_the_document_contradicts_is_refused_by_name`; `EInvoiceBuyerStateReloadTests` (Ctrl+A, file on disk). Mutations M16-M20 redden. |
 
 ### IV-641 · **Found by this track and not changed** (wave 20, track qc)
@@ -6329,7 +6335,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **(1) MEDIUM, a filed field; the rest LOW. Area: GST.** |
-| **What we ship** | (1) **SEZ buyers:** INV-01 files `Pos` = `Stcd` = 96 beside the SEZ unit's real GSTIN. The NIC page as read on 2026-12-24 excepts **exports only** from the GSTIN / State match and no longer carries the "Bill to State code should be 96" rule for SEZ that `EInvoiceJson.BuyerBlock` quotes. (2) For a party with a GSTIN and no State, GSTR-1 and the printed invoice still state no place of supply on an IGST invoice, and voucher entry charges CGST / SGST as a sale within the supplier's State. (3) Run Set-Off on a period already run, whose liability has since fallen to nothing, says there is nothing to set off and leaves the earlier journal in place. (4) GSTR-3B still shows a negative 3.1(a), which the circular says the form cannot hold (`Gstr3b.cs`, track qa). |
+| **What we ship** | (1) **SEZ buyers:** INV-01 files `Pos` = `Stcd` = 96 beside the SEZ unit's real GSTIN. The NIC page as read on 2026-12-24 excepts **exports only** from the GSTIN / State match and no longer carries the "Bill to State code should be 96" rule for SEZ that `EInvoiceJson.BuyerBlock` quotes. (2) For a party with a GSTIN and no State, GSTR-1 and the printed invoice still state no place of supply on an IGST invoice, and voucher entry charges CGST / SGST as a sale within the supplier's State. (3) Run Set-Off on a period already run, whose liability has since fallen to nothing, says there is nothing to set off and leaves the earlier journal in place. (4) ~~GSTR-3B still shows a negative 3.1(a), which the circular says the form cannot hold.~~ **Struck by the review: not a defect.** The portal has accepted negative values in Table 3.1 since September 2024 (grounds above), so the negative figure is what is filed and must not be floored at zero in `Gstr3b.cs`. |
 | **Tests** | n/a (record). |
 
 ## 3. Grouped by area

@@ -18,6 +18,9 @@ namespace Apex.Ledger.Reports;
 ///   <item>Notification No. 12/2024-Central Tax, para 32 (gstcouncil.gov.in, central-tax-12-2024-11072024.pdf) substitutes
 ///     GSTR-3B Table 6.1, from a date to be notified, with column 3 "Adjustment of negative liability of previous tax
 ///     period" and column 4 "Net Tax Payable (2-3)", one row per head.</item>
+///   <item>GSTN user guide "Create and Submit GSTR3B" (tutorial.gst.gov.in): "The Tax Payable will first be adjusted with
+///     the accumulated negative liability balance from the negative liability statement". Table 3.1 itself has taken
+///     negative values since September 2024, so <c>Filed</c> stays signed; only the first sentence of the circular lapsed.</item>
 /// </list>
 /// <para>So the excess is carried to the next month on the SAME head, never against another head and never as a payment:
 /// <c>Payable = Filed − BroughtForward + CarriedForward</c>, each term but <c>Filed</c> at or above zero.</para>
