@@ -403,7 +403,7 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
     }
 
     /// <summary>The round-off ledger sits under a group that declares a service SAC, and the invoice rounds up: 4 Pumps
-    /// 1,645.48, Cartage 20.20, CGST / SGST 148.09 each, 1,961.86 to 1,962.00. The 0.14 is the round-off, never a service
+    /// 1,645.48, Cartage 20.20, CGST 148.10, SGST 148.09, 1,961.87 to 1,962.00. The 0.13 is the round-off, never a service
     /// row as well, or the Grand Total misses the party leg.</summary>
     [AvaloniaFact]
     public void A_round_off_ledger_under_a_service_sac_is_not_printed_as_a_service_row_too()
@@ -413,10 +413,10 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
         var id = KeyInvoice(vm, "Pune Buyer", "C Cartage Rounded", "Pump", "4", "411.37");
 
         var c = Reload();
-        Assert.Contains("Paise Adjusted Cr 0.14", Legs(c, id));
+        Assert.Contains("Paise Adjusted Cr 0.13", Legs(c, id));
         Assert.Equal(["Pump 841370 1645.48", "Grand 1962.00"], Printed(c, id));
         Assert.Equal(["Cartage 20.20"], Charges(c, id));
-        Assert.Equal(0.14m, VoucherPrintProjector.ProjectInvoice(c, c.FindVoucher(id)!).RoundOff.Amount);
+        Assert.Equal(0.13m, VoucherPrintProjector.ProjectInvoice(c, c.FindVoucher(id)!).RoundOff.Amount);
     }
 
     // ================================================================ (2) additional ledgers keyed under the items
@@ -474,6 +474,39 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
             foreach (var kept in new[] { "Sales", "Output IGST", "TCS Payable", "Round Off", "Paise Adjusted", "Surat Buyer" })
                 Assert.DoesNotContain(kept, offered);
         });
+    }
+
+    /// <summary>A keyed row alone is unsaved work, and a ledger created with Alt+C from a row's picker comes back picked on
+    /// that row with the row above it untouched.</summary>
+    [AvaloniaFact]
+    public void A_ledger_created_from_a_row_is_picked_on_it_and_a_keyed_row_is_unsaved_work()
+    {
+        var vm = Seed();
+        var w = new MainWindow { DataContext = vm, Width = 1440, Height = 1200 };
+        try
+        {
+            w.Show();
+            vm.OpenVoucher(vm.Company!.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales && t.IsActive));
+            Pump(w);
+            Key(w, PhysicalKey.H, RawInputModifiers.Control);
+            var e = vm.VoucherEntry!;
+            Assert.False(e.HasUnsavedWork);
+            KeyLedger(w, e, "Packing", "77.77");
+            Assert.True(e.HasUnsavedWork);
+
+            var picker = w.GetVisualDescendants().OfType<ComboBox>()
+                .Single(b => b.IsEffectivelyVisible && ReferenceEquals(b.DataContext, e.ItemLedgers[1]));
+            Assert.True(picker.Focus());
+            Pump(w);
+            Key(w, PhysicalKey.C, RawInputModifiers.Alt);
+            vm.LedgerMaster!.Name = "Transit Insurance";
+            vm.LedgerMaster.SelectedGroup = vm.LedgerMaster.Groups.Single(g => g.Name == "Indirect Incomes");
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.Same(e, vm.VoucherEntry);
+            Assert.Equal(["Packing 77.77", "Transit Insurance ", " "],
+                e.ItemLedgers.Select(r => $"{r.SelectedLedger?.Name} {r.AmountText}"));
+        }
+        finally { w.Close(); }
     }
 
     /// <summary>Re-opened from the Day Book, an unchanged accept leaves the book byte-identical; the freight re-keyed to 1,100.01
