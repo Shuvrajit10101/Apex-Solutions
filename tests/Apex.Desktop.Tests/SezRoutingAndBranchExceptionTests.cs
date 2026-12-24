@@ -211,13 +211,23 @@ public sealed class SezRoutingAndBranchExceptionTests : IDisposable
         Assert.Equal("Integrated=36.02", Heads(c, bought));
 
         var (from, to) = Year(c);
+        // Wave 20 qa (T2-239): the SEZ invoice is in Table 6B now, not in b2b (4A), which the form keeps "other than supplies
+        // covered by Table 6".
         using (var g1 = JsonDocument.Parse(GstReturnJson.Gstr1(c, from, to, GstRegistration.PrimaryId)))
+        {
             Assert.Equal(
-                ["Pune Buyer 27 0.00 111.07", "Pune SEZ Unit 27 222.14 0.00"],
+                ["Pune Buyer 27 0.00 111.07"],
                 g1.RootElement.GetProperty("b2b").EnumerateArray()
                     .Select(r => $"{r.GetProperty("party_name").GetString()} {r.GetProperty("pos").GetString()} "
                                  + $"{R(r.GetProperty("iamt_paisa").GetInt64())} {R(r.GetProperty("camt_paisa").GetInt64())}")
-                    .OrderBy(x => x, StringComparer.Ordinal).ToArray());
+                    .ToArray());
+            Assert.Equal(
+                ["Pune SEZ Unit 27 1234.11 222.14"],
+                g1.RootElement.GetProperty("tbl6b_sez").EnumerateArray()
+                    .Select(r => $"{r.GetProperty("party_name").GetString()} {r.GetProperty("pos").GetString()} "
+                                 + $"{R(r.GetProperty("txval_paisa").GetInt64())} {R(r.GetProperty("iamt_paisa").GetInt64())}")
+                    .ToArray());
+        }
         using (var g9 = JsonDocument.Parse(GstReturnJson.Gstr9(c, from, to, GstRegistration.PrimaryId)))
             Assert.Equal("1234.11 222.14",
                 $"{R(g9.RootElement.GetProperty("tbl4d_sez_value_paisa").GetInt64())} "
