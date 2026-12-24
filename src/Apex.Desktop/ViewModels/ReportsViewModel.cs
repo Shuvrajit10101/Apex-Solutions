@@ -5004,7 +5004,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
     }
 
     // --------------------------------------------------------------- GSTR-1 (outward supplies)
-    //   Sections: B2B, B2C, Rate-wise summary, HSN/SAC summary, plus Exempt line + grand totals.
+    //   Sections: B2B, Exports (6A), SEZ (6B), B2C, Rate-wise summary, HSN/SAC summary, plus Exempt line + grand totals.
 
     private void BuildGstr1()
     {
@@ -5017,7 +5017,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
 
         // --- B2B: Party/GSTIN | Invoice No/Date | POS | Rate | Taxable | CGST | SGST | IGST ---
         Rows.Add(new ReportRow { Col1 = "B2B — Registered (party-wise invoices)", IsHeader = true });
-        foreach (var b in r.B2B)
+        foreach (var b in r.Table4A)
         {
             Rows.Add(new ReportRow
             {
@@ -5031,8 +5031,12 @@ public sealed partial class ReportsViewModel : ViewModelBase
                 Col8 = IndianFormat.Amount(b.Igst),
             });
         }
-        if (r.B2B.Count == 0)
+        if (r.Table4A.Count == 0)
             Rows.Add(new ReportRow { Col1 = "No B2B invoices.", Col2 = string.Empty });
+
+        // --- Table 6 (wave 20 qa, T2-239): Party | GSTIN | Invoice No/Date | POS | Taxable | - | - | IGST | Cess, a row per rate ---
+        AddZeroRatedSection("Exports — 6A", "No exports.", r.Table6A);
+        AddZeroRatedSection("Supplies to SEZ units or developers — 6B", "No supplies to SEZ units or developers.", r.Table6B);
 
         // --- B2C: rate-wise consolidation | Taxable | CGST | SGST | IGST ---
         Rows.Add(new ReportRow { Col1 = "B2C — Consumer (rate-wise)", IsHeader = true });
@@ -5100,6 +5104,28 @@ public sealed partial class ReportsViewModel : ViewModelBase
         });
     }
 
+    /// <summary>One of GSTR-1's Table 6 sections (T2-239): a row for each rate of each invoice. The party's cell says whether
+    /// the invoice was supplied on payment of IGST and at what rate the row is.</summary>
+    private void AddZeroRatedSection(string heading, string none, IReadOnlyList<Gstr1ZeroRatedRow> rows)
+    {
+        Rows.Add(new ReportRow { Col1 = heading, IsHeader = true });
+        foreach (var z in rows)
+        {
+            Rows.Add(new ReportRow
+            {
+                Col1 = $"{z.PartyName} ({(z.WithPayment ? "with" : "without")} payment, {RatePercent(z.RateBasisPoints)})",
+                Col2 = z.PartyGstin ?? string.Empty,
+                Col3 = $"No. {z.InvoiceNumber}  {FormatDate(z.InvoiceDate)}",
+                Col4 = z.PlaceOfSupplyStateCode ?? string.Empty,
+                Col5 = IndianFormat.Amount(z.TaxableValue),
+                Col8 = IndianFormat.Amount(z.Igst),
+                Col9 = IndianFormat.Amount(z.Cess),
+            });
+        }
+        if (rows.Count == 0)
+            Rows.Add(new ReportRow { Col1 = none, Col2 = string.Empty });
+    }
+
     // --------------------------------------------------------------- GSTR-3B (summary return)
     //   3.1 Outward supplies; 4 Eligible ITC; Net tax payable per head (display-only, no set-off).
 
@@ -5156,7 +5182,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
         {
             Col1 = "(b) Outward taxable supplies (zero rated)",
             Col2 = IndianFormat.Amount(r.Filed31bTaxableValue),
-            Col5 = IndianFormat.Amount(r.ZeroRatedIgst),
+            Col5 = IndianFormat.Amount(r.Filed31bIgst),
         });
         Rows.Add(new ReportRow
         {
@@ -5275,7 +5301,7 @@ public sealed partial class ReportsViewModel : ViewModelBase
             Col3 = IndianFormat.AmountAlways(new Money(r.Filed31aCgst.Amount - r.NetItcAvailableCgst.Amount)),
             Col4 = IndianFormat.AmountAlways(new Money(r.Filed31aSgst.Amount - r.NetItcAvailableSgst.Amount)),
             Col5 = IndianFormat.AmountAlways(new Money(
-                r.Filed31aIgst.Amount + r.ZeroRatedIgst.Amount - r.NetItcAvailableIgst.Amount)),
+                r.Filed31aIgst.Amount + r.Filed31bIgst.Amount - r.NetItcAvailableIgst.Amount)),
             IsTotal = true,
         });
         Rows.Add(new ReportRow
