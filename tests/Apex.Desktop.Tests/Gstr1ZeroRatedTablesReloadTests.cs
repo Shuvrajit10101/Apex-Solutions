@@ -350,6 +350,27 @@ public sealed class Gstr1ZeroRatedTablesReloadTests : IDisposable
             "T17 1577.83 / 270.01 T4+T5 1577.83 / 270.01", "5R 0.00"], Filed(c));
     }
 
+    /// <summary>A 0% ledger DEBITED on a sale is a deduction, not a supply: it takes no share of the tax and its amount is not added
+    /// to Table 12, the nil figure or 3.1(c).</summary>
+    [Fact]
+    public void A_zero_percent_ledger_debited_on_a_sale_is_never_added()
+    {
+        var c = Seed().Company!;
+        var buyer = c.FindLedgerByName("Pune Buyer")!;
+        var tax = new GstService(c).ComputeInvoiceTax([new GstService.TaxableLine(new Money(1_000.01m), 1800)], false, GstTaxDirection.Output);
+        foreach (var (taxLines, taxTotal, day) in new[] { (tax.TaxLines, tax.TotalTax.Amount, 5), ([], 0m, 6) })
+            new LedgerService(c).Post(new Voucher(Guid.NewGuid(), c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales).Id,
+                c.FinancialYearStart.AddDays(day), new List<EntryLine>
+                {
+                    new(buyer.Id, new Money(992.24m + taxTotal), DrCr.Debit),
+                    new(c.FindLedgerByName("Export Freight")!.Id, new Money(7.77m), DrCr.Debit),
+                    new(c.FindLedgerByName(day == 5 ? "Consulting" : "Tuition")!.Id, new Money(1_000.01m), DrCr.Credit),
+                }.Concat(taxLines).ToList(), number: day, partyId: buyer.Id));
+        c = SaveAndReload(c);
+        Assert.Equal(["998313 1000.01 0.00 90.00 90.00", "999293 1000.01 0.00 0.00 0.00"], Table12(G1(c)));
+        Assert.Equal(["nil 1000.01", "3.1(a) 1000.01 i0.00 c90.00 s90.00", "3.1(b) 0.00 i0.00", "3.1(c) 1000.01"], Filed(c).Take(4));
+    }
+
     /// <summary>Credit notes, linked under section 34 and not, net the 0% service out of the same places.</summary>
     [Theory]
     [InlineData(true)]
