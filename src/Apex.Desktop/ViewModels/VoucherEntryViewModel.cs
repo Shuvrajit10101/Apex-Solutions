@@ -1628,6 +1628,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// screen, because the inversion between Payment and Receipt/Contra is the documented trap.
     /// </summary>
     public string SingleEntryModeHint =>
+        SingleEntryUnstampedRefusal() is { } unstamped ? unstamped :
         SingleEntryAccountSide == DrCr.Debit
             ? "Single Entry — Account is debited, Particulars are credited."
             : "Single Entry — Account is credited, Particulars are debited.";
@@ -1820,9 +1821,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (IsAlteringInPlace && !_alteringPostedAsSingleEntry) return;
 
         // Wave 19 pc review R1: nor on a conversion whose memorandum lines cannot be put in Single Entry order without
-        // reversing one (see PrepareConversionSingleEntry). The view stays a pure view switch, as L1-02's is, and the
+        // reversing one (see PrepareSingleEntryOrder). The view stays a pure view switch, as L1-02's is, and the
         // conversion is refused from it by name (MemorandumConversionRefusal).
-        if (_conversionSingleEntryUnstamped) return;
+        // Wave 20 qb (T2-234; IV-628): the same on every screen whose stamp is live, a fresh entry included.
+        if (_singleEntryUnstamped) return;
 
         if (_syncingSingleEntry) return;
         _syncingSingleEntry = true;
@@ -1848,11 +1850,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private bool _syncingSingleEntry;
 
     /// <summary>
-    /// Wave 19 pc review R1 — true while a memorandum CONVERSION screen is in Single Entry and its keyed lines could
-    /// not be put in Single Entry order without reversing one. <see cref="SyncSingleEntrySides"/> does not stamp while
-    /// it is set, and <see cref="MemorandumConversionRefusal"/> refuses the conversion from that view by name.
+    /// Wave 19 pc review R1, widened to fresh entry by wave 20 qb (T2-234; IV-628) — true while the screen is in Single
+    /// Entry and its keyed lines could not be put in Single Entry order without reversing one.
+    /// <see cref="SyncSingleEntrySides"/> does not stamp while it is set; <see cref="Accept"/>,
+    /// <see cref="AcceptAlteration"/> and <see cref="MemorandumConversionRefusal"/> refuse from that view by name.
     /// </summary>
-    private bool _conversionSingleEntryUnstamped;
+    private bool _singleEntryUnstamped;
+
+    /// <summary>The refusal the last Ctrl+H put on the message line, so leaving the view removes that sentence only.</summary>
+    private string? _singleEntryRefusalShown;
 
     /// <summary>
     /// 🔴 Wave 19 pc review R1 — the Single Entry stamp makes line 0 the Account and puts EVERY other line on the
@@ -1863,25 +1869,57 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// conversion route had lifted. Called on every mode change, before the stamp can run: on a conversion entering
     /// Single Entry, the ONE keyed line already on the Account's side is moved to the top, so the stamp reverses
     /// nothing; when there is no such single line (two cash lines, say), the stamp is withheld instead.
+    /// <para>🔴 <b>Wave 20 qb (T2-234; IV-628): on EVERY screen whose stamp is live</b> — a fresh Payment, Receipt or
+    /// Contra keyed on the Dr/Cr grid had the same two sides reversed by Ctrl+H, and so did a posted Single Entry voucher
+    /// given a second Account-side line in the grid while being altered. The vendor describes the two modes of one payment
+    /// (<c>help.tallysolutions.com/payments-and-receipts-tally/</c>, last updated November 5, 2026: the cash ledger "under
+    /// Account" and the expense "under Particulars"; or "debit the expense" and "Credit the Cash") and is silent on
+    /// switching a voucher already keyed, so the rule here is ours: the switch changes no side. A screen altering a
+    /// grid-keyed voucher is still left alone entirely (L1-02): its stamp never runs.</para>
+    /// <para>When NO keyed line is on the Account's side yet (only the expense was keyed), a blank line goes to the top
+    /// as the Account still to be picked.</para>
     /// </summary>
-    private void PrepareConversionSingleEntry()
+    private void PrepareSingleEntryOrder()
     {
-        _conversionSingleEntryUnstamped = false;
-        if (!IsSingleEntry || !IsConvertingMemorandum) return;
+        _singleEntryUnstamped = false;
+        if (!IsSingleEntry || (IsAlteringInPlace && !_alteringPostedAsSingleEntry)) return;
 
+        // A line with no ledger and no amount states nothing: a fresh screen's Account line opens with a derived "0.00".
+        static bool Unkeyed(VoucherLineViewModel l) => l.IsBlank || (l.SelectedLedger is null && l.AmountText == "0.00");
         bool InOrder() => Lines.Select((l, i) => (l, i)).All(x =>
-            x.l.IsBlank || x.l.Side == (x.i == 0 ? SingleEntryAccountSide : SingleEntryParticularsSide));
-        if (InOrder()) return;
+            Unkeyed(x.l) || x.l.Side == (x.i == 0 ? SingleEntryAccountSide : SingleEntryParticularsSide));
 
-        var onAccountSide = Lines.Where(l => !l.IsBlank && l.Side == SingleEntryAccountSide).ToList();
-        if (onAccountSide.Count == 1)
+        if (!InOrder())
         {
-            // Polarity already holds once it is on top: the move itself can only re-stamp what is already right.
-            if (Lines.IndexOf(onAccountSide[0]) is var from and > 0) Lines.Move(from, 0);
-            if (InOrder()) return;
+            var onAccountSide = Lines.Where(l => !Unkeyed(l) && l.Side == SingleEntryAccountSide).ToList();
+            if (onAccountSide.Count > 1)
+            {
+                _singleEntryUnstamped = true;
+                return;
+            }
+            // The one keyed line on the Account's side, or (every keyed line being a particular) an unkeyed one: once it is
+            // on top the polarity holds, so the stamp can only write what is already right.
+            var account = onAccountSide.SingleOrDefault() ?? Lines.FirstOrDefault(Unkeyed) ?? AddLine(SingleEntryAccountSide);
+            Lines.Move(Lines.IndexOf(account), 0);
         }
-        _conversionSingleEntryUnstamped = true;
+
+        // A derived "0.00" left on a line that is no longer the Account would read as a half-filled particular.
+        _syncingSingleEntry = true;   // the write re-enters Recalculate; the stamp waits for the whole order
+        try
+        {
+            foreach (var l in Lines.Skip(1).Where(Unkeyed)) l.AmountText = string.Empty;
+        }
+        finally { _syncingSingleEntry = false; }
     }
+
+    /// <summary>Why a voucher whose keyed lines have more than one line on the Account's side is not accepted from Single
+    /// Entry (T2-234; IV-628), or null.</summary>
+    private string? SingleEntryUnstampedRefusal() =>
+        IsSingleEntry && _singleEntryUnstamped
+            ? $"Single Entry has one Account, on the {(SingleEntryAccountSide == DrCr.Credit ? "Cr" : "Dr")} side of a "
+              + $"{_type.Name}. This voucher has more than one line on that side, so it cannot be shown in Single Entry "
+              + "without reversing a line. No side was changed. Press Ctrl+H to go back to the Dr/Cr grid."
+            : null;
 
     /// <summary>Removes a line (keeping a minimum of two); recomputes the balance.</summary>
     public void RemoveLine(VoucherLineViewModel line)
@@ -1968,7 +2006,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var hasHalfFilledRow = Lines.Any(l => !l.IsBlank && !l.IsComplete);
         var billSplitsOk = Lines.Where(l => l.IsComplete).All(l => l.BillSplitOk);
         var costSplitsOk = Lines.Where(l => l.IsComplete).All(l => l.CostSplitOk);
-        CanAccept = IsBalanced && completeLines >= 2 && !hasHalfFilledRow && billSplitsOk && costSplitsOk;
+        CanAccept = IsBalanced && completeLines >= 2 && !hasHalfFilledRow && billSplitsOk && costSplitsOk
+                    && SingleEntryUnstampedRefusal() is null;
 
         // On a PRE-LOADED settlement only, an Agst-Ref must still name a genuinely open bill and must not exceed
         // its pending amount — the check SettleAndPost used to be the sole owner of (see SettlementAllocationError).
@@ -3611,7 +3650,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // Wave 19 pc verify V1: Single Entry sits inside IsAsVoucherMode, so this key is taken IN Single Entry and the
         // Account's side can flip (Contra Dr -> Payment Cr) with no mode change. Re-prepare the order for the NEW type
         // before anything below can stamp, or line 0 keeps the old type's Account and every line is reversed.
-        PrepareConversionSingleEntry();
+        PrepareSingleEntryOrder();
         VoucherNumber = _service.NextNumber(target.Id);   // the target series' next number, not the memo's
         Title = $"{target.Name} Voucher";
         BuildVoucherClassOptions();
@@ -3700,7 +3739,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         // Wave 19 pc review R1: Single Entry has ONE Account line; a memorandum with more than one line on the Account's
         // side cannot be shown in it without reversing a line, so the stamp was withheld and the conversion is refused.
-        if (IsSingleEntry && _conversionSingleEntryUnstamped)
+        if (IsSingleEntry && _singleEntryUnstamped)
             return $"This memorandum does not have exactly one {(SingleEntryAccountSide == DrCr.Credit ? "Cr" : "Dr")} line, so it "
                  + "has no single Account for Single Entry. Press Ctrl+H back to As Voucher to convert it to "
                  + $"{target.Name}. Nothing was converted.";
@@ -4543,6 +4582,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             Message = "This voucher was keyed in the Dr/Cr grid, not in Single Entry. Accepting it here would "
                     + "re-stamp every line's side and rewrite the first line's amount, so switch back to the "
                     + "Dr/Cr grid before accepting.";
+            return false;
+        }
+
+        if (SingleEntryUnstampedRefusal() is { } noSingleAccount)   // T2-234: a second Account-side line keyed in the grid
+        {
+            Message = noSingleAccount;
             return false;
         }
 
@@ -6235,6 +6280,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // Accounting-invoice (service) mode routes to its own accept path (income ledger legs + auto SAC GST; no stock).
         if (IsAccountingInvoice) return AcceptAccountingInvoice();
 
+        // T2-234 (wave 20, track qb; IV-628): the grid's lines have no single Account, so this view does not describe them.
+        if (SingleEntryUnstampedRefusal() is { } noSingleAccount)
+        {
+            Message = noSingleAccount;
+            return false;
+        }
+
         // 🔴 ONE COPY, NOT TWO (finding L3-06). This block used to be re-implemented inline here, eight checks
         // deep, character-identical to PlainGridRefusal — which AcceptAlteration calls and whose own doc comment
         // claimed the checks had been "factored out so AcceptAlteration makes exactly the same ones". They had not
@@ -7033,7 +7085,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     partial void OnModeChanged(VoucherEntryMode value)
     {
         // Wave 19 pc review R1 — FIRST, before anything below can re-enter the Single Entry stamp.
-        PrepareConversionSingleEntry();
+        PrepareSingleEntryOrder();
 
         // Leaving accounting mode must not leave its band behind. ItemsTotalText / the GST texts / PartyTotalText /
         // DerivedSummary are SHARED with the item path, and the plain As-Voucher branch of Recalculate() writes none
@@ -7073,11 +7125,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         OnPropertyChanged(nameof(SingleEntryAccount));
         OnPropertyChanged(nameof(SingleEntryParticulars));
         OnPropertyChanged(nameof(SingleEntryAccountTotal));
+        OnPropertyChanged(nameof(SingleEntryModeHint));   // T2-234: it says so when no single Account exists
         SyncSingleEntrySides();
         SyncActualBilledOnLines();
         // Recalculate() dispatches to the correct per-mode recalc (item / accounting / plain) and refreshes the
         // advisory panels — so the Accept gate is correct for the mode just entered.
         Recalculate();
+
+        // T2-234: say at once why this view will not be accepted, and take the sentence away with the view.
+        if (_singleEntryRefusalShown is { } shown && Message == shown) Message = null;
+        _singleEntryRefusalShown = SingleEntryUnstampedRefusal();
+        if (_singleEntryRefusalShown is { } refusal) Message = refusal;
     }
 
     /// <summary>Clears the display fields the accounting-invoice recalc owns, so none of them can outlive the mode
