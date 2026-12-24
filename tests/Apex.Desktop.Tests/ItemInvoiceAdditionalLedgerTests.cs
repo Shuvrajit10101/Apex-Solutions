@@ -385,6 +385,57 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
         Assert.Equal([filed], Form27Eq(book));
     }
 
+    /// <summary>A charge whose TCS rounds to nil still posts, with no TCS leg: 2 Pumps at 411.37 with class freight 24.70 (or a
+    /// keyed 24.70) have a base of 24.70 + 4.45 = 29.15, 1% of which is nil to the rupee. The nil assessment stays on the
+    /// customer's leg, as a below-threshold one does. A nil TCS leg would refuse the whole invoice.</summary>
+    [AvaloniaTheory]
+    [InlineData("A Freight")]
+    [InlineData(null)]
+    public void A_charge_whose_tcs_rounds_to_nil_does_not_stop_the_invoice(string? className)
+    {
+        var id = KeyInvoice(Seed(), "Surat Buyer", className, "Pump", "2", "411.37", className is null ? [("Freight", "24.70")] : []);
+        var c = Reload();
+        Assert.Equal(["Sales Cr 822.74", "Surat Buyer Dr 999.98", "Output IGST Cr 152.54", "Freight Cr 24.70"], Legs(c, id));
+        var nil = Assert.Single(c.FindVoucher(id)!.Lines, l => l.HasTcs);
+        Assert.Equal(("Surat Buyer", "29.15", "0.00"), (c.FindLedger(nil.LedgerId)!.Name, M(nil.Tcs!.AssessableValue.Amount), M(nil.Tcs.TcsAmount.Amount)));
+        Assert.Empty(Form27Eq(c));
+    }
+
+    /// <summary>A token line under a three-way split can take a paisa off the last ledger's share: 1,000.01 splits 333.30 /
+    /// 333.30 / 333.41 and 1,000.02 splits 333.31 / 333.31 / 333.40. A last ledger of another nature then has nothing to
+    /// collect on; it must not stop the entry. The Scrap collects as usual: 1,000.01 + 180.00, TCS 12.</summary>
+    [AvaloniaFact]
+    public void A_one_paisa_line_under_a_three_way_split_does_not_stop_the_invoice()
+    {
+        var vm = Seed();
+        var c = vm.Company!;
+        var sales = c.FindLedgerByName("Sales")!;
+        var other = c.NaturesOfGoods.First(n => n.CollectionCode != "6CE" && n.IsSelectableOn(c.FinancialYearStart)).Id;
+        var second = new DomainLedger(Guid.NewGuid(), "Second Sales", sales.GroupId, Money.Zero, false);
+        var third = new DomainLedger(Guid.NewGuid(), "Third Sales", sales.GroupId, Money.Zero, false)
+        { TcsApplicable = true, TcsNatureOfGoodsId = other };
+        c.AddLedger(second);
+        c.AddLedger(third);
+        var types = new VoucherTypeService(c);
+        var type = c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales && t.IsActive);
+        var split = types.AddClass(type.Id, "F Three", useClassForInterGodownTransfers: false);
+        types.AddClassAllocation(type.Id, split.Id, sales.Id, 3_333);
+        types.AddClassAllocation(type.Id, split.Id, second.Id, 3_333);
+        types.AddClassAllocation(type.Id, split.Id, third.Id, 3_334);
+
+        OnInvoice(vm, "Surat Buyer", "F Three", "Scrap", "1", "1000.01", [], (w, e) =>
+        {
+            var line = e.AddInventoryLine();
+            line.SelectedItem = e.StockItems.Single(i => i.Name == "Pump");
+            line.SelectedGodown = e.Godowns.First();
+            (line.QuantityText, line.RateText) = ("1", "0.01");
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+        });
+        var book = Reload();
+        Assert.Contains("Third Sales Cr 333.40", Legs(book, Assert.Single(book.Vouchers).Id));
+        Assert.Equal(["Surat Buyer 6CE 1180.01 12.00"], Form27Eq(book));
+    }
+
     // ================================================================ (3) a class ledger with no GST block
 
     /// <summary>Handling has no GST block; its group declares SAC 996719 at 12%. 3 x 5.07 = 15.21 bears IGST 1.83 (12%), files in

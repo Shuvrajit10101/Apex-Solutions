@@ -201,12 +201,12 @@ public sealed class TcsService
     /// exact).
     /// </summary>
     /// <param name="Collection">The computed rate/threshold outcome.</param>
-    /// <param name="TcsPayableLine">The TCS Payable credit line carrying the detail; <c>null</c> when below threshold.</param>
+    /// <param name="TcsPayableLine">The TCS Payable credit line carrying the detail; <c>null</c> when none is collected.</param>
     /// <param name="Detail">The collection detail (also present below threshold, with <c>TcsAmount</c> 0).</param>
     public sealed record CollectionPost(Collection Collection, EntryLine? TcsPayableLine, TcsLineTax Detail)
     {
-        /// <summary>True iff TCS was collected (a threshold was crossed).</summary>
-        public bool Applies => Collection.Applies;
+        /// <summary>True iff TCS was collected: a threshold was crossed and the tax did not round to nil.</summary>
+        public bool Applies => TcsPayableLine is not null;
 
         /// <summary>The TCS collected (0 when below threshold).</summary>
         public Money TcsAmount => Collection.TcsAmount;
@@ -229,7 +229,7 @@ public sealed class TcsService
             nature.Id, nature.CollectionCode, col.AssessableValue, col.RateBasisPoints, col.TcsAmount,
             collectee.Id, col.PanApplied);
 
-        if (!col.Applies)
+        if (!col.Applies || col.TcsAmount == Money.Zero)   // nil to the rupee: a zero leg would refuse the whole invoice
             return new CollectionPost(col, null, detail);
 
         var payable = RequirePayableLedger();

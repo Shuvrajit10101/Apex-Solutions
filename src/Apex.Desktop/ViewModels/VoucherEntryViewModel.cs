@@ -8284,6 +8284,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             if (IsGstInvoice && ChargeBearsGst(chargeLedger)) TryAddServiceTaxable(chargeLedger, amount, taxable[nature.Id]);
         }
 
+        order.RemoveAll(n => value[n.Id] <= 0m);   // a one-paisa line can take a paisa off a split class's last share
         if (order.Count == 0) return null; // no TCS-applicable line ⇒ byte-identical sale (ER-13)
 
         var posts = new List<TcsService.CollectionPost>(order.Count);
@@ -8350,7 +8351,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                   $"(added to the party total)."
                 : $"TCS on {t.NatureCount} natures of goods: ₹{TcsAmountText} collected on top from {t.CollecteeName} " +
                   $"(added to the party total).")
-            : $"{t.DisplayCode}: below threshold — no TCS collected from {t.CollecteeName}.";
+            : t.Posts.Any(p => p.Collection.Applies)
+                ? $"{t.DisplayCode}: the TCS rounds to nil — no TCS collected from {t.CollecteeName}."
+                : $"{t.DisplayCode}: below threshold — no TCS collected from {t.CollecteeName}.";
     }
 
     /// <summary>
