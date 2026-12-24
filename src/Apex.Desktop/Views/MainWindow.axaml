@@ -6844,12 +6844,15 @@
                       </ContentControl.ContentTemplate>
                     </ContentControl>
 
-                    <!-- PAGE: Chart of Accounts (group/ledger tree; WI-3 arrow highlight + Enter → Alter) -->
+                    <!-- PAGE: Chart of Accounts (group/ledger tree; WI-3 arrow highlight + Enter → Alter). Wave 20 qd:
+                         F10 lists groups or stock items in the same pane, F5 flattens it, Spacebar ticks a master and
+                         Alt+D deletes the ticked ones. The four middle columns are the Stock Item View's and measure
+                         zero everywhere else (Auto, collapsed child), so the other charts keep every pixel. -->
                     <ContentControl IsVisible="{Binding Chart, Converter={x:Static ObjectConverters.IsNotNull}}"
                                     Content="{Binding Chart}">
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:ChartOfAccountsViewModel">
-                          <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="6">
+                          <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="6">
                             <TextBlock Grid.Row="0" Text="{Binding Title}"
                                        FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
                                        HorizontalAlignment="Center" Margin="0,12,0,2"/>
@@ -6861,31 +6864,63 @@
 
                             <!-- Column header band (navy) -->
                             <Border Grid.Row="2" Background="{StaticResource BrandNavy}">
-                              <Grid ColumnDefinitions="*,160">
-                                <TextBlock Grid.Column="0" Text="Group / Ledger" Classes="colHdr"/>
-                                <TextBlock Grid.Column="1" Text="Nature / Opening" Classes="colHdr"
+                              <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,160">
+                                <TextBlock Grid.Column="0" Text="{Binding NameHeader}" Classes="colHdr"/>
+                                <TextBlock Grid.Column="1" Text="Group" Classes="colHdr" Width="130" Margin="4,0"
+                                           IsVisible="{Binding ShowsStockDetails}"/>
+                                <TextBlock Grid.Column="2" Text="Units" Classes="colHdr" Width="60" Margin="4,0"
+                                           IsVisible="{Binding ShowsStockDetails}"/>
+                                <TextBlock Grid.Column="3" Text="Opening Qty" Classes="colHdr" Width="100" Margin="4,0"
+                                           TextAlignment="Right" IsVisible="{Binding ShowsStockDetails}"/>
+                                <TextBlock Grid.Column="4" Text="Rate" Classes="colHdr" Width="90" Margin="4,0"
+                                           TextAlignment="Right" IsVisible="{Binding ShowsStockDetails}"/>
+                                <TextBlock Grid.Column="5" Text="{Binding DetailHeader}" Classes="colHdr"
                                            TextAlignment="Right"/>
                               </Grid>
                             </Border>
 
                             <ScrollViewer Grid.Row="3" Background="White">
-                              <ItemsControl ItemsSource="{Binding Rows}">
+                              <ItemsControl Name="ChartRows" ItemsSource="{Binding Rows}">
                                 <ItemsControl.ItemTemplate>
                                   <DataTemplate x:DataType="vm:ChartRow">
                                     <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
-                                      <Grid ColumnDefinitions="*,160" Height="24">
+                                      <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,160" Height="24">
                                         <!-- WI-3 keyboard highlight. Declared FIRST so it paints BEHIND the row's
                                              text (Grid children stack in declaration order); this keeps the
                                              highlight converter-free and cannot obscure the account name. -->
-                                        <Border Grid.Column="0" Grid.ColumnSpan="2" Background="#FFF3CD"
+                                        <Border Grid.Column="0" Grid.ColumnSpan="6" Background="#CDEBCB"
+                                                IsVisible="{Binding IsSelected}"/>
+                                        <Border Grid.Column="0" Grid.ColumnSpan="6" Background="#FFF3CD"
                                                 IsVisible="{Binding IsHighlighted}"/>
                                         <TextBlock Grid.Column="0" Text="{Binding Name}"
                                                    Margin="{Binding Indent, Converter={StaticResource Indent}}"
                                                    VerticalAlignment="Center"
-                                                   FontSize="12.5"
+                                                   FontSize="12.5" TextTrimming="CharacterEllipsis"
                                                    FontWeight="{Binding IsGroup, Converter={StaticResource BoolWeight}}"
                                                    Foreground="{Binding IsGroup, Converter={StaticResource SelFore}}"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding Detail}"
+                                        <!-- The Spacebar tick, at the row's left edge so the highlight's amber,
+                                             which paints over the selection's green, never hides it. -->
+                                        <TextBlock Grid.Column="0" Text="✓" FontSize="12" FontWeight="Bold"
+                                                   Foreground="#2E7D32" Margin="1,0,0,0"
+                                                   HorizontalAlignment="Left" VerticalAlignment="Center"
+                                                   IsVisible="{Binding IsSelected}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding UnderName}" Width="130" Margin="4,0"
+                                                   IsVisible="{Binding ShowsStockDetails}" FontSize="11"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   Foreground="#6A6A6A"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding UnitText}" Width="60" Margin="4,0"
+                                                   IsVisible="{Binding ShowsStockDetails}" FontSize="11"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                   Foreground="#6A6A6A"/>
+                                        <TextBlock Grid.Column="3" Text="{Binding OpeningQuantityText}" Width="100"
+                                                   Margin="4,0" IsVisible="{Binding ShowsStockDetails}" FontSize="11"
+                                                   VerticalAlignment="Center" TextAlignment="Right"
+                                                   Foreground="#6A6A6A"/>
+                                        <TextBlock Grid.Column="4" Text="{Binding OpeningRateText}" Width="90"
+                                                   Margin="4,0" IsVisible="{Binding ShowsStockDetails}" FontSize="11"
+                                                   VerticalAlignment="Center" TextAlignment="Right"
+                                                   Foreground="#6A6A6A"/>
+                                        <TextBlock Grid.Column="5" Text="{Binding Detail}"
                                                    TextAlignment="Right" Margin="0,0,10,0"
                                                    VerticalAlignment="Center" FontSize="11"
                                                    Foreground="#6A6A6A"/>
@@ -6903,10 +6938,15 @@
                                  rather than in a row of its own so the unfiltered tree keeps every pixel. -->
                             <TextBlock Grid.Row="3"
                                        IsVisible="{Binding ShowsEmptyUnusedNotice}"
-                                       Text="Every ledger in this company has been used — nothing is unused."
+                                       Text="{Binding EmptyUnusedText}"
                                        HorizontalAlignment="Center" VerticalAlignment="Top"
                                        Margin="12,20,12,0" FontSize="12.5" TextWrapping="Wrap"
                                        TextAlignment="Center" Foreground="#6A6A6A"/>
+
+                            <TextBlock Grid.Row="4" Name="ChartSelectionText" Text="{Binding SelectionText}"
+                                       IsVisible="{Binding SelectionText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       Margin="8,6,8,2" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                                       Foreground="{StaticResource BrandNavy}"/>
                           </Grid>
                         </DataTemplate>
                       </ContentControl.ContentTemplate>
@@ -21004,6 +21044,53 @@
                       </ContentControl.ContentTemplate>
                     </ContentControl>
 
+                    <!-- PAGE: F2 "Period" over the unused stock-item list (wave 20 qd, census 2.13; IV-650). -->
+                    <ContentControl IsVisible="{Binding ChartPeriod, Converter={x:Static ObjectConverters.IsNotNull}}"
+                                    Content="{Binding ChartPeriod}">
+                      <ContentControl.ContentTemplate>
+                        <DataTemplate x:DataType="vm:ChartPeriodViewModel">
+                          <Grid RowDefinitions="Auto,Auto,*" Margin="6">
+                            <TextBlock Grid.Row="0" Text="{Binding Title}"
+                                       FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
+                                       HorizontalAlignment="Center" Margin="0,8,0,2"/>
+                            <TextBlock Grid.Row="1" Text="{Binding ScreenTitle}"
+                                       FontSize="12" Foreground="#555555"
+                                       HorizontalAlignment="Center" Margin="0,0,0,10"
+                                       TextTrimming="CharacterEllipsis"/>
+                            <Border Grid.Row="2" Background="White" VerticalAlignment="Top"
+                                    BorderBrush="{StaticResource GridLine}" BorderThickness="1" Padding="12">
+                              <StackPanel Spacing="10" MinWidth="260">
+                                <TextBlock FontSize="11" Foreground="#8A8A8A" TextWrapping="Wrap"
+                                           Text="Lists the stock items with no entry dated in this period. Clear both dates for the whole book. A stock item used outside the period still cannot be deleted."/>
+                                <Grid ColumnDefinitions="60,*">
+                                  <TextBlock Grid.Column="0" Text="From" FontWeight="SemiBold" VerticalAlignment="Center"
+                                             Foreground="{StaticResource BrandNavy}"/>
+                                  <TextBox Grid.Column="1" Name="ChartPeriodFrom" Text="{Binding FromText, Mode=TwoWay}"
+                                           PlaceholderText="dd-MMM-yyyy"
+                                           AttachedToVisualTree="OnChartPeriodFromAttached"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="60,*">
+                                  <TextBlock Grid.Column="0" Text="To" FontWeight="SemiBold" VerticalAlignment="Center"
+                                             Foreground="{StaticResource BrandNavy}"/>
+                                  <TextBox Grid.Column="1" Name="ChartPeriodTo" Text="{Binding ToText, Mode=TwoWay}"
+                                           PlaceholderText="dd-MMM-yyyy"/>
+                                </Grid>
+                                <Grid ColumnDefinitions="*,Auto">
+                                  <TextBlock Grid.Column="0" Text="{Binding Status}"
+                                             IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                             Foreground="{StaticResource AlertRed}" FontSize="12"
+                                             VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                  <Button Grid.Column="1" Content="Accept (Enter)" Padding="14,6"
+                                          Background="{StaticResource BrandNavy}" Foreground="White"
+                                          Click="OnApplyChartPeriodClick"/>
+                                </Grid>
+                              </StackPanel>
+                            </Border>
+                          </Grid>
+                        </DataTemplate>
+                      </ContentControl.ContentTemplate>
+                    </ContentControl>
+
                     <!-- PAGE: Ctrl+J "Exception Reports" panel (census 2.13 — the derived "Show Unused" view).
                          A Miller-column page beside the Chart of Accounts it filters, never a stacked overlay.
                          Nothing is stored: "unused" is recomputed from the vouchers on every rebuild, so this
@@ -21027,10 +21114,10 @@
                               <StackPanel Spacing="10" MinWidth="260">
                                 <TextBlock Text="View" FontWeight="SemiBold" FontSize="13"
                                            Foreground="{StaticResource BrandNavy}"/>
-                                <TextBlock Text="An unused ledger is one no voucher has ever been posted against and no other master names. The books are unchanged."
+                                <TextBlock Text="{Binding Explanation}"
                                            FontSize="11" Foreground="#8A8A8A" TextWrapping="Wrap"/>
 
-                                <RadioButton GroupName="ExceptionReportView" Content="All groups and ledgers"
+                                <RadioButton GroupName="ExceptionReportView" Content="{Binding AllCaption}"
                                              IsChecked="{Binding IsAllMasters, Mode=TwoWay}"
                                              Foreground="{StaticResource BrandNavy}"/>
                                 <RadioButton GroupName="ExceptionReportView" Content="Show Unused"

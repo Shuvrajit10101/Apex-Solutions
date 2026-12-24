@@ -98,6 +98,11 @@ public enum Screen
     // "Show Unused" view ("List of Ledgers (Unused)"). Same cascade-column shape as BasisOfValues above.
     ExceptionReports,
 
+    // Wave 20 qd (census 2.13) — the F2 period over the unused stock-item list, and the F10 "Other Master" column
+    // that says which master the Chart of Accounts lists.
+    ChartPeriod,
+    ChartOtherMasterMenu,
+
     ReportSortFilter,
     AddComparisonColumn,
     AutoColumns,
@@ -874,6 +879,9 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>The Ctrl+J "Exception Reports" panel view model, non-null only while that column is open over the
     /// Chart of Accounts (census row 2.13 — the derived "Show Unused" view).</summary>
     [ObservableProperty] private ExceptionReportsViewModel? _exceptionReports;
+
+    /// <summary>The F2 period panel, non-null only while that column is open over the unused stock-item list.</summary>
+    [ObservableProperty] private ChartPeriodViewModel? _chartPeriod;
 
     /// <summary>The Alt+F12 report Sort/Filter panel view model, non-null only while that view column is open (RQ-3).</summary>
     [ObservableProperty] private ReportSortFilterViewModel? _reportSortFilter;
@@ -3871,16 +3879,92 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (ExceptionReports is null) return;
         ExceptionReports.Apply();
 
-        // The tree's own heading changed with the filter ("List of Ledgers (Unused)"), so the shell's title must
-        // follow it — otherwise the operator lands back on a filtered pane still captioned "Chart of Accounts".
-        var caption = ChartOfAccounts?.Title;
         if (CurrentScreen == Screen.ExceptionReports) Back();
-        if (caption is { Length: > 0 } && CurrentScreen == Screen.ChartOfAccounts)
-        {
-            ScreenTitle = caption;
-            var column = Columns.LastOrDefault(c => c.Chart is not null);
-            if (column is not null) column.Title = caption;
-        }
+        SyncChartCaption();
+    }
+
+    /// <summary>The chart's own heading changes with its filter, its period and the master it lists ("List of Ledgers
+    /// (Unused)"), so the shell's title, the column's title and the F2 / F5 badges must follow it — otherwise the
+    /// operator lands back on a filtered pane still captioned "Chart of Accounts".</summary>
+    private void SyncChartCaption()
+    {
+        if (!IsChartOfAccountsScreen) return;
+        ScreenTitle = ChartOfAccounts!.Title;
+        if (Columns.LastOrDefault(c => c.Chart is not null) is { } column) column.Title = ChartOfAccounts.Title;
+        BuildButtonBar();
+    }
+
+    // ============================================= wave 20 qd (census 2.13): F10, F5, F2 and Spacebar on the chart
+
+    /// <summary>
+    /// <b>F10 (Other Master)</b> on the Chart of Accounts: <i>"To view Chart of Accounts for another master, press F10
+    /// (Other Master) &gt; select the master and press Enter"</i>
+    /// (help.tallysolutions.com/tally-prime/charts-of-accounts-tally/, read by content 2026-12-24). Everywhere else F10
+    /// stays Other Vouchers.
+    /// </summary>
+    public void OpenChartOtherMaster()
+    {
+        if (!IsChartOfAccountsScreen) return;
+
+        var column = new GatewayColumn("Other Master");
+        column.Add(MenuItemViewModel.Header("List of Masters"));
+        foreach (var (label, master) in new[]
+                 {
+                     ("Ledgers", ChartMasterKind.Ledgers), ("Groups", ChartMasterKind.Groups),
+                     ("Stock Items", ChartMasterKind.StockItems),
+                 })
+            column.Add(new MenuItemViewModel(label, () =>
+            {
+                PopMenuColumn(Screen.ChartOtherMasterMenu);
+                if (!IsChartOfAccountsScreen) return;
+                ChartOfAccounts!.MasterKind = master;
+                SyncChartCaption();
+            }, string.Empty, isSubItem: true, kind: MenuItemKind.Action));
+        PushMenuColumn(column, Screen.ChartOtherMasterMenu);
+    }
+
+    /// <summary>F5 on the Chart of Accounts — the vendor's Ledger View / Stock Item View, and back.</summary>
+    public void ToggleChartView()
+    {
+        if (!IsChartOfAccountsScreen) return;
+        ChartOfAccounts!.ToggleFlatView();
+        SyncChartCaption();
+    }
+
+    /// <summary>F2 (Period) on the unused stock-item list. See <see cref="ChartPeriodViewModel"/>.</summary>
+    public void OpenChartPeriod()
+    {
+        if (!IsChartOfAccountsScreen || !ChartOfAccounts!.SupportsPeriod) return;
+
+        var panel = new ChartPeriodViewModel(ChartOfAccounts);
+        ChartPeriod = panel;
+        Columns.Add(new GatewayColumn(panel.Title, panel));
+        ActiveColumnIndex = Columns.Count - 1;
+        CurrentScreen = Screen.ChartPeriod;
+        ScreenTitle = panel.Title;
+        SyncActiveColumn();
+        BuildButtonBar();
+    }
+
+    /// <summary>Enter / Ctrl+A / the Accept button on the period panel: applies it, then pops back onto the list. A
+    /// refused period keeps the panel open with its reason.</summary>
+    public void ApplyChartPeriod()
+    {
+        if (ChartPeriod is not { } panel || !panel.Accept()) return;
+        if (CurrentScreen == Screen.ChartPeriod) Back();
+        SyncChartCaption();
+    }
+
+    /// <summary>Spacebar on the Chart of Accounts — selects or clears the highlighted master for Alt+D. A head the
+    /// listed masters sit under is refused by name rather than by silence.</summary>
+    public void ToggleChartSelection()
+    {
+        if (!IsChartOfAccountsScreen || IsAcceptPromptOpen) return;
+        var chart = ChartOfAccounts!;
+        if (chart.ToggleSelectHighlighted()) return;
+        if (chart.HighlightedRow is { } row)
+            RaiseLifecycleNotice($"'{row.Name}' cannot be selected: Spacebar selects {chart.PluralNoun} on this list."
+                + (chart.MasterKind == ChartMasterKind.Ledgers ? " Press F10 and choose Groups to select groups." : ""));
     }
 
     /// <summary>
@@ -5831,8 +5915,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (CurrentScreen == Screen.InventoryVoucherDetail && InventoryVoucherDetail is { } ivd)
             return ivd.BuildExportPanel(ExportDefaultFolder(), System.DateTime.Now);
 
-        // Chart of Accounts keeps its bespoke tree projector (indented names + a group's nature).
-        if (CurrentScreen == Screen.ChartOfAccounts && ChartOfAccounts is { } coa)
+        // Chart of Accounts keeps its bespoke tree projector (indented names + a group's nature). The Stock Items chart
+        // (wave 20 qd) has other columns, so it takes the generic path below.
+        if (CurrentScreen == Screen.ChartOfAccounts
+            && ChartOfAccounts is { MasterKind: not ChartMasterKind.StockItems } coa)
             return new ExportViewModel(coa.Title,
                 () => MasterListTabularProjector.ProjectChartOfAccounts(coa),
                 projectPrint: null, ExportDefaultFolder(), System.DateTime.Now, writeBytes: null);
@@ -7951,6 +8037,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (row.LedgerId is { } ledgerId) ShowLedgerAlter(ledgerId);
         else if (row.GroupId is { } groupId) ShowAccountGroupAlter(groupId);
+        else if (row.StockItemId is { } itemId) ShowStockItemAlter(itemId);
+        else if (row.StockGroupId is { } stockGroupId) ShowStockGroupAlter(stockGroupId);
     }
 
     public void ShowLedgerAlter(Guid ledgerId)
@@ -10573,6 +10661,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         BasisOfValues = null;
         AgeingCriteria = null;
         ExceptionReports = null;
+        ChartPeriod = null;
         ReportSortFilter = null;
         AddComparisonColumn = null;
         AutoColumns = null;
@@ -11057,6 +11146,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     {
         None, Voucher, Ledger, Group, StockItem, PayrollMaster, Company, InventoryVoucher,
 
+        /// <summary>Census 2.13 (wave 20 qd) — the Spacebar-selected masters of the Chart of Accounts. Its subject is a
+        /// LIST (<c>_pendingDeleteIds</c>), so it is its own kind rather than a widening of the single-master three.</summary>
+        ChartSelection,
+
         /// <summary>Census 3.11 — EVERY dated version of the price list for one (level, item) pair, as against
         /// <see cref="PayrollMaster"/>, which on that screen withdraws the ONE highlighted version. The two are
         /// different acts on the same screen and must be different armed kinds, or the confirmation the operator
@@ -11408,6 +11501,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// disagree about which master the highlight means.</summary>
     private bool RequestDeleteChartRow()
     {
+        // Spacebar-selected masters are what Alt+D deletes; with none selected it is the highlighted one.
+        if (ChartOfAccounts?.SelectedRows is { Count: > 0 } selected) return RequestDeleteSelectedChartMasters(selected);
         if (ChartOfAccounts?.HighlightedRow is not { } row) return false;
 
         if (row.LedgerId is { } ledgerId && Company!.FindLedger(ledgerId) is { } ledger)
@@ -11424,7 +11519,97 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 $"Delete group '{group.Name}'? This cannot be undone. (Y/N)");
         }
 
+        // The Stock Items chart (wave 20 qd).
+        if (row.StockItemId is { } itemId && Company!.FindStockItem(itemId) is { } item)
+        {
+            if (!GuardsAllowDeletion(() => MasterDeletionRules.EnsureStockItemDeletable(Company, item))) return false;
+            return Arm(DeletionTarget.StockItem, itemId,
+                $"Delete stock item '{item.Name}'? This cannot be undone. (Y/N)");
+        }
+
+        if (row.StockGroupId is not null)
+            RaiseLifecycleNotice($"'{row.Name}' is a stock group. Delete it from the Stock Group master.");
         return false;
+    }
+
+    /// <summary>The ids an armed bulk deletion will remove, frozen when the question went up: what the operator read is
+    /// what "Y" deletes.</summary>
+    private IReadOnlyList<Guid> _pendingDeleteIds = Array.Empty<Guid>();
+
+    /// <summary>
+    /// Alt+D over Spacebar-selected masters (census 2.13): <i>"select one or more ledgers using Spacebar and press Alt+D
+    /// (Delete). Press Y to accept deletion."</i>
+    ///
+    /// <para><b>All or nothing (OURS, IV-651).</b> The vendor does not say what happens when one selected master cannot
+    /// be deleted. Every guard is asked before the question goes up, each refused master is named, and nothing is
+    /// deleted: a batch that silently skipped some would leave the operator to find out which.</para>
+    /// </summary>
+    private bool RequestDeleteSelectedChartMasters(IReadOnlyList<ChartRow> selected)
+    {
+        var chart = ChartOfAccounts!;
+        var refused = new List<(string Name, string Reason)>();
+        foreach (var row in selected)
+            if (ChartMasterRefusal(row.MasterId!.Value) is { } reason)
+                refused.Add((row.Name, reason));
+
+        if (refused.Count > 0)
+        {
+            var reasons = refused.Count <= 3
+                ? string.Join(" ", refused.Select(r => r.Reason))
+                : $"Cannot delete {refused.Count} of the {selected.Count} selected {chart.PluralNoun} — predefined or "
+                  + $"in use: {string.Join(", ", refused.Take(10).Select(r => $"'{r.Name}'"))}"
+                  + (refused.Count > 10 ? $" and {refused.Count - 10} more." : ".");
+            RaiseLifecycleNotice(selected.Count == 1
+                ? reasons
+                : $"{reasons} Nothing was deleted. Clear the selection on it with Spacebar and press Alt+D again.");
+            return false;
+        }
+
+        _pendingDeleteIds = selected.Select(r => r.MasterId!.Value).ToList();
+        var names = string.Join(", ", selected.Select(r => $"'{r.Name}'"));
+        var prompt = selected.Count == 1
+            ? $"Delete {chart.SingularNoun} {names}? This cannot be undone. (Y/N)"
+            // The question first and the names last: the confirmation bar is one trimmed line, and every one of these
+            // rows carries a tick on the list behind it.
+            : $"Delete the {selected.Count} selected {chart.PluralNoun}? This cannot be undone. (Y/N)  {names}";
+        return Arm(DeletionTarget.ChartSelection, Guid.Empty, prompt);
+    }
+
+    /// <summary>Why the master with this id cannot be deleted, or <c>null</c> when it can. Resolved on the live company
+    /// by id, whichever of the three chart masters it is.</summary>
+    private string? ChartMasterRefusal(Guid id)
+    {
+        try
+        {
+            if (Company!.FindLedger(id) is { } ledger) MasterDeletionRules.EnsureLedgerDeletable(Company, ledger);
+            else if (Company.FindStockItem(id) is { } item) MasterDeletionRules.EnsureStockItemDeletable(Company, item);
+            else if ((Company.FindGroup(id) ?? Company.ProfitAndLossHead) is { } group && group.Id == id)
+                MasterDeletionRules.EnsureGroupDeletable(Company, group);
+            else return "That master no longer exists.";
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Removes every armed master, after re-asking every guard. Returns the "what" of the deleted notice.</summary>
+    private string DeleteChartSelection(IReadOnlyList<Guid> ids)
+    {
+        foreach (var id in ids)
+            if (ChartMasterRefusal(id) is { } reason) throw new InvalidOperationException(reason);
+
+        var names = new List<string>(ids.Count);
+        foreach (var id in ids)
+        {
+            if (Company!.FindLedger(id) is { } ledger) { names.Add(ledger.Name); Company.RemoveLedger(ledger); }
+            else if (Company.FindStockItem(id) is { } item) { names.Add(item.Name); Company.RemoveStockItem(item); }
+            else if (Company.FindGroup(id) is { } group) { names.Add(group.Name); Company.RemoveGroup(group); }
+        }
+
+        var noun = names.Count == 1 ? ChartOfAccounts!.SingularNoun : $"{names.Count} {ChartOfAccounts!.PluralNoun}";
+        return $"{Capitalise(noun)} {string.Join(", ", names.Select(n => $"'{n}'"))}";
     }
 
     /// <summary>Arms the confirmation for the Stock Item master's highlighted existing-item row — the same row
@@ -11562,7 +11747,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// row, so the book on screen is AHEAD of the file. That is reported as a named failure telling the operator to
     /// re-open the company; it is not silently swallowed, and it is not claimed to be handled.</para>
     /// </summary>
-    private void PerformPendingDeletion(DeletionTarget kind, Guid id, Guid priceListItemId = default)
+    private void PerformPendingDeletion(
+        DeletionTarget kind, Guid id, Guid priceListItemId = default, IReadOnlyList<Guid>? chartIds = null)
     {
         if (Company is null) return;
 
@@ -11623,6 +11809,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                     what = $"Ledger '{ledger.Name}'";
                     MasterDeletionRules.EnsureLedgerDeletable(Company, ledger);
                     Company.RemoveLedger(ledger);
+                    break;
+
+                case DeletionTarget.ChartSelection:
+                    if (ChartOfAccounts is null || chartIds is not { Count: > 0 }) return;
+                    what = DeleteChartSelection(chartIds);
                     break;
 
                 case DeletionTarget.Group:
@@ -11790,9 +11981,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 break;
             case DeletionTarget.Ledger:
             case DeletionTarget.Group:
+            case DeletionTarget.ChartSelection:
                 ChartOfAccounts?.Refresh();
                 break;
             case DeletionTarget.StockItem:
+                ChartOfAccounts?.Refresh();   // the Stock Items chart deletes one too (wave 20 qd)
                 StockItemMaster?.ReloadExistingItems();
                 break;
             case DeletionTarget.PayrollMaster:
@@ -12518,6 +12711,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // Census 3.11 — the armed key's SECOND half for a whole-price-list delete, read here with the first
         // because ResetMasterAcceptPrompt below clears both before the action runs.
         var pendingDeletePriceListItem = _pendingDeletePriceListItemId;
+        var pendingDeleteIds = _pendingDeleteIds;   // wave 20 qd — the bulk deletion's frozen list, same reason
         // Census 4.17 — the third armed action, read with the other two and torn down with them below.
         var pendingConvert = _pendingConvertMemorandumId;
         // Census 4.17 clause (1) — the operator's CHOSEN type and amount travel with the armed id.
@@ -12547,7 +12741,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
 
         if (pendingDeleteKind != DeletionTarget.None)
         {
-            PerformPendingDeletion(pendingDeleteKind, pendingDeleteId, pendingDeletePriceListItem);
+            PerformPendingDeletion(pendingDeleteKind, pendingDeleteId, pendingDeletePriceListItem, pendingDeleteIds);
             return true;
         }
 
@@ -12625,6 +12819,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         _pendingDeleteId = Guid.Empty;
         // Census 3.11 — the pair's second half, cleared with the first for the same paired-state hygiene.
         _pendingDeletePriceListItemId = Guid.Empty;
+        _pendingDeleteIds = Array.Empty<Guid>();
         // Census 4.17 — and so is the armed CONVERSION, for the reason the two lines above give with a destructive
         // verb behind them. An armed conversion that outlived its prompt would let a plain "Y" on the next
         // unrelated Accept confirmation, anywhere in the app, post a memorandum onto the real books.
@@ -14348,6 +14543,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// </summary>
     private void StepActive(int direction)
     {
+        // Wave 20 qd (census 2.13): Up / Down on the Ctrl+J panel move between its two views.
+        if (CurrentScreen == Screen.ExceptionReports && ExceptionReports is { } exceptions)
+        {
+            exceptions.Step();
+            return;
+        }
+
         // Census 3.9: on the Copy BoM Details screen the arrows change the active field's value.
         if (CurrentScreen == Screen.CopyBomDetails && CopyBomDetails is { } copyBom)
         {
@@ -14664,6 +14866,13 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             // the creation form pre-filled, exactly as Tally does it.
             case Screen.ChartOfAccounts:
                 AlterHighlightedChartRow();
+                return;
+            // Wave 20 qd (census 2.13): the vendor's "Show Unused and press Enter", and Enter on the F2 period.
+            case Screen.ExceptionReports:
+                ApplyExceptionReports();
+                return;
+            case Screen.ChartPeriod:
+                ApplyChartPeriod();
                 return;
             case Screen.LedgerMaster:
                 if (LedgerMaster is { IsAltering: true }) LedgerMaster.Alter();
@@ -16411,7 +16620,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         ButtonBar.Add(new ButtonBarItem("F1", "Help", OpenAppSettings, CanOpenAppSettings));
         // F2 — Date. On an entry screen this now SETS the working date (caret into the date field, keyboard-only);
         // elsewhere it reports the current date. It used to unconditionally print the never-updated FY-start.
-        ButtonBar.Add(new ButtonBarItem("F2", "Date", SetWorkingDate));
+        // Wave 20 qd — on the unused stock-item list F2 is the vendor's "F2 (Period)". ONE F2 row, as for F5 below.
+        if (IsChartOfAccountsScreen && ChartOfAccounts!.SupportsPeriod)
+            ButtonBar.Add(new ButtonBarItem("F2", "Period", OpenChartPeriod));
+        else
+            ButtonBar.Add(new ButtonBarItem("F2", "Date", SetWorkingDate));
         // F3 is CONTEXT-SENSITIVE and exactly ONE row is emitted, for the mechanical reason the F4 and F6
         // branches below state: the shell's Fire()/hint lookup takes the FIRST key match, so a second F3 row
         // would shadow this one and the badge would fire the wrong handler.
@@ -16467,6 +16680,10 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             ButtonBar.Add(new ButtonBarItem("F5", "Ledger-wise", () => SetGroupOutstandingsLevel(false), IsLiveReportPage));
             ButtonBar.Add(new ButtonBarItem("Ctrl+F8", "Bill-wise", () => SetGroupOutstandingsLevel(true), IsLiveReportPage));
         }
+        // Wave 20 qd — F5 (Ledger View) / F5 (Stock Item View) on the Chart of Accounts, the vendor's own key there.
+        else if (IsChartOfAccountsScreen)
+            ButtonBar.Add(new ButtonBarItem("F5", ChartOfAccounts!.FlatViewCaption, ToggleChartView,
+                ChartOfAccounts.SupportsFlatView));
         else
             ButtonBar.Add(new ButtonBarItem("F5", "Payment", () => OpenVoucherFromTypeKey(VoucherBaseType.Payment), hasCompany));
         // F6 is CONTEXT-SENSITIVE, and exactly ONE row is emitted — the shell's Fire()/hint lookup takes the
@@ -16662,6 +16879,14 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         else
             ButtonBar.Add(new ButtonBarItem("Ctrl+J", "Exception Reports", OpenExceptionReports,
                 IsChartOfAccountsScreen));
+        // Wave 20 qd (census 2.12, 2.13) — the chart's own keys, shown only where they act.
+        if (IsChartOfAccountsScreen)
+        {
+            ButtonBar.Add(new ButtonBarItem("F10", "Other Master", OpenChartOtherMaster));
+            ButtonBar.Add(new ButtonBarItem("Alt+H", "Multi Masters", OpenMultiMasters));
+            ButtonBar.Add(new ButtonBarItem("Space", "Select", ToggleChartSelection));
+            ButtonBar.Add(new ButtonBarItem("Alt+D", "Delete", () => RequestDeleteHighlighted()));
+        }
         // NOTE ON Ctrl+B (updated by W2-13a): Ctrl+B was the Bill-Settlement badge until Phase 10.11 S2 (register
         // row IV-5) removed the binding, and this note used to say there was deliberately no Ctrl+B row at all.
         // The chord now carries the verb the reference product puts on it — Basis of Values — and its row is
