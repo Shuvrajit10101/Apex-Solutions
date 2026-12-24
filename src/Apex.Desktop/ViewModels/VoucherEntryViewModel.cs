@@ -5495,6 +5495,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         // T2-213: every figure the engine stamps is judged on the POSTED voucher, re-opened untouched under today's masters.
         // If those masters still give what was posted, anything else on the replacement is the operator's own edit.
+        // T2-227 (wave 19, track pb; IV-591): a branch voucher the older rule taxed by the FIRST registration's State is
+        // refused naming the branch registration, ahead of the generic "a master moved" sentence it would otherwise get.
+        if (BranchIgstExceptions.AlterationRefusal(_company, existing) is { } olderRule)
+        {
+            Message = olderRule;
+            return false;
+        }
         if ((ReopenAsPosted(existing, out var asPosted)
              ?? EngineTaxDriftRefusal(existing, () => asPosted.ReDerivedTaxOnPostedRows(existing))
              ?? TcsDriftRefusal(existing, built.EntryLines, asPosted)) is { } driftRefusal)
@@ -5669,6 +5676,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         if (BuildAccountingInvoice() is not { } built) return false;
 
+        // T2-227: as on the item invoice — the older rule's branch voucher is refused naming its registration.
+        if (BranchIgstExceptions.AlterationRefusal(_company, existing) is { } olderRule)
+        {
+            Message = olderRule;
+            return false;
+        }
+
         VoucherAlterationDerivedLegs.Inversion? inverted = null;
         if (((IsPurchaseInvoice
                 ? VoucherAlterationDerivedLegs.InvertAccountingInvoice(_company, existing, out inverted) : null)
@@ -5761,7 +5775,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 || !TryAddServiceTaxable(ledger, leg.Amount, taxable)) return null;
         }
         return _gst.ComputeInvoiceTax(
-            taxable, _gst.IsInterState(SelectedParty?.Ledger?.PartyGst?.StateCode, _gstRegistrationId), GstDirection);
+            taxable, _gst.IsInterState(SelectedParty?.Ledger?.PartyGst, _gstRegistrationId), GstDirection);   // T2-226
     }
 
     /// <summary>
@@ -7306,9 +7320,9 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
     /// <summary>The outcome of computing GST over the current complete item lines (for both display and posting).</summary>
     private readonly record struct ItemInvoiceGst(
-        GstService.InvoiceTax Tax, bool InterState, StockItem? UnresolvedItem)
+        GstService.InvoiceTax Tax, bool InterState, StockItem? UnresolvedItem, DomainLedger? UnresolvedLedger = null)
     {
-        public bool HasUnresolved => UnresolvedItem is not null;
+        public bool HasUnresolved => UnresolvedItem is not null || UnresolvedLedger is not null;
     }
 
     /// <summary>
@@ -7328,8 +7342,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // fallback moves with it. GstAnchorLedger states the rule and why a multi-ledger class deliberately has no
         // anchor rather than an arbitrary one. Without a class this IS SelectedStockLedger (ER-13).
         var valueLedger = GstAnchorLedger;
-        var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
+        // T2-226: the party form of the rule, so a party typed SEZ is inter-State (IGST Act s.7(5)(b)).
+        var interState = _gst.IsInterState(SelectedParty?.Ledger?.PartyGst, _gstRegistrationId);
 
         var taxable = new List<GstService.TaxableLine>();
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
@@ -7355,6 +7369,23 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             // byte-identical when off). Specific/RSP cess needs the billed quantity; ad-valorem uses the value.
             var cess = _gst.ResolveCess(l.SelectedItem, valueLedger, Date, l.ParsedBilledQuantity);
             taxable.Add(new GstService.TaxableLine(lineValue, res.RateBasisPoints, cess));
+        }
+
+        // 🔴 T2-223 (wave 19, track pb; IV-588) — THE CLASS'S CHARGES ARE SUPPLIES TOO. A voucher class's Additional
+        // Accounting Entry (freight, packing) on a ledger enabled for GST is taxed at that ledger's own rate, in the SAME
+        // engine call as the goods, so a same-rate charge joins the goods' group and another rate has its own. Vendor:
+        // "Use additional ledgers when you need to record items such as discounts or freight charges and calculate GST and
+        // TCS on them" and "Ensure that these ledgers are enabled for GST and TCS applicability"
+        // (help.tallysolutions.com/tcs-transactions-tally/, last updated November 18, 2026). Before this, keyed on the
+        // real window, 3 Pumps at 411.37 with 37.05 of class freight at 18% posted IGST 222.14 on the goods alone.
+        // The rule for one charge is the Accounting Invoice's (TryAddServiceTaxable); a ledger with NO GST block of its
+        // own was not enabled and stays untaxed, as before. The round-off entry is not here: it is computed after the
+        // tax (BuildItemInvoice) so the invoice it rounds already carries this tax. No class ⇒ nothing added (ER-13).
+        foreach (var leg in ClassChargeLegsOnScreen())
+        {
+            if (_company.FindLedger(leg.LedgerId) is not { SalesPurchaseGst: not null } chargeLedger) continue;
+            if (!TryAddServiceTaxable(chargeLedger, leg.Amount, taxable))
+                return new ItemInvoiceGst(EmptyInvoiceTax(), interState, UnresolvedItem: null, UnresolvedLedger: chargeLedger);
         }
 
         // Census 4.7/4.8: `reverseSides` on a return note puts every tax leg on the opposite side while keeping the
@@ -7390,8 +7421,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!IsGstInvoice) return EmptyInvoiceTax();
 
         var valueLedger = SelectedStockLedger;
-        var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
+        // T2-226: the party form of the rule, so a party typed SEZ is inter-State (IGST Act s.7(5)(b)).
+        var interState = _gst.IsInterState(SelectedParty?.Ledger?.PartyGst, _gstRegistrationId);
 
         var taxable = new List<GstService.TaxableLine>(existing.InventoryLines.Count);
         foreach (var posted in existing.InventoryLines)
@@ -7576,8 +7607,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     {
         if (!IsAccountingGstInvoice) return null;
 
-        var partyState = SelectedParty?.Ledger?.PartyGst?.StateCode;
-        var interState = _gst.IsInterState(partyState, _gstRegistrationId);
+        // T2-226: the party form of the rule, so a party typed SEZ is inter-State (IGST Act s.7(5)(b)).
+        var interState = _gst.IsInterState(SelectedParty?.Ledger?.PartyGst, _gstRegistrationId);
         var reverseCharge = FiringReverseChargeLedgerIds();
 
         var taxable = new List<GstService.TaxableLine>();
@@ -8112,7 +8143,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (SelectedParty?.Ledger is not { CollecteeType: not null } collectee) return null;
 
         var salesLedger = SelectedStockLedger;
-        var interState = _gst.IsInterState(collectee.PartyGst?.StateCode, _gstRegistrationId);
+        var interState = _gst.IsInterState(collectee.PartyGst, _gstRegistrationId);   // T2-226: the party type too
 
         // Group the complete, positively-rated item lines by their resolved, date-selectable §206C nature.
         var order = new List<NatureOfGoods>();
@@ -8743,6 +8774,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 Message = $"Cannot accept: {ex.Message}";
                 return null;
             }
+            if (gst.UnresolvedLedger is { } unratedCharge)
+            {
+                // T2-223: a class charge on a GST-enabled ledger that names no rate at any level.
+                Message = $"Ledger '{unratedCharge.Name}' (an additional entry of the voucher class) is taxable but no "
+                        + "GST rate is set on the ledger, its group, or the company. Set a rate before accepting.";
+                return null;
+            }
             if (gst.HasUnresolved)
             {
                 Message = $"Item '{gst.UnresolvedItem!.Name}' is taxable but no GST rate is set on the item, " +
@@ -8781,6 +8819,18 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         if (classLegs is { } cls)
         {
+            // T2-223: the charge legs taxed above (ComputeItemInvoiceGst, over the screen's lines) must be the legs that
+            // post (over the built lines), or a charge would post with another charge's tax. Both read
+            // VoucherClassPosting.ChargeLegs over the same quantity, so this never fires on a sound screen; it is the
+            // refusal, by name, if the two ever part.
+            var taxedCharges = ClassChargeLegsOnScreen();
+            if (cls.AdditionalLegs.Count < taxedCharges.Count
+                || !cls.AdditionalLegs.Take(taxedCharges.Count).SequenceEqual(taxedCharges))
+            {
+                Message = "The voucher class's additional entries no longer match the quantities they were taxed on. "
+                        + "Re-key the item lines and accept again.";
+                return null;
+            }
             var classAdditional = cls.AdditionalLegs.Sum(l => l.Amount.Amount);
             partyAmount = new Money(partyAmount.Amount + classAdditional);
         }

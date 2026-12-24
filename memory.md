@@ -3422,3 +3422,18 @@ refuses invoice views, Single Entry, F3; holds 4.17); `T2-229` LOW (`IV-560` TCS
 **▶ NEXT.** Wave 19: `T2-222` and `T2-223` first (HIGH), then `T2-224`..`T2-226` (filed GST figures; read the law for
 `T2-226` before building). Cheapest row move: `T2-228` with `T2-215` (one clause holds 4.17). **v76 is the next free
 migration.** Evidence: `Apex-Review-Artifacts/w18land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-22 — WAVE 19 TRACK `pb` (builder): GST POSTING SIDE — T2-223, T2-226, T2-227 (branch `claude/apex-pb-posting-tax-heads`, no schema)
+
+**▶ T2-223 MEASURED BY KEYS FIRST, on base `1a866c0e`** (`Apex-Review-Artifacts/w19/pb/T2-223-keyed-measurement-on-1a866c0e.txt`):
+an item invoice under a voucher class whose additional entry posts Freight (SAC 996511, 18%) posted the freight with NO
+tax (party 1,493.30, IGST 222.14 on the goods alone). **6.5's note says such a keyed confirmation demotes the row; the
+fix is in the same branch, so A12 decides.** Built: `VoucherClassPosting.ChargeLegs` (pass 1 of `Compute`, public); the
+item screen taxes each charge leg on a GST-enabled ledger in the same engine call as the goods; the round-off is still
+computed last, on the taxed invoice; the item print lists a service ledger as a row (no more footing refusal). IV-588,
+IV-589. **T2-226:** IGST Act s.7(5)(b) read by content on taxinformation.cbic.gov.in; `RoutingOf(Company,
+PartyGstDetails?, Guid?)` makes a party typed SEZ inter-State; every posting site and `RoutingOf(voucher)` use it. IV-590.
+**T2-227:** `BranchIgstExceptions` (Exception Reports > Branch Vouchers Taxed as Inter-State) and an alteration refusal
+naming the branch registration. IV-591. Residuals IV-592. Tests: `VoucherClassLedgerGstTests`,
+`SezRoutingAndBranchExceptionTests`; mutations M1-M6 (`Apex-Review-Artifacts/w19/pb/mutations.log`) each redden.
+Report: `Apex-Review-Artifacts/w19-build-pb.json`. Census untouched (A12 grades).
