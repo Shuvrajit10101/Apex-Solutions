@@ -69,6 +69,11 @@ public sealed partial class PriceLevelsViewModel : ViewModelBase, IMasterListExp
     /// <summary>The column caption — "Price Level Alteration" while altering, else "Price Level Creation".</summary>
     public string Caption => IsAltering ? "Price Level Alteration" : "Price Level Creation";
 
+    /// <summary>The commit button's label, naming the verb Ctrl+A will run. Bound, never a literal: the screen used
+    /// to say "Create (Ctrl+A)" while it was renaming a level (census 3.10, the label half of T2-105). The two
+    /// strings are the ones every sibling master uses (<see cref="CostCategoryMasterViewModel.CommitLabel"/>).</summary>
+    public string CommitLabel => IsAltering ? "Save (Ctrl+A)" : "Create (Ctrl+A)";
+
     /// <summary>
     /// Opens this screen over an EXISTING price level, for a rename (census 3.10, W33 C3). Returns <c>null</c> if
     /// the id does not resolve. Mirrors <c>StockCategoryMasterViewModel.ForAlter</c> verbatim.
@@ -95,6 +100,7 @@ public sealed partial class PriceLevelsViewModel : ViewModelBase, IMasterListExp
         vm.Name = level.Name;
         vm.OnPropertyChanged(nameof(IsAltering));
         vm.OnPropertyChanged(nameof(Caption));
+        vm.OnPropertyChanged(nameof(CommitLabel));
         return vm;
     }
 

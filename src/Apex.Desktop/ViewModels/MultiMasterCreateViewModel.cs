@@ -54,6 +54,15 @@ public enum MultiMasterKind
 
     /// <summary>Multi Cost Centre Creation — Name · Category. The header is "Under Category".</summary>
     CostCentre,
+
+    /// <summary>
+    /// Multi Cost Category Creation (wave 20 qd, IV-648) — Name · Allocate Revenue Items · Allocate Non-Revenue
+    /// Items, the three fields the vendor's own single screen carries (<c>help.tallysolutions.com/cost-categories/</c>,
+    /// read by content 2026-12-24). A cost category sits under nothing, so this grid has no parent column and no
+    /// header field. The vendor's multi-master list ends "and so on" and names no cost category, so offering the
+    /// family is ours.
+    /// </summary>
+    CostCategory,
 }
 
 /// <summary>
@@ -147,6 +156,12 @@ public sealed partial class MultiMasterRowViewModel : ViewModelBase
     /// <summary>True only on the stock-item CREATE grid — mirrors the owner's <c>ShowsOpeningQuantity</c>.</summary>
     public bool ShowsOpeningQuantity { get; init; }
 
+    /// <summary>False only on the cost-category grid — mirrors the owner's <c>ShowsUnder</c>.</summary>
+    public bool ShowsUnder { get; init; } = true;
+
+    /// <summary>True only on the cost-category grid — mirrors the owner's <c>ShowsAllocationFlags</c>.</summary>
+    public bool ShowsAllocationFlags { get; init; }
+
     /// <summary>
     /// 🔴 The <b>stable Guid of the master this row is ALTERING</b>, or <see cref="Guid.Empty"/> on a create row.
     /// This field is what makes the alteration an alteration: every write in
@@ -176,6 +191,12 @@ public sealed partial class MultiMasterRowViewModel : ViewModelBase
     /// <summary>The opening side as it was LOADED.</summary>
     public bool OriginalOpeningIsCredit { get; init; }
 
+    /// <summary>"Allocate Revenue Items" as it was LOADED (cost-category grid).</summary>
+    public bool OriginalAllocateRevenue { get; init; } = true;
+
+    /// <summary>"Allocate Non-Revenue Items" as it was LOADED (cost-category grid).</summary>
+    public bool OriginalAllocateNonRevenue { get; init; }
+
     /// <summary>
     /// True while this row's own Under is the one that counts. On Create that is while the header names "All
     /// Items"; on Alter it is always true, because the header there is a filter and the row's parent is one of the
@@ -203,6 +224,12 @@ public sealed partial class MultiMasterRowViewModel : ViewModelBase
     /// Defaulted from the chosen group's nature exactly as the single-ledger master defaults it.
     /// </summary>
     [ObservableProperty] private bool _openingIsCredit;
+
+    /// <summary>"Allocate Revenue Items" — cost-category grid only. On by default, as on the single screen.</summary>
+    [ObservableProperty] private bool _allocateRevenue = true;
+
+    /// <summary>"Allocate Non-Revenue Items" — cost-category grid only. Off by default, as on the single screen.</summary>
+    [ObservableProperty] private bool _allocateNonRevenue;
 
     /// <summary>The stock item's base unit. Required on the stock-item CREATE grid; never altered (see below).</summary>
     [ObservableProperty] private MultiMasterUnitOption? _unit;
@@ -251,7 +278,8 @@ public sealed partial class MultiMasterRowViewModel : ViewModelBase
         && string.IsNullOrWhiteSpace(OpeningQuantityText)
         && string.IsNullOrWhiteSpace(OpeningRateText)
         && Under is null
-        && Unit is null;
+        && Unit is null
+        && AllocateRevenue && !AllocateNonRevenue;
 
     /// <summary>
     /// True when an ALTERATION row differs from what was loaded. The alter arm writes only these rows, so
@@ -264,7 +292,9 @@ public sealed partial class MultiMasterRowViewModel : ViewModelBase
             || (Under?.Id ?? Guid.Empty) != OriginalUnderId
             || !string.Equals((OpeningBalanceText ?? string.Empty).Trim(),
                               OriginalOpeningBalanceText, StringComparison.Ordinal)
-            || OpeningIsCredit != OriginalOpeningIsCredit);
+            || OpeningIsCredit != OriginalOpeningIsCredit
+            || AllocateRevenue != OriginalAllocateRevenue
+            || AllocateNonRevenue != OriginalAllocateNonRevenue);
 }
 
 /// <summary>
@@ -368,6 +398,7 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
         MultiMasterKind.AccountGroup => IsAltering ? "Multi Group Alteration" : "Multi Group Creation",
         MultiMasterKind.StockItem => IsAltering ? "Multi Stock Item Alteration" : "Multi Stock Item Creation",
         MultiMasterKind.Godown => IsAltering ? "Multi Godown Alteration" : "Multi Godown Creation",
+        MultiMasterKind.CostCategory => IsAltering ? "Multi Cost Category Alteration" : "Multi Cost Category Creation",
         _ => IsAltering ? "Multi Cost Centre Alteration" : "Multi Cost Centre Creation",
     };
 
@@ -385,11 +416,18 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
         MultiMasterKind.AccountGroup => "Name of Group",
         MultiMasterKind.StockItem => "Name of Item",
         MultiMasterKind.Godown => "Name",                 // the vendor's word on the godowns page
+        MultiMasterKind.CostCategory => "Name of Cost Category",
         _ => "Name of Cost Centre",
     };
 
-    /// <summary>The parent column's heading. "Under" everywhere but the cost grid, whose parent IS the category.</summary>
-    public string UnderColumnHeader => Kind == MultiMasterKind.CostCentre ? "Category" : "Under";
+    /// <summary>The third column's heading: "Under", but "Category" on the cost-centre grid, whose parent IS the
+    /// category, and the first allocation flag on the cost-category grid, which has no parent.</summary>
+    public string UnderColumnHeader => Kind switch
+    {
+        MultiMasterKind.CostCentre => "Category",
+        MultiMasterKind.CostCategory => "Allocate Revenue Items",
+        _ => "Under",
+    };
 
     /// <summary>The header field's label — the vendor's "Under Group" / "Under Godown", and ours for the cost grid.</summary>
     public string UnderHeaderLabel => Kind switch
@@ -403,6 +441,13 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
     public string UnderHeaderHint => IsAltering
         ? $"Pick a {ParentNoun} to load only its {PluralNoun}, or leave \"All Items\" to load them all."
         : $"Pick a {ParentNoun} to put every row under it, or leave \"All Items\" to choose per row.";
+
+    /// <summary>False only for the cost-category grid: a cost category sits under nothing, so neither the header
+    /// "Under …" field nor the row's parent picker exists there.</summary>
+    public bool ShowsUnder => Kind != MultiMasterKind.CostCategory;
+
+    /// <summary>True only for the cost-category grid — the two allocation flags of the single screen.</summary>
+    public bool ShowsAllocationFlags => Kind == MultiMasterKind.CostCategory;
 
     /// <summary>True only for the ledger grid — a group, godown, item or cost centre has no opening balance.</summary>
     public bool ShowsOpeningBalance => Kind == MultiMasterKind.Ledger;
@@ -507,6 +552,7 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
         MultiMasterKind.AccountGroup => "groups",
         MultiMasterKind.StockItem => "stock items",
         MultiMasterKind.Godown => "godowns",
+        MultiMasterKind.CostCategory => "cost categories",
         _ => "cost centres",
     };
 
@@ -517,6 +563,7 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
         MultiMasterKind.AccountGroup => "group",
         MultiMasterKind.StockItem => "stock item",
         MultiMasterKind.Godown => "godown",
+        MultiMasterKind.CostCategory => "cost category",
         _ => "cost centre",
     };
 
@@ -627,6 +674,7 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
             _company.StockGroups.Select(g => new MultiMasterParent(g.Id, g.Name)),
         MultiMasterKind.Godown =>
             _company.Godowns.Select(g => new MultiMasterParent(g.Id, g.Name)),
+        MultiMasterKind.CostCategory => Enumerable.Empty<MultiMasterParent>(),   // it sits under nothing
         _ => _company.CostCategories.Select(c => new MultiMasterParent(c.Id, c.Name)),
     };
 
@@ -660,6 +708,8 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
             ShowsOpeningBalance = ShowsOpeningBalance,
             ShowsUnits = ShowsUnits,
             ShowsOpeningQuantity = ShowsOpeningQuantity,
+            ShowsUnder = ShowsUnder,
+            ShowsAllocationFlags = ShowsAllocationFlags,
             Number = Rows.Count + 1,
             UnderIsEditable = IsAllItems,
             OpeningIsCredit = DefaultsToCredit(SelectedUnderGroup?.Parent),
@@ -693,6 +743,8 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                 ShowsOpeningBalance = ShowsOpeningBalance,
                 ShowsUnits = ShowsUnits,
                 ShowsOpeningQuantity = ShowsOpeningQuantity,
+                ShowsUnder = ShowsUnder,
+                ShowsAllocationFlags = ShowsAllocationFlags,
                 Number = ++n,
                 UnderIsEditable = true,   // the parent is one of the things an alteration changes
                 ExistingId = seed.Id,
@@ -700,6 +752,10 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                 OriginalUnderId = seed.UnderId ?? Guid.Empty,
                 OriginalOpeningBalanceText = seed.OpeningText,
                 OriginalOpeningIsCredit = seed.OpeningIsCredit,
+                OriginalAllocateRevenue = seed.AllocateRevenue,
+                OriginalAllocateNonRevenue = seed.AllocateNonRevenue,
+                AllocateRevenue = seed.AllocateRevenue,
+                AllocateNonRevenue = seed.AllocateNonRevenue,
                 Name = seed.Name,
                 // A null parent resolves to the Primary sentinel where one is offered (godowns). Where it is not,
                 // EnumerateExisting has already excluded any master whose parent this picker cannot represent, so
@@ -722,7 +778,8 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
 
     /// <summary>One existing master, flattened to exactly the fields a grid row shows.</summary>
     private sealed record ExistingSeed(
-        Guid Id, string Name, Guid? UnderId, string OpeningText, bool OpeningIsCredit);
+        Guid Id, string Name, Guid? UnderId, string OpeningText, bool OpeningIsCredit,
+        bool AllocateRevenue = true, bool AllocateNonRevenue = false);
 
     /// <summary>
     /// The masters loaded into a Multi Alter grid, name-ordered, optionally restricted to one parent.
@@ -782,6 +839,13 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                     .Where(g => filter is null || g.ParentId == filter.Id)
                     .OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(g => new ExistingSeed(g.Id, g.Name, g.ParentId, string.Empty, false))
+                    .ToList();
+
+            case MultiMasterKind.CostCategory:
+                return _company.CostCategories
+                    .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(c => new ExistingSeed(c.Id, c.Name, null, string.Empty, false,
+                        c.AllocateRevenueItems, c.AllocateNonRevenueItems))
                     .ToList();
 
             default:
@@ -861,11 +925,23 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
     /// <summary>The parsed, validated shape of one create row — built only after the WHOLE batch has passed.</summary>
     private sealed record PendingRow(
         string Name, MultiMasterParent Under, Money Opening, bool IsDebit,
-        Guid UnitId, decimal OpeningQuantity, Money OpeningRate);
+        Guid UnitId, decimal OpeningQuantity, Money OpeningRate,
+        bool AllocateRevenue, bool AllocateNonRevenue);
 
     /// <summary>The parsed, validated shape of one alter row — built only after the WHOLE batch has passed.</summary>
     private sealed record PendingAlteration(
-        Guid Id, string Name, MultiMasterParent Under, Money Opening, bool IsDebit);
+        Guid Id, string Name, MultiMasterParent Under, Money Opening, bool IsDebit,
+        bool AllocateRevenue, bool AllocateNonRevenue);
+
+    /// <summary>Stands in for "this family has no parent at all" on the cost-category grid. Never read: the
+    /// cost-category arms of both writers ignore it.</summary>
+    private static readonly MultiMasterParent NoParent = new(Guid.Empty, string.Empty);
+
+    /// <summary>The single Cost Category screen's own rule, by row: at least one of the two flags must be Yes.</summary>
+    private string? AllocationRefusal(MultiMasterRowViewModel row, string label) =>
+        ShowsAllocationFlags && !row.AllocateRevenue && !row.AllocateNonRevenue
+            ? $"{label}: a cost category must allocate revenue and/or non-revenue items (at least one must be Yes)."
+            : null;
 
     /// <summary>
     /// 🔴 <b>Ctrl+A — THE ONE AND ONLY COMMIT PATH, for both verbs.</b>
@@ -924,9 +1000,12 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                 return Refuse($"{label}: '{name}' is entered twice in this batch.");
 
             // --- parent: the header when one is named, else this row's own pick.
-            var under = headerParent ?? row.Under;
+            var under = ShowsUnder ? headerParent ?? row.Under : NoParent;
             if (under is null)
                 return Refuse($"{label}: {PickParentRefusal}");
+
+            if (AllocationRefusal(row, label) is { } flagRefusal)
+                return Refuse(flagRefusal);
 
             // --- opening balance (ledger grid only): the single-ledger master's three refusals, by row.
             var opening = Money.Zero;
@@ -951,7 +1030,8 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                     return Refuse(stockRefusal!);
             }
 
-            pending.Add(new PendingRow(name, under, opening, isDebit, unitId, openingQty, openingRate));
+            pending.Add(new PendingRow(name, under, opening, isDebit, unitId, openingQty, openingRate,
+                row.AllocateRevenue, row.AllocateNonRevenue));
         }
 
         // ------------------------------------------------------------- every row passed: write the batch.
@@ -1026,6 +1106,13 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                 break;
             }
 
+            case MultiMasterKind.CostCategory:
+                // No CreateCostCategory service exists; this mirrors CostCategoryMasterViewModel.Create.
+                foreach (var p in pending)
+                    _company.AddCostCategory(new CostCategory(
+                        Guid.NewGuid(), p.Name, p.AllocateRevenue, p.AllocateNonRevenue));
+                break;
+
             default:
                 // 🔴 The grid captures no parent cost centre, so every centre it creates is top-level. That is a
                 // labelled divergence, not an oversight: a per-row parent picker would have to be re-scoped to
@@ -1092,9 +1179,12 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
             if (!claimed.Add(name))
                 return Refuse($"{label}: '{name}' is entered twice in this batch.");
 
-            var under = row.Under;
+            var under = ShowsUnder ? row.Under : NoParent;
             if (under is null)
                 return Refuse($"{label}: {PickParentRefusal}");
+
+            if (AllocationRefusal(row, label) is { } flagRefusal)
+                return Refuse(flagRefusal);
 
             var opening = Money.Zero;
             var isDebit = !row.OpeningIsCredit;
@@ -1103,7 +1193,8 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                 return Refuse(openingRefusal!);
 
             if (row.IsChanged)
-                pending.Add(new PendingAlteration(row.ExistingId, name, under, opening, isDebit));
+                pending.Add(new PendingAlteration(row.ExistingId, name, under, opening, isDebit,
+                    row.AllocateRevenue, row.AllocateNonRevenue));
         }
 
         if (pending.Count == 0)
@@ -1235,6 +1326,20 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                 break;
             }
 
+            case MultiMasterKind.CostCategory:
+            {
+                var cost = new CostMasterService(_company);
+                foreach (var p in pending)
+                {
+                    var category = _company.FindCostCategory(p.Id)
+                        ?? throw new InvalidOperationException($"Cost category '{p.Name}' no longer exists.");
+                    // T2-77 class: the grid does not show the alias, so it is passed through, never omitted.
+                    cost.AlterCostCategory(
+                        p.Id, p.Name, p.AllocateRevenue, p.AllocateNonRevenue, category.Alias);
+                }
+                break;
+            }
+
             default:
             {
                 var cost = new CostMasterService(_company);
@@ -1283,16 +1388,19 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
             }
         }
 
-        // Godown / cost centre: the same two checks the engine makes, run here so the refusal names the ROW.
+        // Godown / cost centre / cost category: the same two checks the engine makes, run here so the refusal names the ROW.
         if (trimmed.Length == 0)
         {
             refusal = $"{label}: a {SingularNoun} name is required.";
             return false;
         }
 
-        var clashId = Kind == MultiMasterKind.Godown
-            ? _company.FindGodownByName(trimmed)?.Id
-            : _company.FindCostCentreByName(trimmed)?.Id;
+        var clashId = Kind switch
+        {
+            MultiMasterKind.Godown => _company.FindGodownByName(trimmed)?.Id,
+            MultiMasterKind.CostCategory => _company.FindCostCategoryByName(trimmed)?.Id,
+            _ => _company.FindCostCentreByName(trimmed)?.Id,
+        };
         if (clashId is { } id && id != exceptId)
         {
             refusal = $"{label}: a {SingularNoun} named '{trimmed}' already exists.";

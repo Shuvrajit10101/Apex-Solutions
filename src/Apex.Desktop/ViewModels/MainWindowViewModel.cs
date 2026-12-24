@@ -2064,7 +2064,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // never ONLY as a chord (UI contract). The Alter side of the family lives on the Alt+H column, because a
         // column headed "Create" must not offer an alteration.
         //
-        // 🔴 These are the CREATE grids for five of the families the vendor documents. The count "two of the
+        // 🔴 These are the CREATE grids for six families (cost category added wave 20, IV-648). The count "two of the
         // vendor's six" in census row 2.12 is an uncited internal number — the vendor page closes its list with
         // "and so on" — and MultiMasterKind carries the per-family citations. Employees and Employee Groups are
         // attested and deliberately absent: Area 7 is out of scope by user rulings 29+30.
@@ -2084,8 +2084,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         // The cost family goes with the F11 flag, exactly as the single-master Cost section below does — a row
         // that opens a grid of cost centres is meaningless in a company that has no cost centres.
         if (CostCentresFeatureOn)
+        {
+            col.Add(new MenuItemViewModel("Multi Cost Category", () => { }, "", isSubItem: true,
+                kind: MenuItemKind.Page));
             col.Add(new MenuItemViewModel("Multi Cost Centre", () => { }, "", isSubItem: true,
                 kind: MenuItemKind.Page));
+        }
 
         // F11 → Accounting → "Enable Cost Centres" (census row 1.7). The whole Cost Masters SECTION goes with
         // the flag — the header too, because a section heading standing over nothing is the kind of empty
@@ -7832,6 +7836,12 @@ public sealed partial class MainWindowViewModel : ViewModelBase
     /// <summary>WBB-1 (census 2.12) — opens the <b>Multi Godown Alteration</b> grid.</summary>
     public void ShowMultiGodownAlter() => ShowMultiMaster(MultiMasterKind.Godown, MultiMasterMode.Alter);
 
+    /// <summary>Wave 20 qd (census 2.12, IV-648) — opens the <b>Multi Cost Category Creation</b> grid.</summary>
+    public void ShowMultiCostCategoryCreate() => ShowMultiMaster(MultiMasterKind.CostCategory, MultiMasterMode.Create);
+
+    /// <summary>Wave 20 qd (census 2.12, IV-648) — opens the <b>Multi Cost Category Alteration</b> grid.</summary>
+    public void ShowMultiCostCategoryAlter() => ShowMultiMaster(MultiMasterKind.CostCategory, MultiMasterMode.Alter);
+
     /// <summary>WBB-1 (census 2.12) — opens the <b>Multi Cost Centre Alteration</b> grid.</summary>
     public void ShowMultiCostCentreAlter() => ShowMultiMaster(MultiMasterKind.CostCentre, MultiMasterMode.Alter);
 
@@ -7899,6 +7909,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         column.Add(Row("Multi Group Creation", ShowMultiGroupCreate));
         column.Add(Row("Multi Stock Item Creation", ShowMultiStockItemCreate));
         column.Add(Row("Multi Godown Creation", ShowMultiGodownCreate));
+        if (CostCentresFeatureOn) column.Add(Row("Multi Cost Category Creation", ShowMultiCostCategoryCreate));
         if (CostCentresFeatureOn) column.Add(Row("Multi Cost Centre Creation", ShowMultiCostCentreCreate));
 
         column.Add(MenuItemViewModel.Header("Multi Alter"));
@@ -7906,6 +7917,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         column.Add(Row("Multi Group Alteration", ShowMultiGroupAlter));
         column.Add(Row("Multi Stock Item Alteration", ShowMultiStockItemAlter));
         column.Add(Row("Multi Godown Alteration", ShowMultiGodownAlter));
+        if (CostCentresFeatureOn) column.Add(Row("Multi Cost Category Alteration", ShowMultiCostCategoryAlter));
         if (CostCentresFeatureOn) column.Add(Row("Multi Cost Centre Alteration", ShowMultiCostCentreAlter));
 
         PushMenuColumn(column, Screen.MultiMastersMenu);
@@ -12656,6 +12668,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             MultiMasterKind.StockItem => "these Stock Items",
             MultiMasterKind.Godown => "these Godowns",
             MultiMasterKind.CostCentre => "these Cost Centres",
+            MultiMasterKind.CostCategory => "these Cost Categories",
             _ => "these Ledgers",
         },
         Screen.CostCategoryMaster => "Cost Category",
@@ -15435,6 +15448,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             case "Multi Stock Item": ShowMultiStockItemCreate(); break;
             case "Multi Godown": ShowMultiGodownCreate(); break;
             case "Multi Cost Centre": ShowMultiCostCentreCreate(); break;
+            case "Multi Cost Category": ShowMultiCostCategoryCreate(); break;
             case "Cost Category": ShowCostCategoryMaster(); break;
             case "Cost Centre": ShowCostCentreMaster(); break;
             case "Stock Group": ShowStockGroupMaster(); break;

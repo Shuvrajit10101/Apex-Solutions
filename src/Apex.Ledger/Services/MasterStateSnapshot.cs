@@ -39,9 +39,9 @@ namespace Apex.Ledger.Services;
 /// keeps hitting: it is correct the day it is written and silently incomplete a wave later. The same argument is
 /// made, and accepted, for <c>VoucherSnapshot</c>'s whole-object serialisation.</para>
 ///
-/// <para><b>What it covers, stated exactly.</b> Six collections —
+/// <para><b>What it covers, stated exactly.</b> Seven collections —
 /// <see cref="Company.Ledgers"/>, <see cref="Company.Groups"/>, <see cref="Company.StockItems"/>,
-/// <see cref="Company.Godowns"/>, <see cref="Company.CostCentres"/> and
+/// <see cref="Company.Godowns"/>, <see cref="Company.CostCentres"/>, <see cref="Company.CostCategories"/> and
 /// <see cref="Company.StockOpeningBalances"/> — and for each: which objects were members, and the value of every
 /// writable property on each member. <see cref="Restore"/> therefore undoes (a) a property written on an existing
 /// master, including <c>RecomputeNatureFor</c>'s cascade over every descendant of an altered group, (b) a master
@@ -51,7 +51,7 @@ namespace Apex.Ledger.Services;
 /// object (for example <c>Ledger.ChequeLayout</c>) is captured <i>by reference</i>: replacing the object is
 /// undone, mutating the object in place is not. No master create/alter path reaches one — those nested objects
 /// are written by their own dedicated screens, not by a multi-row grid — but this is a real boundary and is
-/// written down rather than left for a reader to discover. Nothing outside the six collections is covered at
+/// written down rather than left for a reader to discover. Nothing outside the seven collections is covered at
 /// all: this is a MASTER rollback, not a company one, and it must not be reached for to make a voucher-writing
 /// path transactional.</para>
 /// </summary>
@@ -74,7 +74,7 @@ public sealed class MasterStateSnapshot
     public int PropertyValueCount => _collections.Sum(c => c.PropertyValueCount);
 
     /// <summary>
-    /// Captures the state of every master in the six covered collections. Call this immediately before a batch of
+    /// Captures the state of every master in the seven covered collections. Call this immediately before a batch of
     /// writes; call <see cref="Restore"/> if any of them is refused.
     /// </summary>
     public static MasterStateSnapshot Capture(Company company)
@@ -88,6 +88,7 @@ public sealed class MasterStateSnapshot
             CollectionState.Of(company.StockItems, company.AddStockItem, i => company.RemoveStockItem(i)),
             CollectionState.Of(company.Godowns, company.AddGodown, g => company.RemoveGodown(g)),
             CollectionState.Of(company.CostCentres, company.AddCostCentre, c => company.RemoveCostCentre(c)),
+            CollectionState.Of(company.CostCategories, company.AddCostCategory, c => company.RemoveCostCategory(c)),
             CollectionState.Of(
                 company.StockOpeningBalances,
                 company.AddStockOpeningBalance,
@@ -98,7 +99,7 @@ public sealed class MasterStateSnapshot
     }
 
     /// <summary>
-    /// Puts the six collections back exactly as <see cref="Capture"/> found them: additions removed, removals
+    /// Puts the seven collections back exactly as <see cref="Capture"/> found them: additions removed, removals
     /// reinstated, and every writable property of every surviving master written back to its captured value.
     ///
     /// <para>Idempotent — restoring twice is the same as restoring once — so a caller may call it on a path that
