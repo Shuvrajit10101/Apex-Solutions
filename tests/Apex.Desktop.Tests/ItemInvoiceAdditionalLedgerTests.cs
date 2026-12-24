@@ -505,6 +505,7 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
             Assert.Same(e, vm.VoucherEntry);
             Assert.Equal(["Packing 77.77", "Transit Insurance ", " "],
                 e.ItemLedgers.Select(r => $"{r.SelectedLedger?.Name} {r.AmountText}"));
+            Assert.Contains(e.ItemLedgerChoices, l => l.Name == "Transit Insurance");
         }
         finally { w.Close(); }
     }
