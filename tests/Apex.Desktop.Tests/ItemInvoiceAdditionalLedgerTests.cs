@@ -437,7 +437,13 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
     public void An_invoice_with_keyed_ledgers_is_altered_from_the_same_rows()
     {
         var vm = Seed();
-        var id = KeyInvoice(vm, "Surat Buyer", null, "Scrap", "301", "41.39", ("Packing", "77.77"), ("Handling", "15.21"));
+        OnInvoice(vm, "Surat Buyer", null, "Scrap", "301", "41.39", [("Packing", "77.77"), ("Handling", "15.21")], (screen, entry) =>
+        {
+            entry.ItemLedgers[0].LineNarration = "Two crates";
+            Key(screen, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.True(vm.Company!.Vouchers.Count == 1, "not accepted: " + entry.Message);
+        });
+        var id = vm.Company!.Vouchers[0].Id;
         var before = CanonicalXml.Export(Reload());
 
         var w = new MainWindow { DataContext = vm, Width = 1440, Height = 1200 };
@@ -470,6 +476,7 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
         var c = Reload();
         Assert.Contains("Packing Cr 177.77", Legs(c, id));
         Assert.Contains("998540 177.77 8.89 0.00 0.00", Table12(c));
+        Assert.Equal("Two crates", c.FindVoucher(id)!.Lines.Single(l => l.LedgerId == c.FindLedgerByName("Packing")!.Id).Narration);
     }
 
     /// <summary>A class's own charge is still refused in alteration, naming the class: it follows the quantity, and a row here
@@ -491,5 +498,21 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
             Assert.Contains("the shape a voucher class's additional entry posts", vm.Notice);
         }
         finally { w.Close(); }
+    }
+
+    /// <summary>Handling's group declares a service SAC but no rate: the ledger is refused by name, as the accounting invoice
+    /// refuses it, and nothing posts.</summary>
+    [AvaloniaFact]
+    public void A_ledger_with_a_sac_and_no_rate_at_any_level_is_refused_by_name()
+    {
+        var vm = Seed();
+        vm.Company!.FindGroupByName("Service Charges")!.Gst!.RateBasisPoints = null;
+        OnInvoice(vm, "Surat Buyer", null, "Pump", "3", "411.37", [("Handling", "15.21")], (w, e) =>
+        {
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.Contains("Ledger 'Handling'", e.Message);
+            Assert.Contains("no GST rate is set", e.Message);
+            Assert.Empty(vm.Company.Vouchers);
+        });
     }
 }

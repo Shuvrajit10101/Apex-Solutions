@@ -3659,6 +3659,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         BuildSection34Pickers();
         BuildAdvancePickers();
         RebuildAccountingInvoiceLedgers();
+        RefreshItemLedgerChoices();   // T2-238 (2): the target type's classes decide which ledger is a round-off
         // Wave 19 pc (T2-228): the item invoice's value-ledger picker was built for the MEMORANDUM's family when the
         // screen opened; a Purchase target needs the Purchases family, exactly as a fresh Purchase entry offers.
         RefreshValueLedgerFamily();
