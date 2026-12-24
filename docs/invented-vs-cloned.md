@@ -5724,7 +5724,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM (a filed monthly figure; reported for a decision, not fixed here). Class: ours. Area: GST.** |
 | **What we ship** | Measured on `Gstr9AdvanceRcmBook`: GSTR-1 11A records 2,933.33 of advance tax over the year; GSTR-3B 3.1(a) for the year is taxable 12,345.67, CGST 1,111.11, SGST 1,111.11, IGST 0 — **no advance tax**, because the receipt voucher carries no report direction. GSTR-9 Table 4 / 9 now carry 4F, so the annual tax payable exceeds Σ 3.1(a) by the net 4F tax. Left as is by instruction. |
-| **Tests** | Probe only (`Apex-Review-Artifacts/w18/nd/probe-3b.txt`). |
+| **Tests** | Probe only (`Apex-Review-Artifacts/w18/nd/probe-3b.txt`). **▶ Wave 19 pa: CHANGED — 3.1(a) now carries the net advances (`IV-581`, T2-224); "measured, NOT changed" above is the wave-18 state.** |
 
 ### IV-573 · **The party type: SEZ / Deemed Export (schema v75)** (wave 18, track nd; T2-212 (1)(2))
 
@@ -5739,7 +5739,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW. Class: ours (the vendor's nature of transaction "Imports Taxable (Goods)" is a classification we do not have). Area: GST / vouchers.** |
-| **What we ship** | A check box *"Import of goods (IGST paid on the bill of entry)"* on a GST Purchase's GST summary band; it changes no posting and is carried on alteration. Its ITC is GSTR-9 **6E** and the annual computation's *"Import of goods (including supplies from SEZs)"* row. **Ours / residual:** GSTR-3B still files that ITC in 4(A)(5) (4(A)(1) stays zero); a purchase from a party typed SEZ, or from a party whose country is other than India, is not flagged automatically — the vendor's annual computation fills this row for "Registration type – Regular with party type set to SEZ or party country is other than India" (`help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/`, read by content 2026-12-21), ours only for the ticked box; the box shows only in the GST invoice modes, so a Purchase keyed in plain voucher mode cannot be flagged. **Corrected by the wave 18 nd verify:** this cell used to say the box is reached only on the realised control because "a headless window grants no focus". False — the review measured Tab reaching `ImportOfGoodsBox` on a GST item-invoice Purchase and Space ticking it (`Apex-Review-Artifacts/w18/review-nd/probe2.txt`, `probe3.txt`); the branch's own UI tests still set the control directly rather than keying it. **Citation corrected by wave 19 pd (T2-230 (6)), read by content on 2026-12-22:** both probes show the Tab path ending at `CheckBox#ImportOfGoodsBox` (line 100 of each); only `probe3.txt` shows Space ticking it (`after space: True`, line 101). **Narrowed by wave 19 pd (T2-230 (2), `IV-615`):** the box now defaults ticked for a party Regular-typed SEZ or whose State code is Other Countries; the flag is still what every return reads. |
+| **What we ship** | A check box *"Import of goods (IGST paid on the bill of entry)"* on a GST Purchase's GST summary band; it changes no posting and is carried on alteration. Its ITC is GSTR-9 **6E** and the annual computation's *"Import of goods (including supplies from SEZs)"* row. **Ours / residual:** ~~GSTR-3B still files that ITC in 4(A)(5) (4(A)(1) stays zero);~~ **(wave 19 pa: now 4(A)(1), `IV-582`)** a purchase from a party typed SEZ, or from a party whose country is other than India, is not flagged automatically — the vendor's annual computation fills this row for "Registration type – Regular with party type set to SEZ or party country is other than India" (`help.tallysolutions.com/tally-prime/india-gst/gst-annual-computation-tally/`, read by content 2026-12-21), ours only for the ticked box; the box shows only in the GST invoice modes, so a Purchase keyed in plain voucher mode cannot be flagged. **Corrected by the wave 18 nd verify:** this cell used to say the box is reached only on the realised control because "a headless window grants no focus". False — the review measured Tab reaching `ImportOfGoodsBox` on a GST item-invoice Purchase and Space ticking it (`Apex-Review-Artifacts/w18/review-nd/probe2.txt`, `probe3.txt`); the branch's own UI tests still set the control directly rather than keying it. **Citation corrected by wave 19 pd (T2-230 (6)), read by content on 2026-12-22:** both probes show the Tab path ending at `CheckBox#ImportOfGoodsBox` (line 100 of each); only `probe3.txt` shows Space ticking it (`after space: True`, line 101). **Narrowed by wave 19 pd (T2-230 (2), `IV-615`):** the box now defaults ticked for a party Regular-typed SEZ or whose State code is Other Countries; the flag is still what every return reads. |
 | **Tests** | the v75 schema and canonical tests; `Gstr9SezDeemedImportReloadTests`. |
 
 ### IV-575 · **e-Invoice supply type SEZWP / SEZWOP / DEXP** (wave 18, track nd; T2-212)
@@ -5755,7 +5755,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW. Class: rows cloned; netting ours. Area: GST.** |
-| **What we ship** | The year's annual-computation category rows for SEZ with payment, deemed exports, SEZ without payment and import of goods, stated as parts of Tables 4 / 5 / 6 (never added to them), net of notes as the rest of our Table 4 is; computed only when a party is typed or a purchase flagged; JSON keys `tbl4d_*`, `tbl4e_*`, `tbl5b_*`, `tbl6e_*` written only when non-zero; the GSTR-9 screen shows "of which" lines. **🔴 Residual, measured by the wave 18 nd review (not disclosed by the build): a SERVICE supplied to an SEZ without payment of tax (LUT / bond) is in NO row.** A zero-tax service line reaches no GSTR-3B bucket here, so GSTR-9 Table 5, 5B and 5N, and the annual computation's *SEZ supplies without payment of tax*, all read 0 for it (probe: one 4,444.44 consulting sale to a Karnataka SEZ, no tax posted → 3B taxable 0, exempt 0; 5B 0; INV-01 correctly SEZWOP). Pre-existing on main (Table 5 omitted it before v75 too) and GSTR-9C 5R shows it as unreconciled; the build's own fixture used a GOODS supply for 5B for exactly this reason. 5B is therefore built for goods only until GSTR-3B carries a zero-tax service supply. |
+| **What we ship** | The year's annual-computation category rows for SEZ with payment, deemed exports, SEZ without payment and import of goods, stated as parts of Tables 4 / 5 / 6 (never added to them), net of notes as the rest of our Table 4 is; computed only when a party is typed or a purchase flagged; JSON keys `tbl4d_*`, `tbl4e_*`, `tbl5b_*`, `tbl6e_*` written only when non-zero; the GSTR-9 screen shows "of which" lines. **🔴 Residual, measured by the wave 18 nd review (not disclosed by the build): a SERVICE supplied to an SEZ without payment of tax (LUT / bond) is in NO row.** A zero-tax service line reaches no GSTR-3B bucket here, so GSTR-9 Table 5, 5B and 5N, and the annual computation's *SEZ supplies without payment of tax*, all read 0 for it (probe: one 4,444.44 consulting sale to a Karnataka SEZ, no tax posted → 3B taxable 0, exempt 0; 5B 0; INV-01 correctly SEZWOP). **▶ Wave 19 pa: CLOSED by `IV-580` (T2-225) — such a service is now in 3.1(b), Table 5 and 5B.** Pre-existing on main (Table 5 omitted it before v75 too) and GSTR-9C 5R shows it as unreconciled; the build's own fixture used a GOODS supply for 5B for exactly this reason. 5B is therefore built for goods only until GSTR-3B carries a zero-tax service supply. |
 | **Tests** | `Gstr9_states_4D_4E_5B_and_6E_and_never_files_CGST_SGST_as_4D`, `The_emitted_GSTR9_JSON_carries_4D_4E_5B_and_6E`, `The_GSTR9_form_and_annual_computation_show_the_rows_by_keys`. |
 
 ### IV-577 · **Still open on row 6.12 after this track** (wave 18, track nd; T2-212 (4)-(6))
@@ -5855,6 +5855,81 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **Record. Area: GST.** |
 | **What we ship** | (1) ~~GSTR-3B 4(B) does not carry a Rule 39 reversal~~ — closed by the reviewer's arm, see `IV-608` (`IV-608`; one arm in `Gstr3b.Table4bBucketOf`, track pa's file). (2) The decrease and advance liability natures and the 6.1 natures (`IV-614`). (3) Accepting a voucher adds no figure (`IV-610`). (4) No Spacebar multi-select on the lists (`IV-611`). (5) T2-230 (1) is track pa's; (3) and (5) were out of this track's scope (plan). Row 6.12 also waits on pa's and pb's filed-figure clauses. |
+| **Tests** | n/a (record). |
+
+## 2BF. ADDED 2026-12-22 — WAVE 19 TRACK `pa`: THE GSTR-3B FORM'S OWN BOXES — A 0% LINE IN 3.1(c) (T2-222), ZERO-RATED SUPPLIES IN 3.1(b) (T2-225), ADVANCES IN 3.1(a) (T2-224), IMPORT OF GOODS IN 4(A)(1) (T2-230 (1)) (census 6.9, 6.12, 6.21; IV-578..IV-587)
+
+> **This track's block is IV-578..IV-587; IV-578..IV-584 are used, IV-585..IV-587 are left free.** No schema change
+> (main stays at v75). Builders propose, A12 grades: no census state token is moved here.
+>
+> **Ground, opened BY CONTENT 2026-12-22.** Official form: FORM GSTR-3B [See rule 61(5)], CBIC *CGST Rules 2017 Part B
+> forms* (`cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-B-Forms.pdf`, pp. 146-148; text saved as
+> `Apex-Review-Artifacts/w19/pa/vendor/partb-raw.txt:5997-6091`): Table 3.1 *"(a) Outward taxable supplies (other than
+> zero rated, nil rated and exempted)"*, *"(b) Outward taxable supplies (zero rated )"*, *"(c) Other outward supplies (Nil
+> rated, exempted)"*, *"(e) Non-GST outward supplies"*; Table 4(A) *"(1) Import of goods"*; Instruction 1 *"Value of
+> Taxable Supplies = Value of invoices + value of Debit Notes – value of credit notes + value of advances received for
+> which invoices have not been issued in the same month – value of advances adjusted against invoices"*; Instruction 2
+> *"Details of advances as well as adjustment of same against invoices to be adjusted and not shown separately"*.
+> Vendor: `help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/` (*"Last updated on: November 22, 2026"*):
+> 3.1(a) natures include *"Sales Taxable"* and the journals *"On Account of Advance Receipts"* / *"Sale against advance
+> receipts"*; 3.1(b) lists *"Exports LUT/Bond"*, *"Exports Exempt"*, *"Sales to SEZ – LUT/Bond"*, *"Sales to SEZ – Taxable"*;
+> 3.1(c) lists *"Sales Exempt"*, *"Sales Nil Rated"*; 4(A)(1) takes *"Imports Taxable with Type of Supply as Goods"*
+> (quotes saved in `Apex-Review-Artifacts/w19/pa/vendor/gstr3b-vendor-quotes.txt`).
+
+### IV-578 · **The filed 3.1(a), 3.1(b) and 3.1(c) are the form's cut; the positional figures keep their meaning** (wave 19, track pa)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (3.1(b) was not modelled; zero-rated supplies were filed in 3.1(a) / 3.1(c)). Class: rows cloned; the split rule is ours. Area: GST.** |
+| **What we ship** | `Gstr3b.Filed31aTaxableValue` / `Filed31aCgst` / `Filed31aSgst` / `Filed31aIgst`, `Filed31bTaxableValue` + `ZeroRatedIgst`, `Filed31cValue`: the emitted JSON (`tbl3_1a_*`, new `tbl3_1b_txval_paisa` / `tbl3_1b_iamt_paisa` written only when non-zero, `tbl3_1c_*`), the GSTR-3B screen's (a), new (b) and (c) rows and the offline preview all read them. `TaxableOutwardValue`, `Outward*` and `ExemptNilNonGstOutward` are unchanged in meaning ("taxed" / "untaxed" outward), because GSTR-9 Tables 4 and 5, the annual computation's month figures and the set-off screens read them in that sense (Table 4 includes 4C / 4D, Table 5 includes 5A / 5B). The screen's *Total tax payable* is now 3.1(a) + 3.1(b) + 3.1(d) and the indicative discharge 3.1(a) + 3.1(b) − 4(C). **Ours:** 3.1(e) is still inside 3.1(c) (as before); the advisory says so. |
+| **Tests** | `Gstr3bFormBoxesReloadTests` (JSON bytes and the screen reached by keys, reloaded book); `Gstr3bScreenTablesTests` (its "(b) is absent" assertion replaced by its opposite). Mutation M9 (screen (b) row reads only the with-payment part) reddens. |
+
+### IV-579 · **A line taxable at 0% beside a taxed one is filed in 3.1(c)** (wave 19, track pa; T2-222, closes `IV-542` (1))
+
+| | |
+|---|---|
+| **Severity** | **HIGH before (a filed omission: on the `IV-540` book 20,000.05 was in no GSTR-3B box, so GSTR-9 Table 17 exceeded Tables 4 + 5 by it and GSTR-9C 5R read 20,000.05). Class: cloned (the form's nil-rated box). Area: GST.** |
+| **What we ship** | `Gstr3b.ExemptValueOf` adds, on an item invoice that posted tax, the stock lines `ItemInvoiceTaxSplit` puts in no posted group (`ZeroRated`) and the service ledgers it rates 0 — the same rows `Gstr1.AccumulateHsn` files at rate 0 — so the value reaches 3.1(c), GSTR-9 Table 5 (Σ 3B) and GSTR-1's nil / exempt / non-GST figure (which now counts them too, as it already did for an invoice of 0% items alone). `IsNonTaxableStockLine` is **not** widened. A master set to 0% after posting is not counted again (the split keeps it in its posted group). Measured on the keyed `IV-540` book: 3.1(a) 50,001.03 / IGST 9,000.19, 3.1(c) 20,000.05 (was 0.00), GSTR-1 nil 20,000.05, Table 17 = Tables 4 + 5 = 70,001.08 / 9,000.19, GSTR-9C 5R 0.00. **Residual (pd's file, not changed):** the annual computation labels such a line *"Other supplies with no tax charged (not declared exempt)"* rather than *"Nil rated supplies"*, because `ExemptValuesByCategory` labels only `IsNonTaxableStockLine` lines and puts the remainder there; the total is right. A 0% service ledger beside stock is counted by the same rule but has no fixture of its own. |
+| **Tests** | `A_zero_rated_item_beside_a_taxed_one_is_filed_in_3_1c_and_the_annual_return_foots` (real window, Ctrl+H / Ctrl+A, then the GSTR-3B screen by keys), `An_item_set_to_zero_after_posting_is_not_counted_again_in_3_1c`. Mutations M1 (3B leg removed) and M2 (GSTR-1 nil leg removed) redden it (`Apex-Review-Artifacts/w19/pa/mut-log.txt`). |
+
+### IV-580 · **Every zero-rated supply is filed in 3.1(b); an SEZ or export service under LUT reaches 5B / 5A** (wave 19, track pa; T2-225, closes the `IV-576` residual)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed omission: a 4,444.44 consulting sale to an SEZ under LUT was in no box, GSTR-9 5B / 5N omitted it and 9C 5R showed it). Class: row cloned; the recipient test is ours. Area: GST.** |
+| **What we ship** | A document is zero-rated when its party's State is overseas (96 / 99) or its party is registered **Regular** and typed **SEZ** — the two tests the annual computation's export and SEZ rows already use. *With payment* = such a document that posted IGST: its taxable value and IGST move from 3.1(a) to 3.1(b). *Without payment* = every untaxed value of such a document (goods under LUT, an exempt or nil line, and now a **taxable service leg that posted no tax**): it moves from 3.1(c) to 3.1(b). The new service leg (`Gstr3b.ZeroRatedUntaxedServiceLegs`, read on the document's natural value side) also reaches GSTR-9 Table 5, 5B (SEZ) or the annual computation's *Exports without payment of tax*, and GSTR-1 Table 12 at rate 0 with its nil figure (exactly as untaxed goods to that party already did), so Table 17 foots. Measured: 3.1(a) 1,000.01 (was 11,000.02), 3.1(b) 20,000.01 / IGST 1,800.00 (new), 3.1(c) 300.03 (was 2,522.26); GSTR-9 Table 5 10,300.03 (was 2,522.26), 5B 6,666.67 (was 2,222.23), 9C 5R 0.00 (was 7,777.77). A supply to a party typed SEZ on which CGST / SGST was charged stays in 3.1(a) (it is B2B in GSTR-1 and the annual computation; IGST Act s.7(5)). **Ours / residual:** GSTR-1 has no Table 6A / 6B here, so a zero-rated supply without payment is still in GSTR-1's nil / exempt / non-GST figure while 3B files it in 3.1(b) — on a book with such a supply the two figures differ by it; an export or SEZ **advance** stays in 3.1(a) (the vendor files it in 3.1(b)); Embassy / UN Body is not modelled. |
+| **Tests** | `Every_zero_rated_supply_is_filed_in_3_1b_and_an_SEZ_service_under_LUT_reaches_5B` (JSON bytes, GSTR-9, 9C, and the screen by keys), `An_SEZ_sale_charged_CGST_and_SGST_stays_in_3_1a`. Mutations M3 (service leg not counted), M4 (with-payment move off), M5 (untaxed move off), M8 (GSTR-1 SAC row off), M10 (CGST/SGST SEZ sale moved) redden. |
+
+### IV-581 · **3.1(a) carries the net advances, so GSTR-9 Table 9 equals the year's GSTR-3B** (wave 19, track pa; T2-224, closes `IV-572`)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (GSTR-9 Table 9 exceeded the year's GSTR-3B by the net 4F tax). Class: cloned (form Instruction 1); the source is ours. Area: GST.** |
+| **What we ship** | `Gstr3b.AdvanceTaxableValue` / `AdvanceCgst` / `AdvanceSgst` / `AdvanceIgst` = Σ the period's `Gstr1.AdvanceEvents` (a receipt +, an adjustment against an invoice or a Rule-51 refund −), split by the same total-then-split rule GSTR-1 11A / 11B use, scoped by the receipt voucher's registration; added to the filed 3.1(a) (value and tax). So 3.1(a)'s advance part equals GSTR-1 11A − 11B to the paisa and GSTR-9 4F equals the year's Σ of it. Measured on `Gstr9AdvanceRcmBook`: April 3.1(a) 10,000.01 / 900.00 / 900.00; June 2,345.66 / 211.11 / 211.11 (the invoice less the adjusted advance); July IGST 1,000.00; Sept −1,111.11 (the refund); the Gujarat branch's 4,444.44 only on the branch's July. **Ours / residual:** an advance's tax is not split by zero-rating (all advances in 3.1(a)); `RunSetOffViewModel`, `ItcSetOffReportViewModel` and `GstQrmp` still read `Outward*` and so offer no set-off for advance tax (not changed here). |
+| **Tests** | `Gstr3bAdvanceTaxReloadTests` (`Each_month_3_1a_carries_its_net_advances_per_registration`, `Gstr9_table_9_equals_the_years_GSTR3B_on_each_registration`, `A_book_without_advances_or_zero_rated_supplies_emits_the_invoices_alone`). Mutations M6 (no advance), M7 (adjustment added), M11 (unscoped), M12 (writer reads the bare CGST) redden. |
+
+### IV-582 · **A purchase flagged as an import of goods is filed in 4(A)(1)** (wave 19, track pa; T2-230 (1), narrows `IV-574`)
+
+| | |
+|---|---|
+| **Severity** | **LOW before (the right total in the wrong row). Class: cloned row; the trigger is the v75 flag (ours). Area: GST.** |
+| **What we ship** | `Gstr3b.Itc4A1ImportOfGoodsIgst` = the IGST of the period's purchases flagged `IsImportOfGoods`, signed as the ITC sweep signs it; it leaves 4(A)(5) (`ItcReportedAllOtherIgst`) and enters 4(C) as `A1`, so 4(C) is unchanged. JSON `tbl4a1_import_goods_iamt_paisa` (only when non-zero); a screen row *(A)(1) ITC available — import of goods* and a preview line. `ItcIgst` still holds it, so GSTR-9 Table 6 and 6E are unmoved. **Residual (T2-230 (2), track pd):** a purchase from a party typed SEZ or from an overseas party is not flagged automatically; no cess column. |
+| **Tests** | `A_purchase_flagged_as_an_import_of_goods_is_filed_in_4A1`; `Gstr3bScreenTablesTests` ("(A)(1)" absent replaced by present). Mutations M13 (not collected) and M14 (not in 4(C)) redden. |
+
+### IV-583 · **The one-registration byte-identity hash for GSTR-3B moved, on purpose** (wave 19, track pa)
+
+| | |
+|---|---|
+| **Severity** | **n/a (test record). Area: GST.** |
+| **What we ship** | `OneRegistrationFiledOutputTests` pins every filed document of `GstAnnualSectionsBook`. That book holds an export of consulting with IGST and an export of goods without tax, so its GSTR-3B moved (9094C13A6875E5BD → 02C6CFE08A17A645). With the writer's 3.1(a) / 3.1(c) keys pointed back at the positional members and the 3.1(b) keys zeroed, the hash returned to 9094C13A6875E5BD (probe P0 in `mut-log.txt`), so nothing but those keys moved; GSTR-1, GSTR-9, INV-01, EWB-01 and the print hashes are unmoved. |
+| **Tests** | `Every_filed_document_of_a_one_registration_book_is_byte_identical_to_the_base_commit`. |
+
+### IV-584 · **Found by this track and not changed** (wave 19, track pa)
+
+| | |
+|---|---|
+| **Severity** | **LOW to MEDIUM. Class: known gaps. Area: GST.** |
+| **What we ship** | (1) GSTR-1 has no Table 6A / 6B (exports, SEZ), so its nil / exempt / non-GST figure still holds zero-rated supplies without payment (IV-580). (2) The annual computation labels a 0% line beside a taxed one as "Other supplies with no tax charged (not declared exempt)" (IV-579; `GstAnnualComputation.Sections.cs`, track pd). (3) The set-off screens and `GstQrmp` do not include advance tax in the liability (IV-581). (4) 3.1(e) non-GST is not separated from 3.1(c) (pre-existing). (5) An export / SEZ advance is in 3.1(a), not 3.1(b) (IV-580). |
 | **Tests** | n/a (record). |
 
 ## 2BC. ADDED 2026-12-21 — WAVE 18 TRACK `nb`: A MEMORANDUM IS CONVERTED WITH ANY CHANGE ITS NEW TYPE ALLOWS (census 4.17, T2-215), EFFECTIVE DATE DISCLOSED (census 14.4), F4 AND THE POST-DATED NOTE ON THE OUTSTANDINGS VIEWS (T2-216 (5)(6)), FULL-WIDTH ROWS IN THE PRINT PREVIEW (T2-217 (1)), THE CARET AFTER GO TO (T2-220 (1)) (IV-548..IV-556)
@@ -6073,7 +6148,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **HIGH for (1) and (2) (a filed omission; tax not charged), LOW for (3). Class: known gaps. Area: GST / ENT / PRT.** |
 | **What TallyPrime does** | On (2), `help.tallysolutions.com/tcs-transactions-tally/` (last updated November 18, 2026, opened by content 2026-12-20): "Use additional ledgers when you need to record items such as discounts or freight charges and calculate GST and TCS on them." |
-| **What we ship** | (1) **The value of a 0% item beside a taxed one is in neither GSTR-3B 3.1(a) nor 3.1(c)**, so not in GSTR-9 Table 4 or 5: on the book of `IV-540`, 3.1(a) 50,001.03, 3.1(c) 0.00 and GSTR-9C 5R **20,000.05**. An invoice of 0% items alone does reach 3.1(c). Which box it belongs in is a decision on a filed figure, so it is reported, not taken. Table 17 is above Tables 4 + 5 by that value. (2) **The item-invoice screen charges no GST on a voucher class's additional ledger** even when that ledger declares a rate (read in `ComputeItemInvoiceGst`, which walks the item lines only). So from the keyboard a service ledger on an item invoice bears no tax, and the taxed shape of `IV-541` reaches a book by import. (3) An item invoice carrying a service ledger is refused the invoice print, which has no line for it, and prints as a plain voucher. |
+| **What we ship** | (1) **The value of a 0% item beside a taxed one is in neither GSTR-3B 3.1(a) nor 3.1(c)** **(▶ wave 19 pa: CLOSED by `IV-579`, T2-222 — it is filed in 3.1(c))**, so not in GSTR-9 Table 4 or 5: on the book of `IV-540`, 3.1(a) 50,001.03, 3.1(c) 0.00 and GSTR-9C 5R **20,000.05**. An invoice of 0% items alone does reach 3.1(c). Which box it belongs in is a decision on a filed figure, so it is reported, not taken. Table 17 is above Tables 4 + 5 by that value. (2) **The item-invoice screen charges no GST on a voucher class's additional ledger** even when that ledger declares a rate (read in `ComputeItemInvoiceGst`, which walks the item lines only). So from the keyboard a service ledger on an item invoice bears no tax, and the taxed shape of `IV-541` reaches a book by import. (3) An item invoice carrying a service ledger is refused the invoice print, which has no line for it, and prints as a plain voucher. |
 | **Tests** | n/a (record). |
 
 ## 3. Grouped by area

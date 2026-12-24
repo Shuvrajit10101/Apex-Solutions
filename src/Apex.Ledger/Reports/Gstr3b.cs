@@ -1,4 +1,5 @@
 using Apex.Ledger.Domain;
+using Apex.Ledger.Services;
 
 namespace Apex.Ledger.Reports;
 
@@ -200,8 +201,19 @@ public sealed record Gstr3b(
     /// <summary>Table 4(A)(5) "All other ITC" as reported, SGST/UTGST — see <see cref="ItcReportedAllOtherCgst"/>.</summary>
     public Money ItcReportedAllOtherSgst => new(ItcSgst.Amount + ItcReclaimed4D1Sgst.Amount);
 
-    /// <summary>Table 4(A)(5) "All other ITC" as reported, IGST — see <see cref="ItcReportedAllOtherCgst"/>.</summary>
-    public Money ItcReportedAllOtherIgst => new(ItcIgst.Amount + ItcReclaimed4D1Igst.Amount);
+    /// <summary>Table 4(A)(5) "All other ITC" as reported, IGST — see <see cref="ItcReportedAllOtherCgst"/>.
+    /// <para>Wave 19 pa (T2-230 (1)): LESS the import-of-goods IGST, which the form files in its own row 4(A)(1).</para></summary>
+    public Money ItcReportedAllOtherIgst => new(ItcIgst.Amount + ItcReclaimed4D1Igst.Amount - Itc4A1ImportOfGoodsIgst.Amount);
+
+    /// <summary>
+    /// <b>Table 4(A)(1) "Import of goods"</b>, IGST (wave 19 pa, T2-230 (1)): the IGST posted on a purchase flagged
+    /// <see cref="Voucher.IsImportOfGoods"/> (v75), signed as the ITC sweep signs it. It is a PART of <see cref="ItcIgst"/>
+    /// (GSTR-9 Table 6 and 6E read the whole), moved out of 4(A)(5) on the filed return. FORM GSTR-3B (cbic-gst.gov.in
+    /// Part B forms p.146) row "(1) Import of goods"; vendor (help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/,
+    /// read by content 2026-12-22): 4(A)(1) takes "Imports Taxable with Type of Supply as Goods". Zero on a book with no
+    /// flagged purchase.
+    /// </summary>
+    public Money Itc4A1ImportOfGoodsIgst { get; init; }
 
     /// <summary>
     /// <b>Table 4(C) "Net ITC Available (A) − (B)"</b>, CGST — the figure actually credited to the Electronic
@@ -217,6 +229,9 @@ public sealed record Gstr3b(
     /// <see cref="Itc4A4IsdCgst"/> and its siblings, which now enter this formula as the Annexure's
     /// <c>A4</c> term. <b>A1 (import of goods) remains structurally zero</b> — there is still no bill-of-entry
     /// capture — and is still omitted rather than rendered as a fabricated zero.</para>
+    /// <para>🔴 <b>Wave 19 pa (T2-230 (1)): A1 IS NO LONGER ZERO.</b> The v75 flag on a purchase (<see cref="Voucher.IsImportOfGoods"/>)
+    /// now puts that purchase's IGST in <see cref="Itc4A1ImportOfGoodsIgst"/>, which enters the IGST formula as <c>A1</c>; it
+    /// carries no CGST / SGST, so this CGST figure is unchanged.</para>
     /// </summary>
     public Money NetItcAvailableCgst => new(
         RcmItcOtherCgst.Amount + Itc4A4IsdCgst.Amount + ItcReportedAllOtherCgst.Amount
@@ -232,7 +247,8 @@ public sealed record Gstr3b(
     /// carries <b>A2</b> (<see cref="RcmItcImportIgst"/>): import of services is always IGST.
     /// </summary>
     public Money NetItcAvailableIgst => new(
-        RcmItcImportIgst.Amount + RcmItcOtherIgst.Amount + Itc4A4IsdIgst.Amount + ItcReportedAllOtherIgst.Amount
+        Itc4A1ImportOfGoodsIgst.Amount
+        + RcmItcImportIgst.Amount + RcmItcOtherIgst.Amount + Itc4A4IsdIgst.Amount + ItcReportedAllOtherIgst.Amount
         - ItcReversed4B1Igst.Amount - ItcReversed4B2Igst.Amount);
 
     /// <summary>
@@ -257,6 +273,69 @@ public sealed record Gstr3b(
     /// <summary>Table 3.1(a) + 3.1(d) tax, IGST — see <see cref="OutwardAndRcmTaxCgst"/>.</summary>
     public Money OutwardAndRcmTaxIgst => new(OutwardIgst.Amount + RcmOutwardIgst.Amount);
 
+    // ================================================================= wave 19 pa — the FORM's 3.1(a) / 3.1(b) / 3.1(c)
+    //
+    // 🔴 WHY THESE ARE ADDITIVE AND THE POSITIONAL MEMBERS KEEP THEIR MEANING. TaxableOutwardValue / Outward* are
+    // "every forward outward supply that posted tax" and ExemptNilNonGstOutward is "every outward supply that posted
+    // none". GSTR-9 Tables 4 and 5, the annual computation's month figures and the set-off screens all read them in
+    // exactly that sense (GSTR-9 Table 4 INCLUDES 4C / 4D, Table 5 INCLUDES 5A / 5B), so they are left alone. What
+    // the GSTR-3B FORM asks for is a different cut of the same money, and the members below give it.
+    //
+    // SOURCE, read by content: FORM GSTR-3B [See rule 61(5)], CBIC "CGST Rules 2017 Part B forms"
+    // (cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-B-Forms.pdf, pp. 146-148): Table 3.1 rows
+    // "(a) Outward taxable supplies (other than zero rated, nil rated and exempted)", "(b) Outward taxable supplies
+    // (zero rated )", "(c) Other outward supplies (Nil rated, exempted)"; Instruction 1: "Value of Taxable Supplies =
+    // Value of invoices + value of Debit Notes - value of credit notes + value of advances received for which
+    // invoices have not been issued in the same month - value of advances adjusted against invoices"; Instruction 2:
+    // "Details of advances as well as adjustment of same against invoices to be adjusted and not shown separately".
+    // Vendor, read by content (help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/, last updated
+    // November 22, 2026): 3.1(b) lists "Exports LUT/Bond", "Exports Exempt", "Sales to SEZ – LUT/Bond", "Sales to SEZ –
+    // Taxable"; 3.1(c) lists "Sales Nil Rated"; 3.1(a) takes the journals "On Account of Advance Receipts" / "Sale
+    // against advance receipts".
+
+    /// <summary>Part of <see cref="TaxableOutwardValue"/>: the taxable value of zero-rated supplies ON PAYMENT of IGST — an
+    /// export (party State 96 / 99) or a supply to a party registered Regular and typed SEZ, posted with IGST.</summary>
+    public Money ZeroRatedWithPaymentValue { get; init; }
+    /// <summary>The IGST on <see cref="ZeroRatedWithPaymentValue"/> (part of <see cref="OutwardIgst"/>).</summary>
+    public Money ZeroRatedIgst { get; init; }
+    /// <summary>Part of <see cref="ExemptNilNonGstOutward"/>: the value of every untaxed supply to an export or SEZ party
+    /// (LUT / bond, and an exempt or nil-rated line to one, as the vendor's 3.1(b) lists them).</summary>
+    public Money ZeroRatedWithoutPaymentValue { get; init; }
+
+    /// <summary>Net advance taxable value of the period: GSTR-1 Table 11A less Table 11B (the same events, so 3.1(a) and
+    /// GSTR-1 cannot drift), signed, per registration by the receipt voucher.</summary>
+    public Money AdvanceTaxableValue { get; init; }
+    /// <summary>Net advance CGST (11A − 11B).</summary>
+    public Money AdvanceCgst { get; init; }
+    /// <summary>Net advance SGST/UTGST (11A − 11B).</summary>
+    public Money AdvanceSgst { get; init; }
+    /// <summary>Net advance IGST (11A − 11B).</summary>
+    public Money AdvanceIgst { get; init; }
+
+    /// <summary><b>Table 3.1(a) as filed</b>, taxable value: forward taxed supplies other than zero-rated, plus the net
+    /// advances (form Instruction 1).</summary>
+    public Money Filed31aTaxableValue =>
+        new(TaxableOutwardValue.Amount - ZeroRatedWithPaymentValue.Amount + AdvanceTaxableValue.Amount);
+    /// <summary>Table 3.1(a) as filed, CGST.</summary>
+    public Money Filed31aCgst => new(OutwardCgst.Amount + AdvanceCgst.Amount);
+    /// <summary>Table 3.1(a) as filed, SGST/UTGST.</summary>
+    public Money Filed31aSgst => new(OutwardSgst.Amount + AdvanceSgst.Amount);
+    /// <summary>Table 3.1(a) as filed, IGST (the zero-rated IGST is 3.1(b)'s).</summary>
+    public Money Filed31aIgst => new(OutwardIgst.Amount - ZeroRatedIgst.Amount + AdvanceIgst.Amount);
+    /// <summary><b>Table 3.1(b) as filed</b>, taxable value: zero-rated with and without payment of tax.</summary>
+    public Money Filed31bTaxableValue => new(ZeroRatedWithPaymentValue.Amount + ZeroRatedWithoutPaymentValue.Amount);
+    /// <summary><b>Table 3.1(c) as filed</b> (with 3.1(e), which this book does not separate): untaxed supplies other than
+    /// zero-rated.</summary>
+    public Money Filed31cValue => new(ExemptNilNonGstOutward.Amount - ZeroRatedWithoutPaymentValue.Amount);
+
+    /// <summary>Tax of 3.1(a) + 3.1(b) + 3.1(d) — everything Table 3.1 charges — CGST. GSTR-9 Table 9 (= its Table 4 total,
+    /// with 4F) equals the year's Σ of this.</summary>
+    public Money Filed31TaxCgst => new(Filed31aCgst.Amount + RcmOutwardCgst.Amount);
+    /// <summary>Tax of 3.1(a) + 3.1(b) + 3.1(d), SGST/UTGST.</summary>
+    public Money Filed31TaxSgst => new(Filed31aSgst.Amount + RcmOutwardSgst.Amount);
+    /// <summary>Tax of 3.1(a) + 3.1(b) + 3.1(d), IGST.</summary>
+    public Money Filed31TaxIgst => new(Filed31aIgst.Amount + ZeroRatedIgst.Amount + RcmOutwardIgst.Amount);
+
     /// <summary>Builds GSTR-3B over <c>[from, to]</c> for the GST registration named by
     /// <paramref name="registrationId"/> (census 6.23; <c>null</c> ⇒ the company's only registration — a
     /// multi-registration company REFUSES an unscoped build, see <c>GstReportSupport</c>).</summary>
@@ -269,15 +348,18 @@ public sealed record Gstr3b(
             return new Gstr3b(from, to, Money.Zero, Money.Zero, Money.Zero, Money.Zero, Money.Zero,
                 Money.Zero, Money.Zero, Money.Zero);
 
-        var (outCgst, outSgst, outIgst, taxable, exempt) = ReadSide(company, from, to, GstTaxDirection.Output, registrationId);
-        var (itcCgst, itcSgst, itcIgst, _, _) = ReadSide(company, from, to, GstTaxDirection.Input, registrationId);
+        var zr = new ZeroRatedAcc();
+        var (outCgst, outSgst, outIgst, taxable, exempt) = ReadSide(company, from, to, GstTaxDirection.Output, registrationId, zr);
+        var imports = new ZeroRatedAcc();   // T2-230 (1): Igst = the import-of-goods IGST inside itcIgst
+        var (itcCgst, itcSgst, itcIgst, _, _) = ReadSide(company, from, to, GstTaxDirection.Input, registrationId, imports);
+        var adv = ReadAdvances(company, from, to, registrationId);
 
         var rcm = ReadRcm(company, from, to, registrationId);
 
         // Phase 9 slice 2b: fold the §34 CDN net (signed by note type) into 3.1(a) outward — a credit note reduces the
         // outward tax + taxable value, a debit note increases them. CDN-linked vouchers are excluded from ReadSide (both
         // directions) so they are counted here once, signed (risk #4). No CDN ⇒ zero delta (byte-identical, ER-13).
-        var cdn = ReadCdn(company, from, to, registrationId);
+        var cdn = ReadCdn(company, from, to, registrationId, zr);
         outCgst += cdn.Cgst; outSgst += cdn.Sgst; outIgst += cdn.Igst; taxable += cdn.Taxable;
 
         // Phase 9 slice 7b: Table 4(B)/4(D) ITC-reversal projection — Σ the posted stat-adjustment reversal/reclaim
@@ -312,7 +394,58 @@ public sealed record Gstr3b(
             ItcReclaimed4D1Igst = new Money(rev.D1Igst), ItcReclaimed4D1Cess = new Money(rev.D1Cess),
             Itc4A4IsdCgst = new Money(isd.Cgst), Itc4A4IsdSgst = new Money(isd.Sgst),
             Itc4A4IsdIgst = new Money(isd.Igst), Itc4A4IsdCess = new Money(isd.Cess),
+            ZeroRatedWithPaymentValue = new Money(zr.Value), ZeroRatedIgst = new Money(zr.Igst),
+            ZeroRatedWithoutPaymentValue = new Money(zr.Untaxed),
+            Itc4A1ImportOfGoodsIgst = new Money(imports.Igst),
+            AdvanceTaxableValue = new Money(adv.Value), AdvanceCgst = new Money(adv.Cgst),
+            AdvanceSgst = new Money(adv.Sgst), AdvanceIgst = new Money(adv.Igst),
         };
+    }
+
+    /// <summary>The zero-rated parts collected by the outward sweeps (wave 19 pa, T2-225).</summary>
+    private sealed class ZeroRatedAcc
+    {
+        public decimal Value, Igst, Untaxed;
+    }
+
+    /// <summary>
+    /// <b>Whether a document's recipient makes its supply zero-rated</b> (wave 19 pa, T2-225): a party whose State is
+    /// overseas (96 / 99, an export) or a party registered <b>Regular</b> and typed SEZ. The same two tests the annual
+    /// computation's export and SEZ rows use (<c>GstAnnualComputation.TaxableCategoryOf</c> /
+    /// <c>ExemptValuesByCategory</c>), so GSTR-3B 3.1(b) and GSTR-9 4C / 4D / 5A / 5B are cut by one rule.
+    /// </summary>
+    internal static bool IsZeroRatedRecipient(Company company, Voucher v)
+    {
+        var party = v.PartyId is Guid pid ? company.FindLedger(pid)?.PartyGst : null;
+        return GstReportSupport.IsOverseasStateCode(party?.StateCode)
+            || party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez };
+    }
+
+    /// <summary>A zero-rated supply ON PAYMENT of tax: a zero-rated recipient and IGST posted. A zero-rated recipient with
+    /// CGST / SGST posted is a mis-posting (an SEZ or export supply is inter-State, IGST Act s.7(5)) and stays in 3.1(a),
+    /// where GSTR-1 files it as B2B.</summary>
+    private static bool IsZeroRatedWithPayment(Company company, Voucher v) =>
+        IsZeroRatedRecipient(company, v) && GstReportSupport.PostedForwardRouting(v) == true;
+
+    /// <summary>
+    /// <b>T2-224 — the advances of 3.1(a)</b>: Σ the period's <see cref="Gstr1.AdvanceEvents"/>, a receipt adding and an
+    /// adjustment or Rule-51 refund subtracting, each split by the SAME total-then-split rule GSTR-1 Tables 11A / 11B use
+    /// (<see cref="GstService.ComputeLineTax"/>), so 3.1(a)'s advance part equals GSTR-1 11A − 11B paisa for paisa and
+    /// GSTR-9 Table 4F (Σ the year's 11A − 11B) equals the year's Σ of it. Empty when the book holds no advance (ER-13).
+    /// </summary>
+    private static (decimal Value, decimal Cgst, decimal Sgst, decimal Igst) ReadAdvances(
+        Company company, DateOnly from, DateOnly to, Guid? registrationId)
+    {
+        decimal value = 0m, c = 0m, s = 0m, i = 0m;
+        foreach (var e in Gstr1.AdvanceEvents(company, from, to, registrationId))
+        {
+            var sign = e.Received ? 1m : -1m;
+            var a = e.Advance;
+            var split = GstService.ComputeLineTax(a.AdvanceAmount, a.RateBasisPoints, a.InterState);
+            value += sign * a.AdvanceAmount.Amount;
+            c += sign * split.Cgst.Amount; s += sign * split.Sgst.Amount; i += sign * split.Igst.Amount;
+        }
+        return (value, c, s, i);
     }
 
     /// <summary>
@@ -493,7 +626,7 @@ public sealed record Gstr3b(
     /// base type maps to Input) still nets the <b>output</b> tax up. A company with no §34 note yields a zero delta (ER-13).
     /// </summary>
     private static (decimal Cgst, decimal Sgst, decimal Igst, decimal Taxable) ReadCdn(
-        Company company, DateOnly from, DateOnly to, Guid? registrationId = null)
+        Company company, DateOnly from, DateOnly to, Guid? registrationId = null, ZeroRatedAcc? zr = null)
     {
         if (company.CreditDebitNoteLinks.Count == 0) return (0m, 0m, 0m, 0m);
 
@@ -514,6 +647,7 @@ public sealed record Gstr3b(
             if (GstReportSupport.IsInwardLinkedCreditDebitNote(company, v)) continue;
 
             var sign = link.CdnType == CdnType.Credit ? -1m : 1m;
+            var noteIgst = 0m;
             foreach (var line in v.Lines)
             {
                 if (line.Gst is not { } g || g.IsReverseCharge) continue;
@@ -521,10 +655,17 @@ public sealed record Gstr3b(
                 {
                     case GstTaxHead.Central: cgst += sign * line.Amount.Amount; break;
                     case GstTaxHead.State: sgst += sign * line.Amount.Amount; break;
-                    case GstTaxHead.Integrated: igst += sign * line.Amount.Amount; break;
+                    case GstTaxHead.Integrated: igst += sign * line.Amount.Amount; noteIgst += line.Amount.Amount; break;
                 }
             }
-            taxable += sign * GstReportSupport.InvoiceTaxableValue(v).Amount;
+            var noteTaxable = GstReportSupport.InvoiceTaxableValue(v).Amount;
+            taxable += sign * noteTaxable;
+            // Wave 19 pa (T2-225): a note against a zero-rated supply on payment moves 3.1(b), not 3.1(a).
+            if (zr is not null && IsZeroRatedWithPayment(company, v))
+            {
+                zr.Value += sign * noteTaxable;
+                zr.Igst += sign * noteIgst;
+            }
         }
         return (cgst, sgst, igst, taxable);
     }
@@ -535,7 +676,8 @@ public sealed record Gstr3b(
     /// double-counting the CGST+SGST legs); an all-exempt/nil outward supply adds its stock value to exempt.
     /// </summary>
     private static (decimal Cgst, decimal Sgst, decimal Igst, decimal Taxable, decimal Exempt) ReadSide(
-        Company company, DateOnly from, DateOnly to, GstTaxDirection direction, Guid? registrationId = null)
+        Company company, DateOnly from, DateOnly to, GstTaxDirection direction, Guid? registrationId = null,
+        ZeroRatedAcc? zr = null)
     {
         var cgst = 0m; var sgst = 0m; var igst = 0m; var taxable = 0m; var exempt = 0m;
 
@@ -614,6 +756,7 @@ public sealed record Gstr3b(
             if (sign == 0m) continue;   // "not on this side at all" — narrower than a sign change (see SignOf)
 
             var hasTax = false;
+            var docIgst = 0m;
             foreach (var line in voucher.Lines)
             {
                 if (line.Gst is not { } g) continue;
@@ -625,11 +768,25 @@ public sealed record Gstr3b(
                 {
                     case GstTaxHead.Central: cgst += sign * line.Amount.Amount; break;
                     case GstTaxHead.State: sgst += sign * line.Amount.Amount; break;
-                    case GstTaxHead.Integrated: igst += sign * line.Amount.Amount; break;
+                    case GstTaxHead.Integrated: igst += sign * line.Amount.Amount; docIgst += line.Amount.Amount; break;
                 }
             }
             if (hasTax)
-                taxable += sign * GstReportSupport.InvoiceTaxableValue(voucher).Amount;
+            {
+                var docTaxable = GstReportSupport.InvoiceTaxableValue(voucher).Amount;
+                taxable += sign * docTaxable;
+                // Wave 19 pa (T2-225): an export or SEZ supply on payment of IGST is the form's 3.1(b), not 3.1(a). It
+                // stays inside `taxable` / `igst` (GSTR-9 Table 4 includes 4C / 4D); the filed 3.1(a) subtracts it.
+                if (zr is not null && direction == GstTaxDirection.Output && IsZeroRatedWithPayment(company, voucher))
+                {
+                    zr.Value += sign * docTaxable;
+                    zr.Igst += sign * docIgst;
+                }
+                // T2-230 (1): on the ITC sweep the accumulator collects the import-of-goods IGST for 4(A)(1); it stays
+                // inside `igst` (GSTR-9 Table 6 / 6E read the whole) and the filed 4(A)(5) subtracts it.
+                if (zr is not null && direction == GstTaxDirection.Input && voucher.IsImportOfGoods)
+                    zr.Igst += sign * docIgst;
+            }
         }
 
         // 🔴 T2-162 — a CREDIT NOTE linked to a PURCHASE (the supplier's credit note, recorded against our purchase)
@@ -657,7 +814,7 @@ public sealed record Gstr3b(
         // Exempt/nil/non-GST outward value: outward vouchers with a stock/sales leg but NO tax line. These are
         // filtered out of PostedGstVouchers (which requires a tax line), so scan outward vouchers separately.
         if (direction == GstTaxDirection.Output)
-            exempt = ExemptOutwardValue(company, from, to, registrationId);
+            exempt = ExemptOutwardValue(company, from, to, registrationId, zr);
 
         return (cgst, sgst, igst, taxable, exempt);
     }
@@ -667,7 +824,7 @@ public sealed record Gstr3b(
     /// item lines but no tax line (an exempt supply posts zero tax). Reads posted stock-line values only.
     /// </summary>
     private static decimal ExemptOutwardValue(
-        Company company, DateOnly from, DateOnly to, Guid? registrationId = null)
+        Company company, DateOnly from, DateOnly to, Guid? registrationId = null, ZeroRatedAcc? zr = null)
     {
         if (!company.GstEnabled) return 0m;
         var exempt = 0m;
@@ -715,7 +872,12 @@ public sealed record Gstr3b(
             // — ER-5: an UNRESOLVED rate is not an exemption), so the two returns cannot drift. The taxed lines'
             // value is still counted exactly once, by ReadSide via InvoiceTaxableValue, which reads the POSTED tax
             // lines' TaxableValue and therefore never includes an exempt line — so there is no double count.
-            exempt += sign * ExemptValueOf(company, v);
+            var untaxed = sign * ExemptValueOf(company, v);
+            exempt += untaxed;
+            // Wave 19 pa (T2-225): every untaxed supply to an export or SEZ party is the form's 3.1(b) (the vendor's
+            // "Sales to SEZ – LUT/Bond", "Exports Exempt", …). It stays inside `exempt` (GSTR-9 Table 5 includes 5A /
+            // 5B); the filed 3.1(c) subtracts it.
+            if (zr is not null && IsZeroRatedRecipient(company, v)) zr.Untaxed += untaxed;
         }
 
         // 🔴 T2-166 (census 6.12, wave 10, §2X) — A LINKED §34 NOTE OF AN EXEMPT SUPPLY REDUCES 3.1(c).
@@ -750,7 +912,9 @@ public sealed record Gstr3b(
             if (GstReportSupport.IsInwardLinkedCreditDebitNote(company, v)) continue;
             if (GstReportSupport.IsOutwardReverseChargeSupply(company, v)) continue;
             var sign = link.CdnType == CdnType.Credit ? -1m : 1m;
-            exempt += sign * ExemptValueOf(company, v);
+            var untaxed = sign * ExemptValueOf(company, v);
+            exempt += untaxed;
+            if (zr is not null && IsZeroRatedRecipient(company, v)) zr.Untaxed += untaxed;
         }
         return exempt;
     }
@@ -780,6 +944,17 @@ public sealed record Gstr3b(
             foreach (var il in v.InventoryLines)
                 if (GstReportSupport.IsNonTaxableStockLine(company, v, valueLedger, il))
                     value += il.Value.Amount;
+            // 🔴 T2-222 (wave 19 pa) — A LINE TAXABLE AT 0% BESIDE A TAXED ONE. It posted no tax leg (GstService writes
+            // none for a zero amount), so it is in no posted group and InvoiceTaxableValue never counted it in 3.1(a);
+            // and IsNonTaxableStockLine is rightly false for it (0% is not exempt), so the line above did not count it
+            // either. It was in NO box while GSTR-1 Table 12 (and so GSTR-9 Table 17) filed it at rate 0. A supply
+            // taxable at 0% is a nil-rated supply, and the form's box for that is 3.1(c) "Other outward supplies (Nil
+            // rated, exempted)" (FORM GSTR-3B, cbic-gst.gov.in Part B forms p.146); the vendor lists "Sales Nil Rated"
+            // under 3.1(c). The lines are read off ItemInvoiceTaxSplit — the one split GSTR-1 Table 12, INV-01 and
+            // EWB-01 already share — so a line the posted taxable value shows WAS taxed (a master edited to 0% after
+            // posting) is not counted twice. IsNonTaxableStockLine is deliberately NOT widened: ten readers ask it
+            // "is this line exempt", and the answer for a 0% line is still no.
+            foreach (var (_, legValue) in ZeroRatedLegsOf(company, v, valueLedger)) value += legValue;
         }
 
         if (v.InventoryLines.Count == 0)
@@ -788,6 +963,52 @@ public sealed record Gstr3b(
                     value += legValue;
         // T2-210: and beside stock lines, on both kinds of item invoice, as GSTR-1's exempt bucket now counts them.
         foreach (var (_, legValue) in ItemInvoiceTaxSplit.ExemptServiceLegs(company, v)) value += legValue;
+        // T2-225 (wave 19 pa): a taxable service supplied to an export or SEZ party with no tax (LUT / bond).
+        foreach (var (_, legValue) in ZeroRatedUntaxedServiceLegs(company, v)) value += legValue;
         return value;
+    }
+
+    /// <summary>
+    /// <b>T2-222</b> — the parts of an item invoice that POSTED tax which are taxable at 0%: its stock lines in
+    /// <see cref="ItemInvoiceTaxSplit.Result.ZeroRated"/> and its service ledgers the split rates 0. Exactly the rows
+    /// <c>Gstr1.AccumulateHsn</c> files at rate 0 beside a posted group, so GSTR-9 Table 17 and Tables 4 + 5 foot.
+    /// Empty for a voucher with no stock lines (its legs are the accounting-invoice path's).
+    /// </summary>
+    internal static IEnumerable<(object Line, decimal Value)> ZeroRatedLegsOf(Company company, Voucher v, Domain.Ledger? valueLedger)
+    {
+        if (v.InventoryLines.Count == 0) yield break;
+        var split = ItemInvoiceTaxSplit.Of(company, v, valueLedger,
+            GstReportSupport.ReadPostedRateGroups(v).Select(g => (g.Rate, g.Taxable)).ToList());
+        foreach (var il in v.InventoryLines)
+            if (split.ZeroRated.Contains(il)) yield return (il, il.Value.Amount);
+        foreach (var leg in split.ServiceLegs)
+            if (leg.Rate == 0) yield return (leg.Ledger, leg.Value);
+    }
+
+    /// <summary>
+    /// <b>T2-225</b> — the TAXABLE service legs of a document to an export or SEZ party that posted no forward tax: a
+    /// supply under LUT / bond. Before, only an exempt or nil-rated service leg was ever read, so a consulting sale of
+    /// 4,444.44 to an SEZ under LUT was in no GSTR-3B box and so in neither GSTR-9 Table 5 nor 5B. Goods so supplied
+    /// were already counted (the whole stock value of an untaxed document); this is the service half. Read on the
+    /// document's natural value side only, so a deduction (a discount debit on a sale) is never added. Shared with
+    /// <c>Gstr1.AccumulateHsn</c>, which files the same legs, so GSTR-9 Table 17 still foots.
+    /// </summary>
+    internal static IEnumerable<(Domain.Ledger Ledger, decimal Value)> ZeroRatedUntaxedServiceLegs(Company company, Voucher v)
+    {
+        if (v.Lines.Any(l => l.Gst is { IsReverseCharge: false })) yield break;   // it posted tax: not "without payment"
+        if (!IsZeroRatedRecipient(company, v)) yield break;
+        if (v.InventoryLines.Count == 0)
+        {
+            var natural = Gstr1.NaturalServiceLegSide(company, v);
+            foreach (var (ledger, legValue, side) in Gstr1.ServiceLegs(company, v))
+                if (side == natural && !Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
+                    yield return (ledger, legValue);
+        }
+        else
+        {
+            foreach (var (ledger, legValue) in ItemInvoiceTaxSplit.ServiceLedgerLegs(company, v))
+                if (!Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
+                    yield return (ledger, legValue);
+        }
     }
 }
