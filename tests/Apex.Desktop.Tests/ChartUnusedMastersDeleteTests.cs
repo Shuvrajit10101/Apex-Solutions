@@ -170,6 +170,37 @@ public sealed class ChartUnusedMastersDeleteTests
         finally { w.Close(); }
     }
 
+    /// <summary>The book can change while the question is up. Y asks every guard again: one ledger used since then stops
+    /// the whole batch, and neither the book nor SQLite loses the other.</summary>
+    [AvaloniaFact]
+    public void Y_asks_every_guard_again_before_it_deletes_anything()
+    {
+        using var book = new QdMasterBook("Qd Reask Co", SeedLedgers);
+        var (w, vm) = book.Open();
+        try
+        {
+            QdMasterBook.OpenChart(w, vm);
+            QdMasterBook.Tick(w, vm, "Alpha Party", "Beta Party");
+            KdKeys.Press(w, PhysicalKey.D, RawInputModifiers.Alt);
+            Assert.True(vm.IsAcceptPromptOpen);
+
+            var c = vm.Company!;
+            new LedgerService(c).Post(new Voucher(Guid.NewGuid(), c.FindVoucherTypeByName("Journal")!.Id,
+                c.BooksBeginFrom.AddDays(4), new[]
+                {
+                    new EntryLine(c.FindLedgerByName("Beta Party")!.Id, Money.FromRupees(9.99m), DrCr.Debit),
+                    new EntryLine(c.FindLedgerByName("Sales Qd")!.Id, Money.FromRupees(9.99m), DrCr.Credit),
+                }));
+
+            KdKeys.Press(w, PhysicalKey.Y);
+            Assert.Contains("Cannot delete ledger 'Beta Party': 1 voucher has already been posted against it.", vm.Notice);
+            Assert.NotNull(c.FindLedgerByName("Alpha Party"));
+            Assert.NotNull(c.FindLedgerByName("Beta Party"));
+            Assert.NotNull(book.Reload().FindLedgerByName("Alpha Party"));
+        }
+        finally { w.Close(); }
+    }
+
     /// <summary>🔴 A tick on a row a filter then hides is dropped: Alt+D must never delete what is not on screen.</summary>
     [AvaloniaFact]
     public void A_ticked_ledger_the_filter_hides_is_no_longer_selected()
