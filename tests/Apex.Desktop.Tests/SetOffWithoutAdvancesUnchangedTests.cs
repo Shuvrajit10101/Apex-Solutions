@@ -55,6 +55,6 @@ public sealed class SetOffWithoutAdvancesUnchangedTests : IDisposable
         }
         Assert.Contains("CGST||1,381.21", itc);
         Assert.Contains("₹", months.ToString());
-        Assert.Equal(("?", "?", "?"), (Hash(itc), Hash(qrmp), Hash(months.ToString())));
+        Assert.Equal(("4EFF64FFAF884201", "195A0A04DC81E582", "861D290AE8293669"), (Hash(itc), Hash(qrmp), Hash(months.ToString())));
     }
 }

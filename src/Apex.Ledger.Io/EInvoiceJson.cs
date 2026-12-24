@@ -338,7 +338,7 @@ public static class EInvoiceJson
         if (home is not null && state is not null && GstReportSupport.PostedForwardRouting(voucher) is { } postedInter
             && postedInter == string.Equals(home, state, StringComparison.Ordinal))
             throw new InvalidOperationException(
-                $"{(postedInter ? "IGST" : "CGST and SGST")} was charged on {Document()}, but "
+                $"{(postedInter ? "IGST was" : "CGST and SGST were")} charged on {Document()}, but "
                 + (postedInter
                     ? $"'{party?.Name}' is in {Named(state)}, the same State as the supplier, where CGST and SGST are due. "
                     : $"'{party?.Name}' is in {Named(state)} and the supplier in {Named(home)}, where IGST is due. ")

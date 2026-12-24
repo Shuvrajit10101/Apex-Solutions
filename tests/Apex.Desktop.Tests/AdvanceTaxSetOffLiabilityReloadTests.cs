@@ -225,6 +225,38 @@ public sealed class AdvanceTaxSetOffLiabilityReloadTests : IDisposable
             page.Pmt06Rows.Select(r => $"{r.Month} {r.SelfAssessment}"));
     }
 
+    /// <summary>
+    /// The same rule without any advance: a May credit note of 2,000.05 with no May sale leaves May's output tax
+    /// at −180.01 / −180.00. The page used to fail to open on such a month. Nothing is payable in May, and June's 1,111.11 a
+    /// head is reduced by it.
+    /// </summary>
+    [Fact]
+    public void A_month_a_credit_note_takes_below_zero_is_carried_to_the_next_month()
+    {
+        var c = CompanyFactory.CreateSeeded(Name, AdvanceSetOffBook.FyFrom);
+        AdvanceSetOffBook.Fill(c, withAdvances: false);
+        var gst = new GstService(c);
+        var pune = c.Ledgers.Single(l => l.Name == "Pune Buyer");
+        var tax = gst.ComputeInvoiceTax([new GstService.TaxableLine(new Money(2_000.05m), 1800)], false, GstTaxDirection.Output, reverseSides: true);
+        new LedgerService(c).Post(new Voucher(Guid.NewGuid(), c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.CreditNote).Id,
+            new DateOnly(2025, 5, 20), new List<EntryLine>
+            {
+                new(c.Ledgers.Single(l => l.Name == "Consulting").Id, new Money(2_000.05m), DrCr.Debit),
+                new(pune.Id, new Money(2_000.05m + tax.TotalTax.Amount), DrCr.Credit),
+            }.Concat(tax.TaxLines).ToList(), number: 99, partyId: pune.Id));
+        new CompanyStorage(_dir).Save(c);
+
+        var (storage, book) = Reload();
+        var may = OpenPeriod(storage, book, new DateOnly(2025, 5, 1));
+        Assert.Equal("0.00 0.00 0.00", Liability(may));
+        Assert.Contains("carried forward to the next period: CGST ₹180.01, SGST/UTGST ₹180.00.", may.StatusText);
+        var june = OpenPeriod(storage, book, new DateOnly(2025, 6, 1));
+        Assert.Equal("931.10 931.11 0.00", Liability(june));
+        Assert.Contains("after negative output tax brought forward: CGST ₹180.01, SGST/UTGST ₹180.00.", june.StatusText);
+        Assert.True(june.PostSetOff(), june.Message);
+        Assert.Equal("0.00 0.00 0.00", OutputBalances(Reload().Company, new DateOnly(2025, 6, 1)));
+    }
+
     /// <summary>A company with two registrations: the screen states GSTR-3B's refusal instead of failing to open, and
     /// nothing can be posted from it.</summary>
     [Fact]
