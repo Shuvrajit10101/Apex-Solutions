@@ -172,7 +172,6 @@ public static class EInvoiceJson
         };
 
         var party = voucher.PartyId is Guid pid ? company.FindLedger(pid) : null;
-        var partyGst = party?.PartyGst;
 
         // Posted per-rate-group heads + the ring-fenced cess total, read off the tax lines (ER-9).
         var groups = ReadRateGroups(voucher);
@@ -231,7 +230,7 @@ public static class EInvoiceJson
                 Gstin = GstReportSupport.SupplierGstinOf(company, voucher),
                 Stcd = GstReportSupport.SupplierStateCodeOf(company, voucher),
             },
-            BuyerDtls = BuyerBlock(category, partyGst, GstReportSupport.SupplierStateCodeOf(company, voucher)),
+            BuyerDtls = BuyerBlock(company, voucher, category, party),
             ItemList = items,
             ValDtls = new ValDtlsDto
             {
@@ -286,34 +285,21 @@ public static class EInvoiceJson
     /// <see cref="GstReportSupport.IsOverseasStateCode"/> accepts both 96 and 99 — down to the single value the INV-01
     /// rules name.</item>
     /// </list>
-    /// <para>Otherwise <c>Pos</c> is the recipient's own state: it is what decides intra vs inter-state at the IRP
-    /// ("Validations" rule 24), so it tracks the same state code the buyer block declares.</para>
-    ///
-    /// <para><b>🔴 W0-15 OPEN GAP — this domestic limb was NOT reconciled, and the reason first given for that was
-    /// wrong. Recorded here rather than left to be re-derived.</b> The domestic ladder below is
-    /// <c>partyGst?.StateCode ?? homeStateCode</c> — the RAW derivation W0-15 replaced on the print path and in
-    /// GSTR-1 with <c>GstReportSupport.IssuedPlaceOfSupply</c>, which reconciles the live party master against the tax
-    /// the voucher actually POSTED. W0-15's plan row justified leaving it alone on the ground that "reconciling could
-    /// emit a triple the IRP rejects". <b>That is backwards on the shape that matters:</b> clear an IGST-bearing
-    /// invoice's party State and this block emits <c>Pos = Stcd = </c> the SUPPLIER's own State beside a recipient
-    /// GSTIN whose first two digits are a different State — breaching validation 17 (GSTIN prefix vs state code) and
-    /// validation 24 (supplier state == POS on an inter-state supply) at once. Not reconciling does not avoid an
-    /// IRP-rejected payload; it produces one, and now also disagrees with the GSTR-1 row for the same voucher.
-    /// <br/><b>Why it is still not changed here.</b> Minting an INV-01 payload is a WRITE path — the same class as
-    /// <c>EWayBillService.PrepareRecord</c>, which W0-15 flagged and pinned rather than changed — and the reconciled
-    /// answer for this shape is <c>null</c>, which <c>Pos</c>/<c>Stcd</c> may not be (both are <c>required</c> in the
-    /// schema). Choosing what an unreconstructable POS emits into a statutory payload needs its own R7 grounding and
-    /// its own slice; guessing it inside a routing clean-up would be the invention this campaign exists to stop.
-    /// <b>Today's output is therefore PINNED, not blessed</b>, by
-    /// <c>EInvoiceInv01SchemaConformanceTests.PINNED_GAP_the_inv01_buyer_block_still_derives_its_pos_from_the_raw_ladder</c>,
-    /// so it cannot change silently.</para>
+    /// <para><b>Otherwise both are the recipient's own State</b> (<see cref="DomesticBuyerStateCode"/>): the recorded one,
+    /// or, when none is recorded, the State its GSTIN begins with. Never the supplier's State beside another State's GSTIN
+    /// (T2-236, IV-640): NIC publishes "First two digits of the Supplier / Recipient GSTIN should match with the state code
+    /// passed in the Supplier / Recipient details" and "The state code of the Supplier GSTIN and POS will decide whether
+    /// the supply type is Interstate or Intrastate" (einv-apisandbox.nic.in/version1.03/generate-irn.html, "Validations in
+    /// e-Invoicing System", the rules this file calls 17 and 24; read by content 2026-12-24). A document those rules would
+    /// reject is refused here, by name.</para>
     /// </summary>
     private static BuyerDtlsDto BuyerBlock(
-        EInvoiceSupplyCategory category, PartyGstDetails? partyGst, string? homeStateCode)
+        Company company, Voucher voucher, EInvoiceSupplyCategory category, Domain.Ledger? party)
     {
+        var partyGst = party?.PartyGst;
         var isExport = category == EInvoiceSupplyCategory.Export;
         var isSez = category is EInvoiceSupplyCategory.SezWithPayment or EInvoiceSupplyCategory.SezWithoutPayment;
-        var stateCode = isExport || isSez ? OverseasPlaceOfSupply : partyGst?.StateCode ?? homeStateCode;
+        var stateCode = isExport || isSez ? OverseasPlaceOfSupply : DomesticBuyerStateCode(company, voucher, party);
 
         return new BuyerDtlsDto
         {
@@ -321,6 +307,44 @@ public static class EInvoiceJson
             Pos = stateCode,
             Stcd = stateCode,
         };
+    }
+
+    /// <summary>
+    /// The State a domestic INV-01 states for its buyer, or a refusal naming the party, the document and what disagrees:
+    /// the State recorded on the party; else the one its GSTIN begins with; else (no GSTIN and no State, an outward
+    /// reverse-charge supply to an unregistered person) the supplier's, as IGST Act s.10(1)(ca) fixes it. It is refused
+    /// when it is not the State of the buyer's GSTIN, or when the tax posted on the document says the opposite routing.
+    /// </summary>
+    private static string? DomesticBuyerStateCode(Company company, Voucher voucher, Domain.Ledger? party)
+    {
+        var gstin = party?.PartyGst?.Gstin is { } raw && !string.IsNullOrWhiteSpace(raw) ? raw.Trim() : null;
+        var gstinState = gstin is { Length: >= 2 } ? gstin[..2] : null;
+        var recorded = string.IsNullOrWhiteSpace(party?.PartyGst?.StateCode) ? null : party!.PartyGst!.StateCode;
+        var home = GstReportSupport.SupplierStateCodeOf(company, voucher);
+        var state = recorded ?? gstinState ?? home;
+
+        static string Named(string? code) => IndianState.FromCode(code) is { } s ? $"{s.Name} ({s.Code})" : $"State code '{code}'";
+        string Document() => $"document {EInvoiceService.DocumentNumberOf(company, voucher)}";
+
+        if (gstinState is not null && IndianState.FromCode(gstinState) is null)
+            throw new InvalidOperationException(
+                $"The GSTIN of '{party!.Name}' ({gstin}) does not begin with a State code, so the e-invoice of {Document()} "
+                + "cannot state the buyer's State. Correct the GSTIN on the party ledger and generate it again.");
+        if (gstinState is not null && !string.Equals(state, gstinState, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"'{party!.Name}' is recorded in {Named(state)}, but its GSTIN {gstin} belongs to {Named(gstinState)}. The "
+                + $"e-invoice portal refuses {Document()} when the two differ. Correct the State or the GSTIN on the party "
+                + "ledger and generate it again.");
+        if (home is not null && state is not null && GstReportSupport.PostedForwardRouting(voucher) is { } postedInter
+            && postedInter == string.Equals(home, state, StringComparison.Ordinal))
+            throw new InvalidOperationException(
+                $"{(postedInter ? "IGST" : "CGST and SGST")} was charged on {Document()}, but "
+                + (postedInter
+                    ? $"'{party?.Name}' is in {Named(state)}, the same State as the supplier, where CGST and SGST are due. "
+                    : $"'{party?.Name}' is in {Named(state)} and the supplier in {Named(home)}, where IGST is due. ")
+                + "The e-invoice portal refuses the document. Correct the State or the GSTIN on the party ledger, or the tax "
+                + "on the invoice, and generate it again.");
+        return state;
     }
 
     /// <summary>The schema's own literal for an unregistered/overseas recipient — <c>BuyerDtls.Gstin</c>'s pattern
