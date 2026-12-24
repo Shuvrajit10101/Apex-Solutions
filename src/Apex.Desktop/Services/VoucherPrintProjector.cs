@@ -695,8 +695,7 @@ public static class VoucherPrintProjector
             });
         }
 
-        AppendUntaxedChargeRows(company, voucher, rows);   // T2-238 (4), IV-632: see the helper
-        return rows;
+        return AppendUntaxedChargeRows(company, voucher, rows);   // T2-238 (4), IV-632: see the helper
     }
 
     /// <summary>
@@ -1106,7 +1105,6 @@ public static class VoucherPrintProjector
     /// </summary>
     private static Money PostedRoundOff(Company company, Voucher voucher)
     {
-        // T2-238 (4), IV-632: the ledger a voucher class rounds on, whatever its name, as well as Round Off.
         var roundOffIds = VoucherClassPosting.RoundOffLedgerIds(company, company.FindVoucherType(voucher.TypeId));
         var partyIsCredit = company.FindVoucherType(voucher.TypeId)?.BaseType == VoucherBaseType.Purchase;
 
@@ -1402,11 +1400,13 @@ public static class VoucherPrintProjector
     /// <summary>
     /// T2-238 (4) (wave 20, track qb; IV-632): the item invoice's charges that are no supply for GST, each a row under Other
     /// Charges in the ledger's own name. Which legs those are is <see cref="ItemInvoiceUntaxedCharges"/>'s answer; anything
-    /// else on the voucher still fails the footing check.
+    /// else on the voucher still fails the footing check. (<see cref="PostedRoundOff"/> reads the ledger a voucher class rounds
+    /// on, whatever its name.) Placed at the end of the file so that the line citations into it do not move.
     /// </summary>
-    private static void AppendUntaxedChargeRows(Company company, Voucher voucher, List<InvoiceChargeRow> rows)
+    private static List<InvoiceChargeRow> AppendUntaxedChargeRows(Company company, Voucher voucher, List<InvoiceChargeRow> rows)
     {
         foreach (var (ledger, amount) in ItemInvoiceUntaxedCharges.Of(company, voucher))
             rows.Add(new InvoiceChargeRow { Caption = ReportPrintProjector.Ascii(ledger.Name), Amount = amount });
+        return rows;
     }
 }
