@@ -5826,7 +5826,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM before (the right tax in the wrong row). Class: cloned row; the test is ours. Area: GST.** |
 | **What we ship** | `Gstr3b.ZeroRatedAdvanceValue` / `ZeroRatedAdvanceIgst`, a part of the net advances, move from 3.1(a) to 3.1(b) (value and IGST; new `Filed31bIgst`). The tax Table 3.1 charges in all is unchanged, so GSTR-9 Table 9 still equals the year's GSTR-3B, and Tables 11A / 11B are unchanged. **The test:** the advance is IGST and its place of supply is overseas (96 / 99), or the customer credited on the receipt is an export or SEZ party. A receipt keyed on the plain grid records no party on the voucher, so the customer is read off its credit lines. The adjustment and the refund follow the receipt, so all three net in one box. **Residual:** an SEZ advance credited to a general *advance from customers* ledger names no party anywhere, so it stays in 3.1(a); an advance on which no tax was charged (a supply under LUT) is in neither 11A nor 3.1, as before. |
-| **Tests** | `An_advance_for_an_export_or_SEZ_supply_is_filed_in_3_1b` (five receipts keyed on the real window; JSON month by month; the GSTR-3B screen by keys). Mutations M12..M18, M26 |
+| **Tests** | `An_advance_for_an_export_or_SEZ_supply_is_filed_in_3_1b` (five receipts keyed on the real window; JSON month by month; the GSTR-3B screen by keys). Mutations M12..M18, M26 redden. |
 
 ### IV-623 · **The new JSON keys are ours** (wave 20, track qa; census 6.10)
 
