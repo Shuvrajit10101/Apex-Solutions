@@ -64,6 +64,37 @@ public class UnusedStockItemsAndGroupsTests
         _ = untouched;
     }
 
+    /// <summary>A reorder level names a stock item, group or category without a foreign key. Deleted under it, the
+    /// master left a reference the whole-company import refuses the entire file over.</summary>
+    [Fact]
+    public void A_master_with_a_reorder_level_is_in_use_until_the_level_is_deleted()
+    {
+        var c = Seed();
+        var item = Item(c, "Reordered");
+        var inventory = new InventoryService(c);
+        var group = inventory.CreateStockGroup("Reordered Group");
+        var category = inventory.CreateStockCategory("Reordered Category");
+        var levels = new ReorderLevelsService(c);
+        var guards = new (ReorderScope Scope, Guid Id, Action Guard)[]
+        {
+            (ReorderScope.Item, item.Id, () => MasterDeletionRules.EnsureStockItemDeletable(c, item)),
+            (ReorderScope.Group, group.Id, () => MasterDeletionRules.EnsureStockGroupDeletable(c, group)),
+            (ReorderScope.Category, category.Id, () => MasterDeletionRules.EnsureStockCategoryDeletable(c, category)),
+        };
+
+        foreach (var (scope, id, guard) in guards)
+        {
+            Assert.True(Deletable(guard));
+            var level = levels.CreateOrUpdate(scope, id, reorderQuantity: 25m);
+            Assert.EndsWith("a reorder level is set for it. Delete the reorder level first.",
+                Assert.Throws<InvalidOperationException>(guard).Message);
+            if (scope == ReorderScope.Item) Assert.False(UnusedMasters.IsStockItemUnused(c, item));
+            levels.Delete(level.Id);
+            Assert.True(Deletable(guard));
+        }
+        Assert.True(UnusedMasters.IsStockItemUnused(c, item));
+    }
+
     [Fact]
     public void A_period_ignores_entries_outside_it_and_never_an_opening_or_another_master()
     {

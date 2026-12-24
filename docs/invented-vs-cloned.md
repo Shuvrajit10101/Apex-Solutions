@@ -6279,9 +6279,9 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | (1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen. (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
 | **Tests** | n/a (record). |
 
-## 2BM. ADDED 2026-12-24 — WAVE 20 TRACK `qd`: UNUSED STOCK ITEMS AND GROUPS, SPACEBAR SELECT AND BULK DELETE ON THE CHART OF ACCOUNTS, MULTI COST CATEGORY, PRICE LEVEL ALTERATION'S LABEL, TYPING IN OPTION PICKERS (T2-241) (census 2.12, 2.13, 3.10; IV-648..IV-655)
+## 2BM. ADDED 2026-12-24 — WAVE 20 TRACK `qd`: UNUSED STOCK ITEMS AND GROUPS, SPACEBAR SELECT AND BULK DELETE ON THE CHART OF ACCOUNTS, MULTI COST CATEGORY, PRICE LEVEL ALTERATION'S LABEL, TYPING IN OPTION PICKERS (T2-241) (census 2.12, 2.13, 3.10; IV-648..IV-656)
 
-> **This track's block is IV-648..IV-657**; IV-656 and IV-657 are unused. No schema change.
+> **This track's block is IV-648..IV-657**; IV-657 is unused. No schema change.
 >
 > **Ground, opened BY CONTENT 2026-12-24** (the page text itself, not a summary of it).
 > `help.tallysolutions.com/tally-prime/charts-of-accounts-tally/` (last updated November 19, 2026): "identify the
@@ -6318,7 +6318,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM (the vendor is silent on what the period does). Class: ours. Area: INV.** |
-| **What we ship** | F2 on **List of Stock Items (Unused)** opens From / To, seeded with the whole book; Enter or Ctrl+A applies, two blank boxes restore the whole book. An item is listed when no entry **dated in the period** names it. An opening balance and another master (a batch, a bill of materials, a price list) carry no date and always count, so the whole-book list is the same with and without a period that covers the book. **Alt+D asks the whole book**: an item used outside the period is on the list and is still refused by name. The ledger and group lists take no period: the page documents F2 for stock items only. The headings "List of Stock Items (Unused)" and "List of Groups (Unused)" are ours, in the shape of the ledger pane's. |
+| **What we ship** | F2 on **List of Stock Items (Unused)** opens From / To, seeded with the whole book; Enter or Ctrl+A applies, two blank boxes restore the whole book. An item is listed when no entry **dated in the period** names it. An opening balance and another master (a batch, a bill of materials, a price list, a reorder level) carry no date and always count, so the whole-book list is the same with and without a period that covers the book. **Alt+D asks the whole book**: an item used outside the period is on the list and is still refused by name. The ledger and group lists take no period: the page documents F2 for stock items only. The headings "List of Stock Items (Unused)" and "List of Groups (Unused)" are ours, in the shape of the ledger pane's. |
 | **Tests** | `ChartUnusedMastersDeleteTests.F2_sets_the_period_of_the_unused_list_and_the_delete_still_asks_the_whole_book`; `UnusedStockItemsAndGroupsTests`. Mutations M8, M12 redden. |
 
 ### IV-651 · **A bulk delete is all or nothing, and only of what is on screen** (wave 20, track qd)
@@ -6352,7 +6352,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM (closed; T2-241). Class: keyboard contract. Area: NAV.** |
-| **What we ship** | `PickerDisplayTextConverter` reads a ledger, then `Name`, then **`Display`**, then `ToString()`. 88 option classes carry only `Display`, so typing in their pickers searched the class name. One converter, so all of them move together. `Name` still wins where a class has both. |
+| **What we ship** | `PickerDisplayTextConverter` reads a ledger, then `Name`, then **`Display`**, then `ToString()`. 88 option classes carry only `Display`, so typing in their pickers searched the class name. One converter, so all of them move together. `Name` still wins where a class has both. Two classes painted by another property (the tracking number and the security level) search by it through their own `ToString`. |
 | **Tests** | `PickerDisplayFallbackTests` (typed on the parent group and the parent stock group pickers, saved, re-read). Mutation M3 reddens both. |
 
 ### IV-655 · **Found by this track and not changed** (wave 20, track qd)
@@ -6362,6 +6362,15 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW. Class: known gaps. Area: MST / INV.** |
 | **What we ship** | (1) The **Stock Category** and **Unit** masters still head their alteration screen "Stock Category Creation" / "Unit of Measure Creation": the axaml literal, where `Caption` exists and is unread. The button is right on both. Same shape as the one closed here for Price Level (census 3.2, 3.5). (2) `stock-items-faq/` documents **Alt+B (Zero Opening Balance)** on Multi Stock Item Alteration too ("The opening balances of all Stock Items will get removed"); ours is on the ledger grid only (`IV-88`). |
 | **Tests** | n/a (record). |
+
+### IV-656 · **What keeps a stock item off the unused list, against the vendor's own list** (wave 20, track qd, from the review)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: divergence, vendor speaks. Area: INV.** |
+| **What TallyPrime documents** | `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026): a stock item cannot be deleted when it is used in transactions, "configured as **component** in BOM", or set in a voucher class; and, under deleting several at once, "If the stock items are used as BOM then **first delete the main item** then try to delete its components." So the finished item of a bill of materials can be deleted there while the bill exists. |
+| **What we ship** | The finished item is refused ("1 bill of materials") and is not listed as unused until its bill of materials is deleted (Alt+D on the Bill of Materials master); then the item and its components both go. Batches and price lists refuse in the same way, and the vendor page does not mention them. **Fixed in the review:** a stock item, stock group or stock category with a **reorder level** used to be deletable. The orphaned reorder level was then exported, and importing that file was refused whole ("Stock item reference … could not be resolved"). It is now refused with "a reorder level is set for it. Delete the reorder level first." |
+| **Tests** | `UnusedStockItemsAndGroupsTests.A_master_with_a_reorder_level_is_in_use_until_the_level_is_deleted`. |
 
 ## 3. Grouped by area
 

@@ -818,10 +818,10 @@ public static class MasterDeletionRules
     /// only by a BOM emptied the master from memory, threw <c>SQLITE_CONSTRAINT_FOREIGNKEY</c> out of the key
     /// handler with an empty notice bar, and left the open company unsavable forever. They are counted.</para>
     ///
-    /// <para><b>What is still NOT counted, and this half of the old note was right:</b>
-    /// <c>ReorderDefinition.TargetId</c> carries <b>no</b> <c>REFERENCES</c> clause in the schema, so a reorder
-    /// definition really does dangle softly rather than fail a Save. It is left uncounted deliberately, and it is
-    /// the only member of the old list that behaves the way the old sentence described.</para>
+    /// <para><b>A reorder level refuses too (wave 20 qd review).</b> <c>ReorderDefinition.TargetId</c> carries no
+    /// <c>REFERENCES</c> clause, so the Save succeeds and this guard used to leave it uncounted. The orphan is not
+    /// harmless: the whole-company export still carries it and the import then refuses the entire file ("Stock item
+    /// reference … could not be resolved"). See <see cref="EnsureNoReorderLevel"/>.</para>
     /// </summary>
     /// <exception cref="InvalidOperationException">The stock item is used by an entry, or named by another
     /// master.</exception>
@@ -847,6 +847,16 @@ public static class MasterDeletionRules
         }
 
         ThrowIfNamed(StockItemReferenceParts(company, item, AnyDate), $"stock item '{item.Name}'");
+        EnsureNoReorderLevel(company, ReorderScope.Item, item.Id, $"stock item '{item.Name}'");
+    }
+
+    /// <summary>Refuses a stock item, group or category that a reorder level is set for. Its own sentence, because
+    /// <see cref="ThrowIfNamed"/> says the company could not be saved, which is not what happens here.</summary>
+    private static void EnsureNoReorderLevel(Company company, ReorderScope scope, Guid targetId, string what)
+    {
+        if (company.FindReorderDefinition(scope, targetId) is null) return;
+        throw new InvalidOperationException(
+            $"Cannot delete {what}: a reorder level is set for it. Delete the reorder level first.");
     }
 
     /// <summary>
@@ -865,7 +875,8 @@ public static class MasterDeletionRules
 
         var (invoiceLines, inventoryLines, openings) = StockItemEntryCounts(company, item, counts ?? AnyDate);
         return invoiceLines + inventoryLines + openings > 0
-            || StockItemReferenceParts(company, item, counts ?? AnyDate).Count > 0;
+            || StockItemReferenceParts(company, item, counts ?? AnyDate).Count > 0
+            || company.FindReorderDefinition(ReorderScope.Item, item.Id) is not null;
     }
 
     private static bool AnyDate(DateOnly _) => true;
@@ -1157,7 +1168,11 @@ public static class MasterDeletionRules
         var items = company.StockItems.Count(i => i.StockGroupId == group.Id);
 
         var total = subGroups + items;
-        if (total == 0) return;
+        if (total == 0)
+        {
+            EnsureNoReorderLevel(company, ReorderScope.Group, group.Id, $"stock group '{group.Name}'");
+            return;
+        }
 
         var parts = new List<string>();
         AddPart(parts, subGroups, "sub-group", "sub-groups");
@@ -1183,7 +1198,11 @@ public static class MasterDeletionRules
         var items = company.StockItems.Count(i => i.CategoryId == category.Id);
 
         var total = subCategories + items;
-        if (total == 0) return;
+        if (total == 0)
+        {
+            EnsureNoReorderLevel(company, ReorderScope.Category, category.Id, $"stock category '{category.Name}'");
+            return;
+        }
 
         var parts = new List<string>();
         AddPart(parts, subCategories, "sub-category", "sub-categories");
