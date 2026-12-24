@@ -6866,13 +6866,13 @@
                             <Border Grid.Row="2" Background="{StaticResource BrandNavy}">
                               <Grid ColumnDefinitions="*,Auto,Auto,Auto,Auto,160">
                                 <TextBlock Grid.Column="0" Text="{Binding NameHeader}" Classes="colHdr"/>
-                                <TextBlock Grid.Column="1" Text="Group" Classes="colHdr" Width="130" Margin="4,0"
+                                <TextBlock Grid.Column="1" Text="Group" Classes="colHdr" Width="110" Margin="4,0"
                                            IsVisible="{Binding ShowsStockDetails}"/>
-                                <TextBlock Grid.Column="2" Text="Units" Classes="colHdr" Width="60" Margin="4,0"
+                                <TextBlock Grid.Column="2" Text="Units" Classes="colHdr" Width="52" Margin="4,0"
                                            IsVisible="{Binding ShowsStockDetails}"/>
-                                <TextBlock Grid.Column="3" Text="Opening Qty" Classes="colHdr" Width="100" Margin="4,0"
+                                <TextBlock Grid.Column="3" Text="Opening Qty" Classes="colHdr" Width="84" Margin="4,0"
                                            TextAlignment="Right" IsVisible="{Binding ShowsStockDetails}"/>
-                                <TextBlock Grid.Column="4" Text="Rate" Classes="colHdr" Width="90" Margin="4,0"
+                                <TextBlock Grid.Column="4" Text="Rate" Classes="colHdr" Width="74" Margin="4,0"
                                            TextAlignment="Right" IsVisible="{Binding ShowsStockDetails}"/>
                                 <TextBlock Grid.Column="5" Text="{Binding DetailHeader}" Classes="colHdr"
                                            TextAlignment="Right"/>
@@ -6904,19 +6904,19 @@
                                                    Foreground="#2E7D32" Margin="1,0,0,0"
                                                    HorizontalAlignment="Left" VerticalAlignment="Center"
                                                    IsVisible="{Binding IsSelected}"/>
-                                        <TextBlock Grid.Column="1" Text="{Binding UnderName}" Width="130" Margin="4,0"
+                                        <TextBlock Grid.Column="1" Text="{Binding UnderName}" Width="110" Margin="4,0"
                                                    IsVisible="{Binding ShowsStockDetails}" FontSize="11"
                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                                    Foreground="#6A6A6A"/>
-                                        <TextBlock Grid.Column="2" Text="{Binding UnitText}" Width="60" Margin="4,0"
+                                        <TextBlock Grid.Column="2" Text="{Binding UnitText}" Width="52" Margin="4,0"
                                                    IsVisible="{Binding ShowsStockDetails}" FontSize="11"
                                                    VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                                    Foreground="#6A6A6A"/>
-                                        <TextBlock Grid.Column="3" Text="{Binding OpeningQuantityText}" Width="100"
+                                        <TextBlock Grid.Column="3" Text="{Binding OpeningQuantityText}" Width="84"
                                                    Margin="4,0" IsVisible="{Binding ShowsStockDetails}" FontSize="11"
                                                    VerticalAlignment="Center" TextAlignment="Right"
                                                    Foreground="#6A6A6A"/>
-                                        <TextBlock Grid.Column="4" Text="{Binding OpeningRateText}" Width="90"
+                                        <TextBlock Grid.Column="4" Text="{Binding OpeningRateText}" Width="74"
                                                    Margin="4,0" IsVisible="{Binding ShowsStockDetails}" FontSize="11"
                                                    VerticalAlignment="Center" TextAlignment="Right"
                                                    Foreground="#6A6A6A"/>
