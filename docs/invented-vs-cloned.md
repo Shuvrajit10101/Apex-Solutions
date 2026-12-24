@@ -6338,7 +6338,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW (closed). Class: document refused. Area: PRT.** |
-| **What TallyPrime does** | `help.tallysolutions.com/round-off-invoice-and-ledger-values/` (cited on `VoucherClassPosting`): the operator picks the round-off ledger. |
+| **What TallyPrime does** | `help.tallysolutions.com/tally-prime/accounting/round-off-invoice-and-ledger-values/` (last updated November 23, 2026, opened by content 2026-12-24): *"Under Additional Accounting Entries, select a ledger created under Indirect Expenses for accounting invoice round-off."* So the operator picks the ledger. The page also has a ledger of type *Invoice Rounding* that the operator selects on the invoice itself; that type is not built here. |
 | **What we ship** | The print's round-off line now reads the ledger a voucher class of the type rounds on, whatever its name, as well as *Round Off* (`VoucherClassPosting.RoundOffLedgerIds`). A charge on a ledger that is no supply for GST (Cartage with no GST block) is stated under other charges in the ledger's own name; before, either one made the Grand Total miss the party leg and the invoice printed as a plain voucher. **Ours:** the class is not recorded on the voucher, so if it is later deleted a round-off on another ledger is again refused (downward) or stated as an other charge (upward). A leg on the reducing side that is not a round-off is still refused. |
 | **Tests** | `A_class_round_off_on_any_ledger_and_an_untaxed_charge_print_on_the_invoice`. Mutations MQ11, MQ12. |
 
