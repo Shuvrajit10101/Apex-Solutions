@@ -350,6 +350,41 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
         Assert.Contains("Other Sales Cr 4983.36", Legs(book, id));
     }
 
+    /// <summary>Several item lines under a split class: the base is the leg that posted, not each line's share rounded on its
+    /// own. 13 Pumps at 411.37 and 9 at 41.39 are 5,720.32, of which 60 % posts as 3,432.19; with IGST 617.79 the base is
+    /// 4,049.98, TCS 40. Two shares rounded apart (3,208.69 + 223.51) are a paisa over, 4,050.00, TCS 41. A third line of Scrap
+    /// (7 at 13.13 = 91.91, its own nature) is in whole: 3,487.34 posts, and the base is 3,432.19 + 91.91 + IGST 634.34.</summary>
+    [AvaloniaTheory]
+    [InlineData(false, "3432.19", "Surat Buyer 6CE 4049.98 40.00")]
+    [InlineData(true, "3487.34", "Surat Buyer 6CE 4158.44 42.00")]
+    public void A_split_over_several_lines_collects_on_the_leg_that_posts(bool scrapToo, string leg, string filed)
+    {
+        var vm = Seed();
+        var c = vm.Company!;
+        var types = new VoucherTypeService(c);
+        var sales = c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales && t.IsActive);
+        var split = types.AddClass(sales.Id, "E Split", useClassForInterGodownTransfers: false);
+        types.AddClassAllocation(sales.Id, split.Id, c.FindLedgerByName("Scrap Sales")!.Id, 6_000);
+        types.AddClassAllocation(sales.Id, split.Id, c.FindLedgerByName("Sales")!.Id, 4_000);
+
+        var id = Guid.Empty;
+        OnInvoice(vm, "Surat Buyer", "E Split", "Pump", "13", "411.37", [], (w, e) =>
+        {
+            foreach (var (item, qty, rate) in new[] { ("Pump", "9", "41.39"), ("Scrap", "7", "13.13") }.Take(scrapToo ? 2 : 1))
+            {
+                var line = e.AddInventoryLine();
+                line.SelectedItem = e.StockItems.Single(i => i.Name == item);
+                line.SelectedGodown = e.Godowns.First();
+                (line.QuantityText, line.RateText) = (qty, rate);
+            }
+            Key(w, PhysicalKey.A, RawInputModifiers.Control);
+            id = Assert.Single(vm.Company!.Vouchers).Id;
+        });
+        var book = Reload();
+        Assert.Contains("Scrap Sales Cr " + leg, Legs(book, id));
+        Assert.Equal([filed], Form27Eq(book));
+    }
+
     // ================================================================ (3) a class ledger with no GST block
 
     /// <summary>Handling has no GST block; its group declares SAC 996719 at 12%. 3 x 5.07 = 15.21 bears IGST 1.83 (12%), files in

@@ -127,11 +127,19 @@ public sealed partial class VoucherEntryViewModel
     /// The sales ledger(s) an item line's value posts to, for the TCS nature a ledger declares (IV-629): the one value
     /// ledger, or, under a class that splits the value across several, each of them with its share. Without this a split
     /// class on TCS sales ledgers has no single ledger to ask (<see cref="GstAnchorLedger"/> is null) and collects nothing.
+    /// <para>The class posts one split of the invoice's whole item value, so a line's share is what it adds to that split
+    /// after the <paramref name="before"/> already on the lines above it: the shares then add up to the posted legs, which
+    /// shares rounded line by line do not (a paisa over can be a rupee of TCS).</para>
     /// </summary>
-    private IEnumerable<(DomainLedger? Ledger, Money Value)> TcsValueShares(Money lineValue) =>
-        ActiveVoucherClass is { LedgerAllocations.Count: > 1 } split
-            ? VoucherClassPosting.Allocate(split, lineValue).Select(a => (_company.FindLedger(a.LedgerId), a.Amount))
-            : [(GstAnchorLedger, lineValue)];
+    private IEnumerable<(DomainLedger? Ledger, Money Value)> TcsValueShares(Money before, Money lineValue)
+    {
+        if (ActiveVoucherClass is not { LedgerAllocations.Count: > 1 } split) return [(GstAnchorLedger, lineValue)];
+        var above = VoucherClassPosting.Allocate(split, before).ToLookup(a => a.LedgerId, a => a.Amount.Amount);
+        return VoucherClassPosting.Allocate(split, new Money(before.Amount + lineValue.Amount))
+            .GroupBy(a => a.LedgerId, a => a.Amount.Amount)
+            .Select(g => (_company.FindLedger(g.Key), new Money(g.Sum() - above[g.Key].Sum())))
+            .Where(s => s.Item2 != Money.Zero);
+    }
 
     /// <summary>The first additional-ledger row that cannot post, in words; or null.</summary>
     private string? ItemLedgerRefusal()

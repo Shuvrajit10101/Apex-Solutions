@@ -8242,12 +8242,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var order = new List<NatureOfGoods>();
         var value = new Dictionary<Guid, decimal>();
         var taxable = new Dictionary<Guid, List<GstService.TaxableLine>>();
+        var before = Money.Zero;   // the item value of the lines above, which a class's split runs over
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
         {
+            var above = before;
+            before = new Money(above.Amount + l.LineValue.Amount);
             if (l.ParsedRate is not { } rate || rate <= 0m) continue;
             // ER-4: the same LineValue the totals / GST / posting use (see ComputeItemInvoiceGst). A class that splits the
             // value has no single sales ledger, so each share is asked about its own (T2-238 (1); see the helper).
-            foreach (var (shareLedger, share) in TcsValueShares(l.LineValue))
+            foreach (var (shareLedger, share) in TcsValueShares(above, l.LineValue))
             {
                 var nature = _tcs.ResolveNature(l.SelectedItem, shareLedger);
                 if (nature is null || !nature.IsSelectableOn(Date)) continue; // non-TCS line / legacy year-gated ⇒ skip
