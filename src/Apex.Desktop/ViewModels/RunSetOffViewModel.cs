@@ -47,7 +47,8 @@ public sealed class GstCashCellRowVm
 /// <see cref="GstDepositService"/> (a PMT-06 challan funds the electronic cash ledger; the discharge then draws on it).
 ///
 /// <para>The demand mirrors the projection screen exactly, so the two never disagree: the <b>liability</b> is the
-/// selected month's GSTR-3B forward output tax (its RCM output, incl. the ring-fenced cess, is <b>cash-only</b> — ER-3
+/// selected month's <see cref="GstOutputLiability"/>, the tax its GSTR-3B files in 3.1(a) and 3.1(b), net advances
+/// included, less any negative liability of earlier months (its RCM output, incl. the ring-fenced cess, is <b>cash-only</b> — ER-3
 /// — and never enters the credit steps), and the <b>credit</b> is the real Input-ledger pool read from
 /// <see cref="ElectronicLedgersView"/> cumulatively to that month's end — net of Rule-42/43/37/37A reversals and of any
 /// prior set-off, inclusive of the opening balance.</para>
@@ -196,7 +197,22 @@ public sealed partial class RunSetOffViewModel : ViewModelBase
 
         // Liability = THIS period's 3B. Credit = the Input pool cumulatively to this period's end (credit carries
         // forward; a month's liability is discharged out of everything accumulated up to it).
-        var g3b = Gstr3b.Build(_company, monthFrom, monthTo);
+        // T2-237: the refusal a multi-registration company gets from GSTR-3B is shown as the page's status, as on the
+        // projection screen; the previous period's allocation must not stay behind it, or Run would post that one.
+        Gstr3b g3b;
+        GstOutputLiability liability;
+        try
+        {
+            g3b = Gstr3b.Build(_company, monthFrom, monthTo);
+            liability = GstOutputLiability.Build(_company, monthFrom, monthTo);
+        }
+        catch (InvalidOperationException ex)
+        {
+            Allocation = default!;
+            _cashDue = new();
+            StatusText = ex.Message;
+            return;
+        }
         var pools = ElectronicLedgersView.Build(_company, fyFrom, monthTo);
 
         // The demand must describe the period as if THIS period's own set-off had not been posted yet — because
@@ -210,7 +226,10 @@ public sealed partial class RunSetOffViewModel : ViewModelBase
         var postedBack = PostedSetOffCreditFor(period.Period);
 
         var demand = new SetOff.SetOffDemand(
-            LiabCgst: P(g3b.OutwardCgst), LiabSgst: P(g3b.OutwardSgst), LiabIgst: P(g3b.OutwardIgst), LiabCess: 0,
+            // T2-237: the filed 3.1(a) + 3.1(b) tax, net advances included. A receipt voucher credits its advance tax to
+            // the Output ledgers and the adjusting journal debits it back, so this is what clears them (IV-638).
+            LiabCgst: P(new Money(liability.Payable.Cgst)), LiabSgst: P(new Money(liability.Payable.Sgst)),
+            LiabIgst: P(new Money(liability.Payable.Igst)), LiabCess: 0,
             // RCM output is cash-only (ER-3); TotalRcmOutward omits the ring-fenced cess (ER-2), so it is added here.
             LiabRcmCash: P(g3b.TotalRcmOutward) + P(g3b.RcmOutwardCess),
             CreditCgst: P(pools.CreditCgst) + postedBack(GstTaxHead.Central),
@@ -269,6 +288,7 @@ public sealed partial class RunSetOffViewModel : ViewModelBase
               $"residual cash ₹{TotalCashText} (incl. cash-only RCM ₹{R(alloc.CashRcm)}). Running again replaces it."
             : $"Preview — credit utilised ₹{TotalCreditUtilisedText}  ·  residual cash payable ₹{TotalCashText} " +
               $"(incl. cash-only RCM ₹{R(alloc.CashRcm)}).";
+        StatusText += ItcSetOffReportViewModel.NegativeLiabilityNote(liability);
     }
 
     /// <summary>This period's still-due cash per head (its residual net of what was already discharged inside the
@@ -356,6 +376,8 @@ public sealed partial class RunSetOffViewModel : ViewModelBase
 
         // An all-cash period utilises no credit: PostSetOff would delete any prior posting and return null. Say so
         // rather than reporting a Journal that was never written.
+        if (Allocation.Lines.Count == 0 && Allocation.TotalCash == 0)
+            return Fail($"No output tax is payable for {period.Label}, so there is nothing to set off.");
         if (Allocation.Lines.Count == 0)
             return Fail($"No credit is available to utilise for {period.Label} — " +
                         $"the whole liability (₹{TotalCashText}) falls to cash. Deposit a challan and discharge it.");
