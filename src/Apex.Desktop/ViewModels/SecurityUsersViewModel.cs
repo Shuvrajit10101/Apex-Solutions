@@ -46,6 +46,9 @@ public sealed class SecurityLevelRow
 
     public string LevelName => Level.Name;
 
+    /// <summary>The painted label, which is what typing in the Level picker searches (T2-241's class).</summary>
+    public override string ToString() => LevelName;
+
     /// <summary>"Owner" for a level that reaches everything, otherwise a blank — the operator's cue that a level
     /// cannot be restricted.</summary>
     public string OwnerState => Level.IsOwner ? "Owner" : string.Empty;

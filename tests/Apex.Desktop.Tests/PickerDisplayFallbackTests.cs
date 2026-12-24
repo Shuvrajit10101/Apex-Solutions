@@ -79,6 +79,16 @@ public sealed class PickerDisplayFallbackTests
         finally { w.Close(); }
     }
 
+    /// <summary>The two picker option classes painted by neither <c>Name</c> nor <c>Display</c> that had no
+    /// <c>ToString</c> of their own: the delivery / receipt note tracking number and the security level.</summary>
+    [Fact]
+    public void Options_painted_by_another_property_search_by_it()
+    {
+        Assert.Equal("GRN-1 of 1-Apr", PickerDisplayTextConverter.Resolve(new TrackingNumberChoice("GRN-1 of 1-Apr", "GRN-1")));
+        var level = new Apex.Ledger.Domain.SecurityLevel("Cashier");
+        Assert.Equal("Cashier", PickerDisplayTextConverter.Resolve(new SecurityLevelRow(level, 0)));
+    }
+
     private sealed class Both { public string Name => "by name"; public string Display => "by display"; }
 
     private sealed class BlankDisplay { public string Display => " "; public override string ToString() => "by text"; }
