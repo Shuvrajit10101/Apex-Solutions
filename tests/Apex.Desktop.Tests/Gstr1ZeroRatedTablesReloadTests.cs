@@ -468,6 +468,49 @@ public sealed class Gstr1ZeroRatedTablesReloadTests : IDisposable
         Assert.Equal(["-"], Table6(G1(c), "tbl6b_sez"));
     }
 
+    /// <summary>Each registration files its own: a Gujarat branch's SEZ invoice and 0% service are in the branch's GSTR-1 and
+    /// GSTR-3B and in nothing of the first registration's.</summary>
+    [Fact]
+    public void Table_6B_and_the_nil_figure_are_scoped_to_the_registration()
+    {
+        var c = Seed().Company!;
+        var branch = new GstRegistration(Guid.NewGuid(), "Gujarat Registration", "24", GstinFor("24", "AABCC1206D"),
+            GstRegistrationType.Regular, c.FinancialYearStart);
+        c.Gst!.AddRegistration(branch);
+        Post(c, VoucherBaseType.Sales, "Chennai Sez Unit", [("Consulting", 1_000.01m), ("Tuition", 11.11m)], [("Consulting", 1800)], 2, registration: branch.Id);
+        Post(c, VoucherBaseType.Sales, "Surat Buyer", [("Export Freight", 77.77m)], [], 3, registration: branch.Id);
+        Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Export Freight", 33.33m)], [], 4);
+        c = SaveAndReload(c);
+        string Of(Guid id)
+        {
+            var g1 = G1(c, id);
+            var b = G3B(c, id);
+            return $"6B {string.Join(", ", Table6(g1, "tbl6b_sez").Select(r => r.Split('@')[^1]))}; nil {R(P(g1, "nil_exempt_nongst_paisa"))}"
+                + $"; 3.1(b) {R(P(b, "tbl3_1b_txval_paisa"))}; 3.1(c) {R(P(b, "tbl3_1c_nil_exempt_nongst_paisa"))}";
+        }
+        Assert.Equal("6B 1800 1000.01 i180.00, 0 11.11 i0.00; nil 77.77; 3.1(b) 1011.12; 3.1(c) 77.77", Of(branch.Id));
+        Assert.Equal("6B -; nil 33.33; 3.1(b) 0.00; 3.1(c) 33.33", Of(GstRegistration.PrimaryId));
+    }
+
+    /// <summary>The offline returns page previews what the file carries: Table 6 apart from B2B, and the same 3.1(b).</summary>
+    [Fact]
+    public void The_offline_preview_states_table_6()
+    {
+        var c = Seed().Company!;
+        FillZeroRated(c);
+        c = SaveAndReload(c);
+        string[] Figures(GstOfflineReturnKind kind, params string[] labels)
+        {
+            var page = new GstOfflineReturnsViewModel(c, kind);
+            return labels.Select(l => page.Figures.Single(f => f.Label == l).Value).ToArray();
+        }
+        Assert.Equal(["1", "7,788.89", "1,000.00", "5,944.50", "240.01", "300.03"], Figures(GstOfflineReturnKind.Gstr1,
+            "B2B invoices", "Exports (6A) taxable value", "Exports (6A) IGST", "SEZ supplies (6B) taxable value",
+            "SEZ supplies (6B) IGST", "Exempt / nil / non-GST value"));
+        Assert.Equal(["12,400.05", "1,240.01", "300.03"], Figures(GstOfflineReturnKind.Gstr3b,
+            "3.1(b) Zero-rated taxable value", "3.1(b) IGST", "3.1(c) Nil / exempt / non-GST"));
+    }
+
     /// <summary>The GSTR-1 screen, reached by keys (Gateway &gt; GST Reports &gt; GSTR-1), shows both tables, and its B2B section
     /// no longer lists the SEZ invoice.</summary>
     [AvaloniaFact]
@@ -480,12 +523,11 @@ public sealed class Gstr1ZeroRatedTablesReloadTests : IDisposable
         string[] Section(string heading) => rows.SkipWhile(r => r.Col1 != heading).Skip(1).TakeWhile(r => !r.IsHeader)
             .Select(r => $"{r.Col1}|{r.Col4}|{r.Col5}|{r.Col8}").ToArray();
         Assert.Equal(["Pune Buyer|27|1,000.01|"], Section("B2B — Registered (party-wise invoices)"));
-        Assert.Equal(
-            ["Dubai Buyer (with payment, 18%)|96|5,555.55|1,000.00", "Dubai Buyer (with payment, 0%)|96|11.11|", "Dubai Buyer (without payment, 0%)|96|2,222.23|"],
-            Section("Exports — 6A"));
-        Assert.Equal(
-            ["Chennai Sez Unit (with payment, 12%)|33|500.05|60.01", "Chennai Sez Unit (with payment, 18%)|33|1,000.01|180.00", "Chennai Sez Unit (without payment, 0%)|33|4,444.44|"],
-            Section("Supplies to SEZ units or developers — 6B"));
+        Assert.Equal(["18%  Dubai Buyer|96|5,555.55|1,000.00", "0%  Dubai Buyer|96|11.11|"], Section("Exports — 6A (with payment of tax)"));
+        Assert.Equal(["0%  Dubai Buyer|96|2,222.23|"], Section("Exports — 6A (without payment of tax)"));
+        Assert.Equal(["12%  Chennai Sez Unit|33|500.05|60.01", "18%  Chennai Sez Unit|33|1,000.01|180.00"],
+            Section("Supplies to SEZ units or developers — 6B (with payment of tax)"));
+        Assert.Equal(["0%  Chennai Sez Unit|33|4,444.44|"], Section("Supplies to SEZ units or developers — 6B (without payment of tax)"));
         Assert.Equal("300.03", rows.Single(r => r.Col1 == "Exempt / Nil-rated / Non-GST outward").Col5);
     }
 
@@ -637,6 +679,6 @@ public sealed class Gstr1ZeroRatedTablesReloadTests : IDisposable
             Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(b).Replace("\r\n", "\n"))))[..16];
         var now = $"GSTR-1 {Hash(GstReturnJson.Gstr1(c, from, to))} | GSTR-3B {Hash(GstReturnJson.Gstr3b(c, from, to))}"
             + $" | GSTR-9 {Hash(GstReturnJson.Gstr9(c, from, to))}";
-        Assert.True("TODO" == now, now);
+        Assert.True("GSTR-1 9B7C059A895BE405 | GSTR-3B 8AF679CFBBCC704E | GSTR-9 7C50CDE5F8D7AE5B" == now, now);
     }
 }

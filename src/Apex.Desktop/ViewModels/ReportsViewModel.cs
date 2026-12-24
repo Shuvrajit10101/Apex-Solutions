@@ -5104,26 +5104,37 @@ public sealed partial class ReportsViewModel : ViewModelBase
         });
     }
 
-    /// <summary>One of GSTR-1's Table 6 sections (T2-239): a row for each rate of each invoice. The party's cell says whether
-    /// the invoice was supplied on payment of IGST and at what rate the row is.</summary>
+    /// <summary>One of GSTR-1's Table 6 sections (T2-239): the invoices supplied on payment of IGST, then those supplied
+    /// without, a row for each rate of each invoice. Whether tax was paid is in the heading, which spans the grid, and the rate
+    /// comes first in the party's cell, so neither is lost where a long name is cut off in a narrow pane.</summary>
     private void AddZeroRatedSection(string heading, string none, IReadOnlyList<Gstr1ZeroRatedRow> rows)
     {
-        Rows.Add(new ReportRow { Col1 = heading, IsHeader = true });
-        foreach (var z in rows)
+        if (rows.Count == 0)
+        {
+            Rows.Add(new ReportRow { Col1 = heading, IsHeader = true });
+            Rows.Add(new ReportRow { Col1 = none, Col2 = string.Empty });
+            return;
+        }
+
+        foreach (var group in rows.GroupBy(z => z.WithPayment).OrderByDescending(g => g.Key))
         {
             Rows.Add(new ReportRow
             {
-                Col1 = $"{z.PartyName} ({(z.WithPayment ? "with" : "without")} payment, {RatePercent(z.RateBasisPoints)})",
-                Col2 = z.PartyGstin ?? string.Empty,
-                Col3 = $"No. {z.InvoiceNumber}  {FormatDate(z.InvoiceDate)}",
-                Col4 = z.PlaceOfSupplyStateCode ?? string.Empty,
-                Col5 = IndianFormat.Amount(z.TaxableValue),
-                Col8 = IndianFormat.Amount(z.Igst),
-                Col9 = IndianFormat.Amount(z.Cess),
+                Col1 = $"{heading} ({(group.Key ? "with" : "without")} payment of tax)",
+                IsHeader = true,
             });
+            foreach (var z in group)
+                Rows.Add(new ReportRow
+                {
+                    Col1 = $"{RatePercent(z.RateBasisPoints)}  {z.PartyName}",
+                    Col2 = z.PartyGstin ?? string.Empty,
+                    Col3 = $"No. {z.InvoiceNumber}  {FormatDate(z.InvoiceDate)}",
+                    Col4 = z.PlaceOfSupplyStateCode ?? string.Empty,
+                    Col5 = IndianFormat.Amount(z.TaxableValue),
+                    Col8 = IndianFormat.Amount(z.Igst),
+                    Col9 = IndianFormat.Amount(z.Cess),
+                });
         }
-        if (rows.Count == 0)
-            Rows.Add(new ReportRow { Col1 = none, Col2 = string.Empty });
     }
 
     // --------------------------------------------------------------- GSTR-3B (summary return)
