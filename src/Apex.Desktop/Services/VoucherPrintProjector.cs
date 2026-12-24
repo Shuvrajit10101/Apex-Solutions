@@ -695,6 +695,7 @@ public static class VoucherPrintProjector
             });
         }
 
+        AppendUntaxedChargeRows(company, voucher, rows);   // T2-238 (4), IV-632: see the helper
         return rows;
     }
 
@@ -1105,13 +1106,14 @@ public static class VoucherPrintProjector
     /// </summary>
     private static Money PostedRoundOff(Company company, Voucher voucher)
     {
-        if (company.FindLedgerByName(GstService.RoundOffLedgerName)?.Id is not Guid roundOffId) return Money.Zero;
+        // T2-238 (4), IV-632: the ledger a voucher class rounds on, whatever its name, as well as Round Off.
+        var roundOffIds = VoucherClassPosting.RoundOffLedgerIds(company, company.FindVoucherType(voucher.TypeId));
         var partyIsCredit = company.FindVoucherType(voucher.TypeId)?.BaseType == VoucherBaseType.Purchase;
 
         var total = 0m;
         foreach (var line in voucher.Lines)
         {
-            if (line.LedgerId != roundOffId) continue;
+            if (!roundOffIds.Contains(line.LedgerId)) continue;
             var raisedThePartyTotal = partyIsCredit ? line.Side == DrCr.Debit : line.Side == DrCr.Credit;
             total += raisedThePartyTotal ? line.Amount.Amount : -line.Amount.Amount;
         }
@@ -1380,9 +1382,10 @@ public static class VoucherPrintProjector
     {
         var added = 0m;
         var costLegLedgers = AdditionalCostApportionment.TrackedCostLegs(company, voucher).Select(l => l.Ledger.Id).ToHashSet();
+        var roundOff = VoucherClassPosting.RoundOffLedgerIds(company, company.FindVoucherType(voucher.TypeId));
         foreach (var (ledger, value) in ItemInvoiceTaxSplit.ServiceLedgerLegs(company, voucher))
         {
-            if (costLegLedgers.Contains(ledger.Id)) continue;
+            if (costLegLedgers.Contains(ledger.Id) || roundOff.Contains(ledger.Id)) continue;
             items.Add(new InvoiceItemRow
             {
                 Description = ReportPrintProjector.Ascii(ledger.Name),
@@ -1394,5 +1397,16 @@ public static class VoucherPrintProjector
             added += value;
         }
         return added;
+    }
+
+    /// <summary>
+    /// T2-238 (4) (wave 20, track qb; IV-632): the item invoice's charges that are no supply for GST, each a row under Other
+    /// Charges in the ledger's own name. Which legs those are is <see cref="ItemInvoiceUntaxedCharges"/>'s answer; anything
+    /// else on the voucher still fails the footing check.
+    /// </summary>
+    private static void AppendUntaxedChargeRows(Company company, Voucher voucher, List<InvoiceChargeRow> rows)
+    {
+        foreach (var (ledger, amount) in ItemInvoiceUntaxedCharges.Of(company, voucher))
+            rows.Add(new InvoiceChargeRow { Caption = ReportPrintProjector.Ascii(ledger.Name), Amount = amount });
     }
 }

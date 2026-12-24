@@ -226,4 +226,32 @@ public static class VoucherClassPosting
 
         return legs;
     }
+
+    /// <summary>
+    /// The ledgers an invoice of <paramref name="type"/> posts its round-off to (T2-238 (4), wave 20, track qb; IV-632): the
+    /// company's <see cref="GstService.RoundOffLedgerName"/> ledger, and the ledger a voucher class of the type names for
+    /// <see cref="VoucherClassCalculationType.AsTotalAmountRounding"/>. The vendor lets the operator pick any ledger there
+    /// (<c>help.tallysolutions.com/round-off-invoice-and-ledger-values/</c>), so the name alone does not find it. A ledger
+    /// that also carries a charge (a GST block of its own, or a non-rounding entry of any class of the type) is not
+    /// answered: a leg on it may be that charge.
+    /// </summary>
+    public static IReadOnlySet<Guid> RoundOffLedgerIds(Company company, VoucherType? type)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+
+        var ids = new HashSet<Guid>();
+        if (type is not null)
+        {
+            var entries = type.Classes.SelectMany(c => c.AdditionalEntries).ToList();
+            var charges = entries.Where(e => e.CalculationType != VoucherClassCalculationType.AsTotalAmountRounding)
+                .Select(e => e.LedgerId).ToHashSet();
+            foreach (var entry in entries)
+                if (!charges.Contains(entry.LedgerId)
+                    && company.FindLedger(entry.LedgerId) is { SalesPurchaseGst: null } ledger)
+                    ids.Add(ledger.Id);
+        }
+        foreach (var ledger in company.Ledgers)   // by name, as Gstr1.IsNoBlockServiceLedger reads it
+            if (string.Equals(ledger.Name, GstService.RoundOffLedgerName, StringComparison.OrdinalIgnoreCase)) ids.Add(ledger.Id);
+        return ids;
+    }
 }
