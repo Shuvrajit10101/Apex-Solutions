@@ -98,6 +98,29 @@ public sealed class GstOutputLiabilityTests
         Assert.Equal(new GstHeadAmounts(900m, 900m, 0m), june.CarriedForward);
     }
 
+    /// <summary>An export on payment of IGST is 3.1(b), not 3.1(a), and is as payable as the rest: 12,345.67 @ 18% = 2,222.22.</summary>
+    [Fact]
+    public void An_export_on_payment_of_igst_is_part_of_the_liability()
+    {
+        var c = Book();
+        var buyer = c.FindLedgerByName("Buyer")!;
+        buyer.PartyGst = new PartyGstDetails { RegistrationType = GstRegistrationType.Unregistered, StateCode = "96" };
+        var tax = new GstService(c).ComputeInvoiceTax(
+            [new GstService.TaxableLine(new Money(12_345.67m), 1800)], true, GstTaxDirection.Output);
+        new LedgerService(c).Post(new Voucher(
+            Guid.NewGuid(), c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales).Id, new DateOnly(2025, 6, 10),
+            new List<EntryLine>
+            {
+                new(buyer.Id, new Money(14_567.89m), DrCr.Debit),
+                new(c.FindLedgerByName("Consulting")!.Id, new Money(12_345.67m), DrCr.Credit),
+            }.Concat(tax.TaxLines).ToList(), partyId: buyer.Id));
+
+        var filed = Gstr3b.Build(c, new DateOnly(2025, 6, 1), new DateOnly(2025, 6, 30));
+        Assert.Equal(2_222.22m, filed.ZeroRatedIgst.Amount);   // 3.1(b)
+        Assert.Equal(0m, filed.Filed31aIgst.Amount);
+        Assert.Equal(new GstHeadAmounts(0m, 0m, 2_222.22m), Month(c, 6).Payable);
+    }
+
     /// <summary>Reverse charge (3.1(d)) is payable in cash and never enters this liability, which ITC may discharge.</summary>
     [Fact]
     public void Reverse_charge_is_left_out_of_the_liability()

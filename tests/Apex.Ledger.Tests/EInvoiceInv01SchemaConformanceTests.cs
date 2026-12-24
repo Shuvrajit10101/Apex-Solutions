@@ -1453,6 +1453,25 @@ public sealed class EInvoiceInv01SchemaConformanceTests
         Assert.Equal(stated, EInvoiceJson.BuildInv01(f.Company, f.InterStateSale));
     }
 
+    /// <summary>The routing is judged from the registration that issued the document: IGST charged by a Gujarat branch to a
+    /// buyer in the head office's State is right, and must not be refused as a sale within the head office's State.</summary>
+    [Fact]
+    public void An_inv01_issued_by_another_registration_is_judged_from_that_registrations_state()
+    {
+        var f = Build();
+        var branch = new GstRegistration(Guid.NewGuid(), "Gujarat Branch", "24",
+            "24AAPFU0939F1Z" + Gstin.ComputeCheckDigit("24AAPFU0939F1Z0"), GstRegistrationType.Regular, FyStart);
+        f.Company.Gst!.AddRegistration(branch);
+        f.InterStateSale.GstRegistrationId = branch.Id;
+        var party = f.Company.Ledgers.Single(l => l.Name == "Gujarat Customer").PartyGst!;
+        party.Gstin = GstinHome;
+        party.StateCode = null;
+
+        var root = Inv01(f.Company, f.InterStateSale);
+        Assert.Equal("24", root.GetProperty("SellerDtls").GetProperty("Stcd").GetString());
+        Assert.Equal("27", root.GetProperty("BuyerDtls").GetProperty("Stcd").GetString());
+    }
+
     /// <summary>
     /// <b>T2-236 — a document the State contradicts is refused by name, not filed.</b> Row 1: IGST was charged and the
     /// buyer's GSTIN and State now say the supplier's own State. Row 2: the recorded State is not the State of the GSTIN.

@@ -206,6 +206,12 @@ public sealed class AdvanceTaxSetOffLiabilityReloadTests : IDisposable
         Assert.Equal(new GstHeadAmounts(300m, 300m, 0m), next.BroughtForward);
         Assert.Equal(default, next.Payable);
         Assert.Equal(new GstHeadAmounts(300m, 300m, 0m), next.CarriedForward);
+
+        // The next year's page, once the company's financial year has moved on, exports what it brought in.
+        c.FinancialYearStart = c.BooksBeginFrom = new DateOnly(2026, 4, 1);
+        Assert.Equal(["CGST||300.00", "SGST||300.00", "IGST||0.00"],
+            new ItcSetOffReportViewModel(c).ToMasterListSnapshot().Rows.Select(r => string.Join("|", r))
+                .SkipWhile(r => r != "Negative output tax brought forward (already deducted above)||").Skip(1).Take(3));
     }
 
     /// <summary>
