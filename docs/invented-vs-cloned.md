@@ -6314,8 +6314,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **MEDIUM (closed). Class: vendor-attested tax under-collected. Area: TCS (census 6.5).** |
 | **What TallyPrime does** | GST and TCS are calculated on an additional ledger that is enabled for both, with a Nature of Goods (above). It gives no base rule or example. |
-| **What we ship** | Every charge on a Sales item invoice (a voucher class's additional entry, or a ledger keyed under the items) whose ledger is TCS Applicable with a Nature of Goods joins that nature's base, with its own GST where the nature's base includes GST; it collects even when no item carries a nature. 301 Scrap at 41.39 with class freight 3,717.35: base 19,087.37, TCS 191 (before: 147). Under a class that pre-maps the value ledger the nature (and the rate) now come from the class's ledger; before, the hidden picker's ledger was read and a class on a TCS sales ledger collected nothing. **Ours:** a charge whose ledger is **not** enabled for TCS stays out of the base, because the vendor's step is to enable it; the collection is never prompted (no *Use TCS Allocations*). |
-| **Tests** | `ItemInvoiceAdditionalLedgerTests` (posted legs and Form 27EQ of a reloaded book). Mutations MQ5, MQ6. |
+| **What we ship** | Every charge on a Sales item invoice (a voucher class's additional entry, or a ledger keyed under the items) whose ledger is TCS Applicable with a Nature of Goods joins that nature's base, with its own GST where the nature's base includes GST; it collects even when no item carries a nature. 301 Scrap at 41.39 with class freight 3,717.35: base 19,087.37, TCS 191 (before: 147). Under a class that pre-maps the value ledger the nature (and the rate) now come from the class's ledger; before, the hidden picker's ledger was read and a class on a TCS sales ledger collected nothing. A class that splits the value across several ledgers is asked ledger by ledger, each on its share (review fix: it collected nothing). **Ours:** a charge whose ledger is **not** enabled for TCS stays out of the base, because the vendor's step is to enable it; the collection is never prompted (no *Use TCS Allocations*). |
+| **Tests** | `ItemInvoiceAdditionalLedgerTests` (posted legs and Form 27EQ of a reloaded book). Mutations MQ5, MQ6, MR1. |
 
 ### IV-630 · **A no-block charge ledger takes its group's rate** (wave 20, track qb; T2-238 (3); supersedes that clause of `IV-588`)
 
@@ -6346,8 +6346,8 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 
 | | |
 |---|---|
-| **Severity** | **LOW-MEDIUM. Class: known gaps (read from source, not run). Area: GST.** |
-| **What we ship** | (1) INV-01's `TotInvVal` is the assessable value plus GST and cess (`EInvoiceJson.cs`), so an untaxed charge, TCS or a round-off is in what the buyer owes and not in it; an untaxed charge can now be keyed, not only posted by a class. (2) A class round-off ledger **not** named *Round Off* that has no GST block but sits under a group or company declaring a service SAC is a service leg to `Gstr1.IsNoBlockServiceLedger`, so Table 12 may attribute tax to it; the exclusion there is by name. |
+| **Severity** | **LOW-MEDIUM. Class: known gaps ((1) read from source, (2) measured in review). Area: GST.** |
+| **What we ship** | (1) INV-01's `TotInvVal` is the assessable value plus GST and cess (`EInvoiceJson.cs`), so an untaxed charge, TCS or a round-off is in what the buyer owes and not in it; an untaxed charge can now be keyed, not only posted by a class. (2) A class round-off ledger **not** named *Round Off* that has no GST block but sits under a group or company declaring a service SAC is a service leg to `Gstr1.IsNoBlockServiceLedger`; the exclusion there is by name. **Measured in review:** with a round-off upward (0.29 on *Paise Off* under Indirect Expenses declaring 998599), the posted taxable value no longer adds up, so Table 12 loses the freight row (37.05, SAC 996511) and files its tax on the goods' HSN (CGST 93.34 on 999.99); GSTR-3B 3.1(a) is right. Pre-existing on the return side; the fix belongs to `ItemInvoiceTaxSplit`. |
 | **Tests** | n/a (record). |
 
 ## 3. Grouped by area

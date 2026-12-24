@@ -123,6 +123,16 @@ public sealed partial class VoucherEntryViewModel
     private bool ChargeBearsGst(DomainLedger ledger) =>
         ledger.SalesPurchaseGst is not null || Gstr1.IsNoBlockServiceLedger(_company, ledger);
 
+    /// <summary>
+    /// The sales ledger(s) an item line's value posts to, for the TCS nature a ledger declares (IV-629): the one value
+    /// ledger, or, under a class that splits the value across several, each of them with its share. Without this a split
+    /// class on TCS sales ledgers has no single ledger to ask (<see cref="GstAnchorLedger"/> is null) and collects nothing.
+    /// </summary>
+    private IEnumerable<(DomainLedger? Ledger, Money Value)> TcsValueShares(Money lineValue) =>
+        ActiveVoucherClass is { LedgerAllocations.Count: > 1 } split
+            ? VoucherClassPosting.Allocate(split, lineValue).Select(a => (_company.FindLedger(a.LedgerId), a.Amount))
+            : [(GstAnchorLedger, lineValue)];
+
     /// <summary>The first additional-ledger row that cannot post, in words; or null.</summary>
     private string? ItemLedgerRefusal()
     {

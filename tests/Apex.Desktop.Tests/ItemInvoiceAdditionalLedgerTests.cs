@@ -322,6 +322,34 @@ public sealed class ItemInvoiceAdditionalLedgerTests : IDisposable
         Assert.Contains("Scrap Sales Cr 12458.39", Legs(c, id));
     }
 
+    /// <summary>A class that splits the value 60 / 40 across two sales ledgers: 301 Pumps at 41.39 is 7,475.03 on "Scrap Sales"
+    /// (TCS 6CE) and 4,983.36 on the second. When only the first is enabled the base is its share with its IGST, 7,475.03 +
+    /// 1,345.51 = 8,820.54, TCS 88; when both are, the whole invoice, 14,700.90, TCS 147. With no single ledger to ask, the
+    /// split collected nothing.</summary>
+    [AvaloniaTheory]
+    [InlineData(false, "Surat Buyer 6CE 8820.54 88.00")]
+    [InlineData(true, "Surat Buyer 6CE 14700.90 147.00")]
+    public void A_class_that_splits_the_value_collects_on_the_share_of_each_ledger_enabled_for_tcs(bool both, string filed)
+    {
+        var vm = Seed();
+        var c = vm.Company!;
+        var first = c.FindLedgerByName("Scrap Sales")!;
+        var second = new DomainLedger(Guid.NewGuid(), "Other Sales", first.GroupId, Money.Zero, false)
+        { TcsApplicable = both, TcsNatureOfGoodsId = both ? first.TcsNatureOfGoodsId : null };
+        c.AddLedger(second);
+        var types = new VoucherTypeService(c);
+        var sales = c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Sales && t.IsActive);
+        var split = types.AddClass(sales.Id, "E Split", useClassForInterGodownTransfers: false);
+        types.AddClassAllocation(sales.Id, split.Id, first.Id, 6_000);
+        types.AddClassAllocation(sales.Id, split.Id, second.Id, 4_000);
+
+        var id = KeyInvoice(vm, "Surat Buyer", "E Split", "Pump", "301", "41.39");
+        var book = Reload();
+        Assert.Equal([filed], Form27Eq(book));
+        Assert.Contains("Scrap Sales Cr 7475.03", Legs(book, id));
+        Assert.Contains("Other Sales Cr 4983.36", Legs(book, id));
+    }
+
     // ================================================================ (3) a class ledger with no GST block
 
     /// <summary>Handling has no GST block; its group declares SAC 996719 at 12%. 3 x 5.07 = 15.21 bears IGST 1.83 (12%), files in

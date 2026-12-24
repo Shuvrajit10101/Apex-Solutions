@@ -8245,21 +8245,24 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
         {
             if (l.ParsedRate is not { } rate || rate <= 0m) continue;
-            var nature = _tcs.ResolveNature(l.SelectedItem, salesLedger);
-            if (nature is null || !nature.IsSelectableOn(Date)) continue; // non-TCS line / legacy year-gated ⇒ skip
-
-            if (!value.ContainsKey(nature.Id)) { order.Add(nature); value[nature.Id] = 0m; taxable[nature.Id] = new(); }
-            // ER-4: the same LineValue the totals / GST / posting use (see ComputeItemInvoiceGst).
-            var lineValue = l.LineValue;
-            value[nature.Id] += lineValue.Amount;
-
-            // The GST attributable to this line (for the base-incl-GST natures) — only for a GST-taxable line.
-            // Resolve the rate as of the voucher Date so the TCS-on-GST base tracks the dated rate too (Phase 9 S1).
-            if (IsGstInvoice)
+            // ER-4: the same LineValue the totals / GST / posting use (see ComputeItemInvoiceGst). A class that splits the
+            // value has no single sales ledger, so each share is asked about its own (T2-238 (1); see the helper).
+            foreach (var (shareLedger, share) in TcsValueShares(l.LineValue))
             {
-                var res = _gst.ResolveRate(l.SelectedItem, salesLedger, Date);
-                if (!GstService.IsUnresolved(res) && res.IsTaxable)
-                    taxable[nature.Id].Add(new GstService.TaxableLine(lineValue, res.RateBasisPoints));
+                var nature = _tcs.ResolveNature(l.SelectedItem, shareLedger);
+                if (nature is null || !nature.IsSelectableOn(Date)) continue; // non-TCS line / legacy year-gated ⇒ skip
+
+                if (!value.ContainsKey(nature.Id)) { order.Add(nature); value[nature.Id] = 0m; taxable[nature.Id] = new(); }
+                value[nature.Id] += share.Amount;
+
+                // The GST attributable to this line (for the base-incl-GST natures) — only for a GST-taxable line.
+                // Resolve the rate as of the voucher Date so the TCS-on-GST base tracks the dated rate too (Phase 9 S1).
+                if (IsGstInvoice)
+                {
+                    var res = _gst.ResolveRate(l.SelectedItem, salesLedger, Date);
+                    if (!GstService.IsUnresolved(res) && res.IsTaxable)
+                        taxable[nature.Id].Add(new GstService.TaxableLine(share, res.RateBasisPoints));
+                }
             }
         }
 
