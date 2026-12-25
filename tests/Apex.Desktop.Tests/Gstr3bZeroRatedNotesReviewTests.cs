@@ -210,12 +210,12 @@ public sealed class Gstr3bZeroRatedNotesReviewTests : IDisposable
         c = SaveAndReload(c);
         Assert.Equal(
             [
-                "3.1(a) 0.00 i0.00 c0.00 s0.00", "3.1(b) 3333.33 i-", "3.1(c) 300.03",
+                "3.1(a) 0.00 i0.00 c0.00 s0.00", "3.1(b) 3333.33 i-", "3.1(c) 300.03", "GSTR-1 nil 300.03",
                 "T17 3633.36 / 0.00 T4+T5 3633.36 / 0.00", "9C 5R 0.00",
             ],
-            // GSTR-1's nil figure is left out on purpose: with no Table 6A / 6B it still holds a zero-rated supply without
-            // payment (IV-580, a recorded divergence), and a test must not pin that.
-            Filed(c).Where(l => !l.StartsWith("GSTR-1", StringComparison.Ordinal)));
+            // Wave 20 qa (T2-239): GSTR-1's nil figure is asserted now. It was left out while GSTR-1 had no Table 6A / 6B and so
+            // held the zero-rated supply (IV-580).
+            Filed(c));
     }
 
     /// <summary>RM3 / RM4: a service ledger taxable at 0% (export freight 77.77) beside a taxed Pump of 1,000.01 on one item

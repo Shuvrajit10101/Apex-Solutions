@@ -107,6 +107,44 @@ public static class ItemInvoiceTaxSplit
             legs.Where(l => l.Ledger is not null).ToList());
     }
 
+    /// <summary>
+    /// 🔴 <b>T2-233 (wave 20, track qa; IV-618) — the same rule for an invoice with NO stock.</b> The service legs of an
+    /// accounting invoice that are taxable at 0% and so bore none of the tax the voucher posted. They used to be put in the one
+    /// posted group: 77.77 at 0% beside 1,000.01 at 18% was filed with CGST / SGST 6.49 each and was in no GSTR-3B box.
+    /// <para>Declared 0% only (<see cref="GstReportSupport.IsTaxableAtZero"/>), never "no tax was posted": an 18% ledger posted
+    /// untaxed on the plain grid is not a nil-rated supply. And a ledger SET to 0% after posting still bore the tax: when the
+    /// legs that are not at 0% leave a gap to the posted taxable value, the 0% legs that make up exactly that gap were taxed
+    /// and are left where they are.</para>
+    /// <para>Legs on both sides are returned, with their side: none of them may take a share of the tax, and only one on the
+    /// document's natural side is a supply to file (a 0% leg on the other side is a deduction, never added).</para>
+    /// </summary>
+    /// <param name="postedTaxable">The Σ taxable value of the voucher's posted rate groups.</param>
+    public static IReadOnlyList<(Domain.Ledger Ledger, decimal Value, DrCr Side)> ZeroRatedLegsWithoutStock(
+        Company company, Voucher voucher, decimal postedTaxable)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(voucher);
+        if (voucher.HasInventoryLines) return [];
+
+        var natural = Gstr1.NaturalServiceLegSide(company, voucher);
+        decimal Signed(decimal value, DrCr side) => natural is { } n && side != n ? -value : value;
+
+        var zero = new List<(Domain.Ledger Ledger, decimal Value, DrCr Side)>();
+        var gap = postedTaxable;
+        foreach (var leg in Gstr1.ServiceLegs(company, voucher))
+        {
+            if (Gstr1.IsNonTaxableServiceLedger(company, voucher, leg.Ledger)) continue;
+            if (GstReportSupport.IsTaxableAtZero(company, voucher, null, leg.Ledger)) zero.Add(leg);
+            else gap -= Signed(leg.Value, leg.Side);
+        }
+        if (gap == 0m || zero.Count is 0 or > 12) return zero;
+
+        for (var mask = 1; mask < 1 << zero.Count; mask++)
+            if (zero.Where((_, i) => (mask >> i & 1) == 1).Sum(l => Signed(l.Value, l.Side)) == gap)
+                return zero.Where((_, i) => (mask >> i & 1) == 0).ToList();
+        return zero;
+    }
+
     /// <summary>The exempt, nil-rated and non-GST service ledgers on an item invoice, whether or not it posted tax: their value
     /// belongs to the exempt bucket (GSTR-1), 3.1(c) (GSTR-3B) and Table 5 (GSTR-9), as an accounting invoice's does.</summary>
     public static IEnumerable<(Domain.Ledger Ledger, decimal Value)> ExemptServiceLegs(Company company, Voucher voucher) =>

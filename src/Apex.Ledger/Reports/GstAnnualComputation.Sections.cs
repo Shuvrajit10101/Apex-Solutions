@@ -644,7 +644,7 @@ public static partial class GstAnnualComputation
         if (v.InventoryLines.Count > 0)
         {
             var valueLedger = GstReportSupport.BucketingValueLedger(company, v);
-            var untaxed = !v.Lines.Any(l => l.HasGst);
+            var untaxed = GstReportSupport.PostedForwardRouting(v) is null;
             foreach (var il in v.InventoryLines)
                 if (untaxed || GstReportSupport.IsNonTaxableStockLine(company, v, valueLedger, il))
                     Add(Labelled(company.FindStockItem(il.StockItemId), valueLedger), il.Value.Amount);
@@ -656,6 +656,13 @@ public static partial class GstAnnualComputation
                 if (Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
                     Add(ServiceLabel(ledger), value);
         }
+
+        // T2-233 (wave 20 qa; closes IV-584 (2)): the lines and ledgers taxable at 0% are nil rated supplies. The party is not a
+        // zero-rated one here, so an untaxed service leg in this list is one declared at 0%.
+        foreach (var (_, value) in Gstr3b.UntaxedServiceLegs(company, v)) Add(GstAnnualCategory.NilRated, value);
+        if (GstReportSupport.PostedForwardRouting(v) is not null)
+            foreach (var (_, value) in Gstr3b.ZeroRatedLegsOf(company, v, GstReportSupport.BucketingValueLedger(company, v)))
+                Add(GstAnnualCategory.NilRated, value);
 
         GstAnnualCategory ServiceLabel(Domain.Ledger ledger) => ledger.SalesPurchaseGst is { IsTaxable: false } block
             ? UntaxedCategoryOf(GstService.RateResolution.NonTaxable(block.Taxability))
