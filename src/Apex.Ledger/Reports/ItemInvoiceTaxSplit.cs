@@ -208,6 +208,11 @@ public static class ItemInvoiceTaxSplit
     /// plain grid records nothing of the kind, so there the master as it stands still decides (an 18% ledger posted untaxed
     /// is in no table; a ledger at 0% then and rated now reads the same and is NOT recovered: the limit recorded in
     /// IV-679).</para>
+    /// <para>Two limits the wave 21 review measured, both recorded in IV-679. The screen does NOT price a rated ledger for
+    /// a Composition company (<c>GstService.ComputeInvoiceTax</c> posts no tax line for one), so after such a company is
+    /// made Regular its earlier accounting invoices of a rated ledger are read here as nil rated although no master was
+    /// edited. And a credit or debit note can never carry the flag, so a note that posted no tax is still read by today's
+    /// master.</para>
     /// </summary>
     public static bool BoreNoTaxWhenPosted(Company company, Voucher voucher, Domain.Ledger ledger)
     {
