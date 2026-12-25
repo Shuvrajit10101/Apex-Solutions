@@ -24,8 +24,8 @@ public sealed class ItcSetOffLineRowVm
 /// <summary>
 /// The <b>Rule-88A / §49A ITC set-off</b> report page — <b>display only</b> (Reports → Statutory Reports → GST Returns
 /// (Advanced) → ITC Set-Off; Phase 9 UI-1; RQ-21). Projects the pure <see cref="SetOff.Allocate"/> allocator over a
-/// demand whose liability side comes from the selected FY's GSTR-3B (forward output tax = liability; RCM output, incl.
-/// its ring-fenced cess, = cash-only) and whose <b>credit side is the real Input-ledger pool</b> read from
+/// demand whose liability side is <see cref="GstOutputLiability"/> (the tax GSTR-3B files in 3.1(a) and 3.1(b), net
+/// advances included; RCM output, incl. its ring-fenced cess, = cash-only) and whose <b>credit side is the real Input-ledger pool</b> read from
 /// <see cref="ElectronicLedgersView"/> — the same pool the Electronic Ledgers screen shows, net of reversals and prior
 /// set-off and inclusive of the opening balance, so the two screens agree by construction. It shows the compliant
 /// default per-head Table-6.1 utilisation, the residual cash payable and the carried-forward credit.
@@ -64,6 +64,9 @@ public sealed partial class ItcSetOffReportViewModel : ViewModelBase, IFyScopedG
 
     [ObservableProperty] private string _statusText = string.Empty;
 
+    /// <summary>The liability the demand was built from; its brought / carried forward parts are exported when present.</summary>
+    private GstOutputLiability? _liability;
+
     private GstAdvFyOption? _selectedYear;
 
     /// <summary>The financial years the set-off can be projected for (the company FY + the two prior).</summary>
@@ -101,15 +104,18 @@ public sealed partial class ItcSetOffReportViewModel : ViewModelBase, IFyScopedG
         var fyFrom = new DateOnly(startYear, _company.FinancialYearStart.Month, 1);
         var fyTo = fyFrom.AddYears(1).AddDays(-1);
         Lines.Clear();
+        _liability = null;
 
         // v61 (census 6.23): GSTR-3B REFUSES an unscoped build on a multi-registration company — a set-off run on
         // a liability folded over two GSTINs would offset one registration's credit against another's tax. This
         // screen does not yet carry a registration selector, so the refusal is surfaced as the page's own status
         // rather than reaching the shell. See the sequenced-behind note on census row 6.23.
         Gstr3b g3b;
+        GstOutputLiability liability;
         try
         {
             g3b = Gstr3b.Build(_company, fyFrom, fyTo);
+            liability = GstOutputLiability.Build(_company, fyFrom, fyTo);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -129,7 +135,9 @@ public sealed partial class ItcSetOffReportViewModel : ViewModelBase, IFyScopedG
         var pools = ElectronicLedgersView.Build(_company, fyFrom, fyTo);
 
         var demand = new SetOff.SetOffDemand(
-            LiabCgst: P(g3b.OutwardCgst), LiabSgst: P(g3b.OutwardSgst), LiabIgst: P(g3b.OutwardIgst), LiabCess: 0,
+            // T2-237: the filed 3.1(a) + 3.1(b) tax, net advances included, never below zero on a head (IV-638).
+            LiabCgst: P(new Money(liability.Payable.Cgst)), LiabSgst: P(new Money(liability.Payable.Sgst)),
+            LiabIgst: P(new Money(liability.Payable.Igst)), LiabCess: 0,
             // RCM output is cash-only (ER-3) and never enters the credit steps. TotalRcmOutward covers only the
             // CGST/SGST/IGST heads, so the ring-fenced RCM cess (ER-2) is added explicitly — without it a cess-bearing
             // RCM supply showed its cess ITC as credit while its matching cash liability stayed invisible.
@@ -141,6 +149,7 @@ public sealed partial class ItcSetOffReportViewModel : ViewModelBase, IFyScopedG
 
         var alloc = SetOff.Allocate(demand);
         Allocation = alloc;
+        _liability = liability;
 
         Subtitle = $"{_company.Name}  —  FY {startYear}-{(startYear + 1) % 100:00}  " +
                    $"({ApexDate.Format(fyFrom)} to {ApexDate.Format(fyTo)})  —  projection only, posts nothing";
@@ -166,7 +175,28 @@ public sealed partial class ItcSetOffReportViewModel : ViewModelBase, IFyScopedG
         ClosingIgstText = R(alloc.ClosingIgst); ClosingCessText = R(alloc.ClosingCess);
 
         StatusText = $"Credit utilised ₹{TotalCreditUtilisedText}  ·  residual cash payable ₹{TotalCashText} " +
-                     $"(incl. cash-only RCM ₹{CashRcmText})  ·  credit carried forward ₹{R(alloc.ClosingCgst + alloc.ClosingSgst + alloc.ClosingIgst + alloc.ClosingCess)}.";
+                     $"(incl. cash-only RCM ₹{CashRcmText})  ·  credit carried forward ₹{R(alloc.ClosingCgst + alloc.ClosingSgst + alloc.ClosingIgst + alloc.ClosingCess)}." +
+                     NegativeLiabilityNote(liability);
+    }
+
+    /// <summary>The sentence a set-off screen adds when a head's output tax went below zero: what was brought in to reduce
+    /// this period, and what is carried on. Empty when neither happened, so an ordinary book's text is unchanged.</summary>
+    internal static string NegativeLiabilityNote(GstOutputLiability liability)
+    {
+        static string Heads(GstHeadAmounts a) => string.Join(", ", new[]
+            {
+                (Head: GstTaxHead.Central, Amount: a.Cgst), (Head: GstTaxHead.State, Amount: a.Sgst),
+                (Head: GstTaxHead.Integrated, Amount: a.Igst),
+            }
+            .Where(x => x.Amount != 0m)
+            .Select(x => $"{HeadName(x.Head)} ₹{IndianFormat.AmountAlways(new Money(x.Amount))}"));
+
+        var note = string.Empty;
+        if (liability.BroughtForward.Total != 0m)
+            note += $" The liability is after negative output tax brought forward: {Heads(liability.BroughtForward)}.";
+        if (liability.CarriedForward.Total != 0m)
+            note += $" Output tax below zero is not payable and is carried forward to the next period: {Heads(liability.CarriedForward)}.";
+        return note;
     }
 
     private static string HeadName(GstTaxHead head) => head switch
@@ -210,6 +240,19 @@ public sealed partial class ItcSetOffReportViewModel : ViewModelBase, IFyScopedG
         rows.Add(Row("SGST", string.Empty, LiabSgstText));
         rows.Add(Row("IGST", string.Empty, LiabIgstText));
         rows.Add(Row("RCM (cash only)", string.Empty, LiabRcmCashText));
+        if (_liability is { } l3b)
+        {
+            NegativeRows("Negative output tax brought forward (already deducted above)", l3b.BroughtForward);
+            NegativeRows("Negative output tax carried forward (not payable)", l3b.CarriedForward);
+        }
+        void NegativeRows(string label, GstHeadAmounts a)
+        {
+            if (a.Total == 0m) return;   // an ordinary book exports exactly the rows it always did
+            rows.Add(Section(label));
+            rows.Add(Row("CGST", string.Empty, IndianFormat.AmountAlways(new Money(a.Cgst))));
+            rows.Add(Row("SGST", string.Empty, IndianFormat.AmountAlways(new Money(a.Sgst))));
+            rows.Add(Row("IGST", string.Empty, IndianFormat.AmountAlways(new Money(a.Igst))));
+        }
 
         rows.Add(Section("Credit available"));
         rows.Add(Row("CGST", string.Empty, CreditCgstText));

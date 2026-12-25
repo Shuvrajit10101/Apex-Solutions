@@ -5347,6 +5347,7 @@ itself a fixture-backed unit test** (a fresh company must contain exactly these)
     may not be (both are `required`). **It is PINNED, not blessed**, by
     `EInvoiceInv01SchemaConformanceTests.PINNED_GAP_the_inv01_buyer_block_still_derives_its_pos_from_the_raw_ladder`
     (proved red by removing the raw fallback). Reconciling it needs its own R7 grounding and its own slice.
+    **▶ DONE 2026-12-24 (wave 20 qc, T2-236, IV-640):** the State now comes from the GSTIN, or the document is refused.
     **▶ THE TESTS, AND HOW EACH GUARD WAS PROVED ALIVE — every proof is a MUTATION that was applied, built and run,
     not an argument.** New: `tests/Apex.Ledger.Tests/Gstr1IssuedPlaceOfSupplyTests.cs` (5),
     `tests/Apex.Ledger.Tests/EWayBlankPartyStateRoutingTests.cs` (7),

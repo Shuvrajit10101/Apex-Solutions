@@ -6365,6 +6365,65 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | (1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen. (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
 | **Tests** | n/a (record). |
 
+## 2BL. ADDED 2026-12-24 — WAVE 20 TRACK `qc`: ONE OUTPUT-TAX LIABILITY ON GSTR-3B, THE SET-OFF SCREENS AND QRMP (census 6.9, T2-237), THE INV-01 BUYER'S STATE FROM ITS GSTIN (census 6.14, T2-236) (IV-638..IV-641)
+
+> **This track's block is IV-638..IV-647; IV-642..IV-647 are unused.** No schema change.
+>
+> **Grounds**, opened by content 2026-12-24 (texts saved under `Apex-Review-Artifacts/w20/qc/src/`):
+> - CBIC **Circular No. 26/26/2017-GST**, 29-12-2017, para 4 (`gstcouncil.gov.in/sites/default/files/2024-06/circularno-26-cgst.pdf`):
+>   *"there can be no negative entries in the FORM GSTR-3B. The amount remaining for adjustment, if any, may be adjusted
+>   in the return(s) in FORM GSTR-3B of subsequent month(s) and, in cases where such adjustment is not feasible, refund
+>   may be claimed."*
+> - **Notification No. 12/2024-Central Tax**, 10-07-2024, para 32 (`www.gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf`):
+>   *"with effect from date to be notified, in FORM GSTR-3B"* Table 6.1 is substituted; column 3 *"Adjustment of negative
+>   liability of previous tax period"*, column 4 *"Net Tax Payable (2-3)"*, one row per head. No commencement
+>   notification was found, but the portal applies it:
+> - GSTN, **"Create and Submit GSTR3B"** user guide (`tutorial.gst.gov.in/userguide/returns/Create_and_Submit_GSTR3B.htm`, added
+>   by the review): *"Due to the allowing negative values in Table 3.1 and Table 3.1.1 of Form GSTR-3B from September, 2024"*;
+>   *"If any negative liability balance is available in negative liability statement from previous tax periods, then the same
+>   can be utilized towards the payment of the positive liability of current return period"*; *"The Tax Payable will first be
+>   adjusted with the accumulated negative liability balance from the negative liability statement."* **So the circular's "no
+>   negative entries" no longer holds for Table 3.1; its carry-forward does.**
+> - NIC, **"Validations in e-Invoicing System"** and the request schema (`einv-apisandbox.nic.in/version1.03/generate-irn.html`):
+>   *"First two digits of the Supplier / Recipient GSTIN should match with the state code passed in the Supplier / Recipient
+>   details accordingly except if supply type is exports wherein Recipient state code will be 96."*; *"if the State code of
+>   Supplier and POS is same, then it is intra-state, otherwise it is inter-state"*; `Pos` and `Stcd` are both in
+>   `BuyerDtls.required`.
+> - Vendor (`help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/`, last updated November 22, 2026) says of
+>   Table 6.1 *"This section will be left blank."*, so a set-off on the computed liability has no vendor screen to match.
+
+### IV-638 · **The set-off screens and QRMP read the tax GSTR-3B files, net advances included** (wave 20, track qc; T2-237, closes `IV-584` (3))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (tax payable understated; the advance tax stayed on the Output ledgers after a set-off). Class: figure from the form, screen ours. Area: GST.** |
+| **What we ship** | `GstOutputLiability` = tax of GSTR-3B 3.1(a) + 3.1(b) per head (Table 3.1's whole tax less 3.1(d)). ITC Set-Off, Run Set-Off and the QRMP self-assessment all read it. Reverse charge stays outside it, cash only. On the test book April (advance 10,000.01) goes from no liability to 900.00 / 900.00; after set-off and cash the Output ledgers stand at 0.00 in every month that has tax to pay. A book without advances or notes is unchanged (rows hashed on the base commit). |
+| **Tests** | `AdvanceTaxSetOffLiabilityReloadTests`, `SetOffWithoutAdvancesUnchangedTests`, `GstOutputLiabilityTests.Reverse_charge_is_left_out_of_the_liability`. Mutations M1, M2, M3, M8 redden. |
+
+### IV-639 · **A head below zero is not payable and is carried to the next period on the same head** (wave 20, track qc; T2-237)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (Run Set-Off failed to open on a month a credit note took below zero). Class: rule from the circular; months, quarters and wording ours. Area: GST.** |
+| **What we ship** | Payable = filed − brought forward + carried forward, per head; IGST below zero never reduces CGST or SGST. The page says what was brought in and what is carried on; the yearly report adds those rows only when there are any. **Ours:** a year is the sum of its months, so a March refund does not undo February's tax; Run Set-Off nets month by month even for a quarterly filer, because it discharges the ledgers month by month; QRMP nets earlier periods by whole quarters, a quarterly filer's tax period. So on a quarterly book the two can differ after a quarter that holds both a positive and a later negative month. The rule also covers a book with credit notes and no advances: a later month is now reduced by an earlier negative one. The refund route the circular also allows is not offered. |
+| **Tests** | `Run_set_off_discharges_the_filed_liability_and_clears_the_output_ledgers_to_the_paisa`, `The_yearly_itc_set_off_report_states_the_sum_of_the_months`, `The_qrmp_self_assessment_deposits_the_filed_liability`, `A_month_a_credit_note_takes_below_zero_is_carried_to_the_next_month`, `GstOutputLiabilityTests`. Mutations M4-M7, M9-M13, M15, M21 redden. |
+
+### IV-640 · **INV-01 states the buyer's own State, or refuses the document by name** (wave 20, track qc; T2-236)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the supplier's State was filed beside another State's GSTIN). Class: NIC's rules; refusing before upload is ours. Area: e-Invoice.** |
+| **What we ship** | `Pos` = `Stcd` = the State recorded on the party, else the first two digits of its GSTIN. Refused, naming the party and the document, when the GSTIN begins with no State code, when the recorded State is not the GSTIN's, or when the tax posted says the other routing (IGST within one State, CGST / SGST across two). A refusal leaves no e-invoice record. (Vendor, `help.tallysolutions.com/gstin-state-code-mismatch-error/`: the portal's *"Recipient GSTIN state code does not match with the state code passed in recipient details"* is resolved by correcting the State on the ledger and generating again, which is what the message asks.) No GSTIN and no State (outward reverse charge to an unregistered person) keeps the supplier's State. |
+| **Tests** | `EInvoiceInv01SchemaConformanceTests.The_inv01_buyer_state_is_the_state_of_its_gstin_when_none_is_recorded` (replaces the `PINNED_GAP` test) and `An_inv01_whose_buyer_state_the_document_contradicts_is_refused_by_name`; `EInvoiceBuyerStateReloadTests` (Ctrl+A, file on disk). Mutations M16-M20 redden. |
+
+### IV-641 · **Found by this track and not changed** (wave 20, track qc)
+
+| | |
+|---|---|
+| **Severity** | **(1) MEDIUM, a filed field; the rest LOW. Area: GST.** |
+| **What we ship** | (1) **SEZ buyers:** INV-01 files `Pos` = `Stcd` = 96 beside the SEZ unit's real GSTIN. The NIC page as read on 2026-12-24 excepts **exports only** from the GSTIN / State match and no longer carries the "Bill to State code should be 96" rule for SEZ that `EInvoiceJson.BuyerBlock` quotes. (2) For a party with a GSTIN and no State, GSTR-1 and the printed invoice still state no place of supply on an IGST invoice, and voucher entry charges CGST / SGST as a sale within the supplier's State. (3) Run Set-Off on a period already run, whose liability has since fallen to nothing, says there is nothing to set off and leaves the earlier journal in place. (4) ~~GSTR-3B still shows a negative 3.1(a), which the circular says the form cannot hold.~~ **Struck by the review: not a defect.** The portal has accepted negative values in Table 3.1 since September 2024 (grounds above), so the negative figure is what is filed and must not be floored at zero in `Gstr3b.cs`. |
+| **Tests** | n/a (record). |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where

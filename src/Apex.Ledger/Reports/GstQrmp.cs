@@ -14,7 +14,8 @@ namespace Apex.Ledger.Reports;
 ///   <item><b>Fixed-sum 100% of the preceding quarter's last month's cash</b> — 100% of the cash tax of the <b>last
 ///     month</b> of the preceding quarter (the basis when the prior period was <b>monthly</b>). Both bases are shown; the
 ///     filer applies whichever matches its prior-period type — S8b never applies 35% unconditionally.</item>
-///   <item><b>Self-assessment</b> — the forward output tax on the month's supplies less the available ITC (forward
+///   <item><b>Self-assessment</b> — the month's forward output tax (<see cref="GstOutputLiability"/>: GSTR-3B 3.1(a) and
+///     3.1(b), net advances included) less the available ITC (forward
 ///     4(A)(5) + the matching RCM ITC 4(A)(1)/(2)/(3) + ISD credit received 4(A)(4)), floored at zero, <b>plus</b>
 ///     the reverse-charge output liability added on top as a cash-only
 ///     floor (§49(4): RCM output is never discharged by ITC). Cess is excluded consistently across all three methods
@@ -173,9 +174,12 @@ public sealed record GstQrmp(
         // TotalRcmItc is 4(A)(1)/(2)/(3), and TotalItc4A4Isd is 4(A)(4) — an ISD receipt is a Journal-base stat
         // adjustment, which Gstr3b.ReadSide excludes from 4(A)(5). All three drop cess, as this advisory does
         // everywhere (see the paragraph above and TaxCashDeposited).
+        // T2-237: the output side is the filed 3.1(a) + 3.1(b) tax, net advances included, a head never below zero. A
+        // quarterly filer's tax period is the quarter, so earlier periods are netted by whole quarters (IV-638).
+        var liability = GstOutputLiability.Build(company, monthFrom, monthTo, priorPeriodsAreQuarters: true);
         var forwardNet = Math.Max(
             0m,
-            m.TotalOutwardTax.Amount - (m.TotalItc.Amount + m.TotalRcmItc.Amount + m.TotalItc4A4Isd.Amount));
+            liability.Payable.Total - (m.TotalItc.Amount + m.TotalRcmItc.Amount + m.TotalItc4A4Isd.Amount));
         var self = forwardNet + m.TotalRcmOutward.Amount;
 
         return new GstPmt06Suggestion(
