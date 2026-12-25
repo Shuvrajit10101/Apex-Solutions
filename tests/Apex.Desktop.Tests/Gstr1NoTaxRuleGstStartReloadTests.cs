@@ -25,9 +25,10 @@ namespace Apex.Desktop.Tests;
 /// only an imported book records: the GST screen has no field for it. So a company that keyed accounting invoices before
 /// turning GST on had every one of them filed as a nil-rated supply once its ledger was rated. Where no start is
 /// recorded the rule now takes the date of the earliest document that posted a forward tax row.
-/// <para>Both books here leave <c>ApplicableFrom</c> unrecorded, as the product does. Every invoice is keyed on the real
+/// <para>Every book here leaves <c>ApplicableFrom</c> unrecorded, as the product does. Every invoice is keyed on the real
 /// window (Ctrl+H to the Accounting Invoice, Ctrl+A), and every figure is read off the emitted JSON of a book reloaded
-/// through a fresh <see cref="CompanyStorage"/>.</para>
+/// through a fresh <see cref="CompanyStorage"/>. The one reverse-charge bill (the third test) is posted through
+/// <c>RcmService</c> and <c>LedgerService</c>, not keyed.</para>
 /// </summary>
 public sealed class Gstr1NoTaxRuleGstStartReloadTests : IDisposable
 {
@@ -243,5 +244,70 @@ public sealed class Gstr1NoTaxRuleGstStartReloadTests : IDisposable
 
         Assert.Equal(expected, Filed(c));
         Assert.Equal(before, FiledBytes(c));
+    }
+
+    /// <summary>
+    /// Wave 21 verifier: the proof is a FORWARD tax row, not any GST row. A Composition dealer posts no forward row, but it
+    /// does post its own liability under reverse charge. An advocate's bill of 10,000.00 is booked on 2 April with that
+    /// pair; an accounting invoice of Audit Fees 5,000.05 is keyed on 5 April, which the screen does not price for a
+    /// Composition dealer; the dealer is then made Regular. The reverse-charge pair does not show the invoice screen
+    /// pricing, so the 5 April invoice is in no GST table, as before this track. Reading any GST row as the proof left
+    /// the two tests above green and filed it as a nil-rated supply of 5,000.05.
+    /// </summary>
+    [AvaloniaFact]
+    public void A_reverse_charge_pair_is_no_proof_that_the_invoice_screen_was_pricing()
+    {
+        var billed = new DateOnly(2025, 4, 2);
+        var vm = NewBook(c =>
+        {
+            var gst = new GstService(c);
+            gst.EnableGst(new GstConfig
+            {
+                HomeStateCode = "29", Gstin = GstinFor("29", "AAPFU0939F"), RegistrationType = GstRegistrationType.Composition,
+                CompositionSubType = CompositionSubType.ServiceProvider,
+            });
+            gst.SeedAdvancedGst();
+            AddLedger(c, "Audit Fees", "Sales Accounts", Service("998221", 1800));
+            AddLedger(c, "Mysuru Buyer", "Sundry Debtors", party: Registered());
+            AddLedger(c, "Legal Fees", "Indirect Expenses", new StockItemGstDetails
+            {
+                HsnSac = "998212", Taxability = GstTaxability.Taxable, RateBasisPoints = 1800, SupplyType = GstSupplyType.Services,
+                ReverseChargeApplicable = true, RcmCategoryId = c.Gst!.RcmCategories.First(x => x.SupplyNature == "Legal").Id,
+            });
+            AddLedger(c, "Hubli Advocate", "Sundry Creditors", party: new PartyGstDetails
+            {
+                RegistrationType = GstRegistrationType.Regular, Gstin = GstinFor("29", "AAECS1206D"), StateCode = "29",
+                IsBodyCorporate = true,
+            });
+            var fees = c.FindLedgerByName("Legal Fees")!;
+            var advocate = c.FindLedgerByName("Hubli Advocate")!;
+            var value = new Money(10_000.00m);
+            var pair = new RcmService(c).BuildReverseCharge(value, null, fees, advocate.PartyGst, billed, RcmService.SupplyKind.Domestic);
+            Assert.True(pair.Applies);
+            new LedgerService(c).Post(new Voucher(
+                Guid.NewGuid(), c.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Purchase).Id, billed,
+                new[] { new EntryLine(fees.Id, value, DrCr.Debit), new EntryLine(advocate.Id, value, DrCr.Credit) }
+                    .Concat(pair.Lines).ToArray(),
+                number: 1, partyId: advocate.Id));
+        });
+        KeyAccountingInvoice(vm, new DateOnly(2025, 4, 5), "Mysuru Buyer", ("Audit Fees", "5000.05"));
+
+        var c = Reload();
+        Assert.Null(c.Gst!.ApplicableFrom);
+        Assert.Equal(2, c.Vouchers.Count);
+        var bill = c.Vouchers.Single(v => v.Date == billed);
+        Assert.Contains(bill.Lines, l => l.Gst is { IsReverseCharge: true });        // the dealer's own liability is posted
+        Assert.DoesNotContain(bill.Lines, l => l.Gst is { IsReverseCharge: false });   // and no forward row with it
+        var invoice = c.Vouchers.Single(v => v.Date != billed);
+        Assert.True(invoice.IsAccountingInvoice);
+        Assert.DoesNotContain(invoice.Lines, l => l.Gst is not null);                 // Composition: the screen priced nothing
+
+        c.Gst.RegistrationType = GstRegistrationType.Regular;
+        c.Gst.CompositionSubType = null;
+        new GstService(c).EnableGst(c.Gst);   // what accepting the GST screen runs: the six tax ledgers now exist
+        c = SaveAndReload(c);
+        Assert.Equal(GstRegistrationType.Regular, c.Gst!.RegistrationType);
+
+        Assert.Equal(["nil 0.00", "3.1(a) 0.00", "3.1(c) 0.00"], Filed(c));
     }
 }
