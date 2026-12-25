@@ -168,8 +168,9 @@ public sealed class MultiMasterGridReachabilityTests
             Assert.True(picker.Focusable);
 
             // Space toggles the Dr/Cr cell, so the side needs no pointer either.
-            var side = RowCells<CheckBox>(window, 0).Single();
-            Assert.True(side.IsVisible);
+            // The cost-category grid's two flags (wave 20 qd) share the template and stay hidden here.
+            var side = RowCells<CheckBox>(window, 0).Single(c => c.IsVisible);
+            Assert.Equal("Cr", side.Content);
             Assert.True(side.Focusable);
         }
         finally { Close(window, tempDir); }

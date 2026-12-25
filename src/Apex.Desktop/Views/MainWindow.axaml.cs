@@ -211,6 +211,12 @@ public partial class MainWindow : Window
         var vm = Vm;
         if (vm is null) return;
 
+        // Wave 20 qd review — a delete, F5, F10 or Ctrl+J rebuilds the chart's rows and can put the highlight on a row
+        // off the pane, where the next Spacebar would tick a master nobody can see. Posted, so it runs after whatever
+        // this key does and after the new rows have been laid out.
+        if (vm.ChartOfAccounts is not null)
+            Dispatcher.UIThread.Post(() => ScrollChartHighlightIntoView(vm), DispatcherPriority.Loaded);
+
         // ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
         // │ W2-14 (census 14.1) — GO TO (Alt+G), and the keys that belong to it while it is up.              │
         // └──────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -519,6 +525,8 @@ public partial class MainWindow : Window
             // Census 2.13: Ctrl+A on the Ctrl+J panel applies the chosen view and pops back to the filtered tree.
             else if (vm.CurrentScreen == Screen.ExceptionReports)
                 vm.ApplyExceptionReports();
+            else if (vm.CurrentScreen == Screen.ChartPeriod)
+                vm.ApplyChartPeriod();
             else if (vm.CurrentScreen == Screen.ReportSortFilter)
                 vm.ApplyReportSortFilter();
             else if (vm.CurrentScreen == Screen.AddComparisonColumn)
@@ -2004,6 +2012,15 @@ public partial class MainWindow : Window
             return;
         }
 
+        // Wave 20 qd (census 2.13) — Spacebar selects the highlighted master on the Chart of Accounts for Alt+D: the
+        // vendor's "select one or more ledgers using Spacebar and press Alt+D (Delete)".
+        if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None && vm.IsChartOfAccountsScreen && !IsTyping(e))
+        {
+            vm.ToggleChartSelection();
+            e.Handled = true;
+            return;
+        }
+
         // W2-03 (census 5.11) — Spacebar ACTIVATES / DEACTIVATES the highlighted voucher type. `!IsTyping(e)` is
         // load-bearing on this screen and not merely copied: the master carries a Name and an Abbreviation box, and
         // without the guard a space typed into either would silently switch a voucher type off.
@@ -2201,11 +2218,13 @@ public partial class MainWindow : Window
             case Key.Up when !IsTyping(e) && !IsPickerOpen(e):
                 vm.MoveUp();
                 ScrollReportHighlightIntoView(vm);
+                ScrollChartHighlightIntoView(vm);
                 e.Handled = true;
                 break;
             case Key.Down when !IsTyping(e) && !IsPickerOpen(e):
                 vm.MoveDown();
                 ScrollReportHighlightIntoView(vm);
+                ScrollChartHighlightIntoView(vm);
                 e.Handled = true;
                 break;
             // Right / Enter drills into the highlighted item (adds the column to the right and moves
@@ -2325,6 +2344,10 @@ public partial class MainWindow : Window
             case Key.F7: Fire(vm, "F7"); e.Handled = true; break;
             case Key.F8: Fire(vm, "F8"); e.Handled = true; break;
             case Key.F9: Fire(vm, "F9"); e.Handled = true; break;
+            // Wave 20 qd — on the Chart of Accounts F10 is the vendor's "F10 (Other Master)". First, or the arm below
+            // would leave the chart for a voucher menu.
+            case Key.F10 when vm.IsChartOfAccountsScreen && !IsTyping(e):
+                vm.OpenChartOtherMaster(); e.Handled = true; break;
             // F10 opens the "Other Vouchers" menu (Transactions → Vouchers → Other Vouchers) — the route to the
             // Job Work In/Out Order + Material In/Out screens (Phase 6 slice 8; RQ-45/RQ-53). Menu context only,
             // never while typing in a field.
@@ -2769,6 +2792,17 @@ public partial class MainWindow : Window
         var below = at.Y + row.Bounds.Height - scroller.Viewport.Height;
         var shift = at.Y < 0 ? at.Y : Math.Max(0, below);
         if (shift != 0) scroller.Offset = scroller.Offset.WithY(scroller.Offset.Y + shift);
+    }
+
+    /// <summary>Wave 20 qd — the Chart of Accounts' highlight is a bound flag, not focus, so the pane did not follow it:
+    /// past the first screenful the operator was arrowing, and now would be Spacebar-selecting for deletion, on rows
+    /// they could not see.</summary>
+    private void ScrollChartHighlightIntoView(MainWindowViewModel vm)
+    {
+        if (!vm.IsChartOfAccountsScreen || vm.ChartOfAccounts!.HighlightedIndex is not (>= 0 and var index)) return;
+        if (this.GetVisualDescendants().OfType<ItemsControl>().FirstOrDefault(c => c.Name == "ChartRows")
+                ?.ContainerFromIndex(index) is Control row)
+            row.BringIntoView();
     }
 
     /// <summary>The step's lines and its account list sit in ScrollViewers and their rows never take focus (the caret
@@ -3709,6 +3743,22 @@ public partial class MainWindow : Window
             box.SelectAll();
         }, DispatcherPriority.Loaded);
     }
+
+    /// <summary>Wave 20 qd — the caret goes to the From box as the F2 period panel opens, for the reason
+    /// <see cref="OnAgeingFromAttached"/> gives.</summary>
+    private void OnChartPeriodFromAttached(object? sender, VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is not TextBox { DataContext: ChartPeriodViewModel } box) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (DataContext is not MainWindowViewModel { CurrentScreen: Screen.ChartPeriod }) return;
+            box.Focus();
+            box.SelectAll();
+        }, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>The Accept button on the F2 period panel.</summary>
+    private void OnApplyChartPeriodClick(object? sender, RoutedEventArgs e) => Vm?.ApplyChartPeriod();
 
     /// <summary>The Apply button on the Ctrl+J Exception Reports panel (census 2.13).</summary>
     private void OnApplyExceptionReportsClick(object? sender, RoutedEventArgs e)

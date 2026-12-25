@@ -304,6 +304,9 @@ public sealed partial class GatewayColumn : ViewModelBase
     /// <summary>The hosted Ctrl+J "Exception Reports" panel (non-null only for that column; census 2.13).</summary>
     public ExceptionReportsViewModel? ExceptionReports => Page as ExceptionReportsViewModel;
 
+    /// <summary>The hosted F2 "Period" panel over the unused stock-item list (non-null only for that column).</summary>
+    public ChartPeriodViewModel? ChartPeriod => Page as ChartPeriodViewModel;
+
     /// <summary>The hosted Alt+F12 report Sort/Filter panel (non-null only for the sort/filter column).</summary>
     public ReportSortFilterViewModel? ReportSortFilter => Page as ReportSortFilterViewModel;
 
