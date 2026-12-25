@@ -457,6 +457,25 @@ public sealed class Inv01ZeroRatedLegAndSezStateReloadTests : IDisposable
         Assert.Equal(Table12(c), AsTable12(inv));
     }
 
+    /// <summary>The same rule where no tax was posted at all: a service taxable at 0% billed alone to an overseas or an SEZ
+    /// buyer. The file used to carry an empty <c>ItemList</c> and <c>TotInvVal</c> 0 against the 77.77 the buyer owes.</summary>
+    [Theory]
+    [InlineData("Dubai Buyer", "EXPWOP")]
+    [InlineData("Chennai Sez Unit", "SEZWOP")]
+    public void A_zero_percent_service_billed_alone_to_an_overseas_or_SEZ_buyer_is_a_line_of_the_file(string party, string supply)
+    {
+        var c = Seed().Company!;
+        Post(c, VoucherBaseType.Sales, party, [("Export Freight", 77.77m)], [], 5);
+        c = SaveAndReload(c);
+
+        var v = c.Vouchers.Single();
+        var inv = Inv(c, v);
+        Assert.Equal(supply, inv.GetProperty("TranDtls").GetProperty("SupTyp").GetString());
+        Assert.Equal(["1 996511 Y 77.77 @0 i0.00 c0.00 s0.00 tot 77.77"], Lines(inv));
+        Assert.Equal("77.77 i0.00 c0.00 s0.00 tot 77.77", Totals(inv));
+        Assert.Equal(77.77m, PartyDebit(v));
+    }
+
     // ================================================================================ T2-247
 
     /// <summary>Two SEZ sales keyed on the real window, one to a unit in another State and one to a unit in the supplier's

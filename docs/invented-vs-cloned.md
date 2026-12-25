@@ -6517,6 +6517,62 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | The finished item is refused ("1 bill of materials") and is not listed as unused until its bill of materials is deleted (Alt+D on the Bill of Materials master); then the item and its components both go. Batches and price lists refuse in the same way, and so does a reorder level. The page names none of the three; refusing them is our reading of its general rule. **Fixed in the review:** a stock item, stock group or stock category with a **reorder level** used to be deletable. The orphaned reorder level was then exported, and importing that file was refused whole ("Stock item reference … could not be resolved"). It is now refused with "a reorder level is set for it. Delete the reorder level first." |
 | **Tests** | `UnusedStockItemsAndGroupsTests.A_master_with_a_reorder_level_is_in_use_until_the_level_is_deleted`; by keys, `QdReorderDeleteAndUnitPickerTests.A_reordered_item_is_refused_until_its_level_is_deleted_and_the_book_still_imports`. |
 
+## 2BN. ADDED 2026-12-25 — WAVE 21 TRACK `rb`: INV-01 — A 0% SERVICE LEDGER ON AN INVOICE WITHOUT STOCK (T2-244), AN SEZ BUYER'S STATE AND PLACE OF SUPPLY (T2-247) (census 6.14, 6.21; IV-668..IV-670)
+
+> **This track's block is IV-668..IV-677; IV-671..IV-677 are unused.** No schema change. One file of `src` changed:
+> `src/Apex.Ledger.Io/EInvoiceJson.cs`.
+>
+> **Grounds, opened BY CONTENT 2026-12-25** (the page text itself; copies under `Apex-Review-Artifacts/w21/rb/`).
+> - NIC, `einv-apisandbox.nic.in/version1.03/generate-irn.html` (HTTP 200, 84,418 bytes; it was 82,078 bytes when
+>   earlier waves read it, and has changed), **"Validations in e-Invoicing System"**: *"First two digits of the Supplier /
+>   Recipient GSTIN should match with the state code passed in the Supplier / Recipient details accordingly except if
+>   supply type is exports wherein Recipient state code will be 96."*; *"In case of transaction of direct export,
+>   recipient GSTIN has to be URP and state code has to be 96, PIN code should be 999999, POS should be 96."*; *"In case
+>   of Exports and SEZ, the supply is always Interstate"*; *"SEZWP and SEZWOP supply type is allowed only if the taxpayer
+>   type of recipient GSTIN is ‘SEZ Unit’ or ‘SEZ Developer’."* **"Validations on Items"**: *"In case the Recipient is SEZ
+>   unit or SEZ Developer, then IGST tax rate and value has to be passed irrespective of state of the Recipient."*
+>   **"Calculation of Values"**: *"IGST Value of Item = Taxable Value of Item X GST Rate, if inter-state"*; *"Total
+>   Taxable Value = Taxable Value of all Items"*; *"Total Invoice Value = Sum of All Total Value of Items - Invoice
+>   Discount + Invoice Other charges + Round-off amount"*. The request schema on the same page: `Pos`, *"State code of
+>   Place of supply. If POS lies outside the country, the code shall be 96."*; `Stcd`, *"State Code of the buyer. Refer
+>   the master"*; `GstRt`, `"minimum": 0`.
+> - **The sentence `EInvoiceJson.BuyerBlock` quoted for SEZ is not on that page.** The block cited "Validations" rules 16
+>   and 17 (*"In case, Recipient is SEZ unit or SEZ developer, the Bill to State code should be 96 and also POS should be
+>   96"*; *"… except if supply type is SEZ or exports …"*). The file gives the schema workbook
+>   (`einvoice1.gst.gov.in/Documents/EInvoice_Schema.xlsx`, retrieved 2026-08-14) as the source of that sheet. **The
+>   workbook was not read again this wave**, so whether it still carries the two sentences is not known; the API page
+>   is the later reading and is the one followed.
+> - Vendor, `help.tallysolutions.com/e-invoice-faq/` (last updated December 23, 2026), the table under *"What are the
+>   validations implemented in e-Invoice and e-Way Bill?"*: `BuyerDtls` `Pos`, *"Code of state selected in Place of
+>   Supply field in the Supplimentary subform"*; `BuyerDtls` `Stcd`, *"Code of the state selected for the buyer"*;
+>   `Gstin`, *"URP in the case of export (the system will derive)"*. It states no SEZ exception. The page does not say
+>   what is sent for an SEZ buyer in so many words.
+> - **Not confirmed against the live IRP**: there are no credentials (census 6.14 stays held on that).
+
+### IV-668 · **On INV-01 a service taxable at 0% bears no tax and is a line at rate 0** (wave 21, track rb; T2-244)
+
+| | |
+|---|---|
+| **Severity** | **HIGH before (a filed document: tax stated on a 0% supply, another line short of its own tax, and the invoice value short of the party's debit). Class: NIC's arithmetic rules; which ledgers bore the tax is the rule of `IV-618`. Area: e-Invoice.** |
+| **What we ship** | `EInvoiceJson` calls `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` (the rule GSTR-1 Table 12 and GSTR-3B 3.1(c) read; it is not copied) and leaves those ledgers out of every posted rate group. Each is written as its own line at `GstRt` 0 with no tax, after the taxed lines, in voucher order with the exempt ledgers. **Measured before**, consulting 1,000.01 at 18% with freight 77.77 at 0%, Surat buyer: 998313 `AssAmt` 927.85, IGST 167.01; 996511 `AssAmt` 72.16, `GstRt` 18, IGST 12.99; `TotInvVal` 1,180.01 against a party debit of 1,257.78. **Now**: 998313 1,000.01 with IGST 180.00; 996511 77.77 at rate 0; `AssVal` 1,077.78; `TotInvVal` 1,257.78. **Two more shapes moved with it, both measured.** With two posted rates the 0% ledger used to be absent from the file altogether (`TotInvVal` short by its value); it is now a line. A 0% service billed alone to an overseas or an SEZ buyer used to write an empty `ItemList` and `TotInvVal` 0; it is now one line of 77.77. A ledger SET to 0% after it was taxed keeps its tax, because the rule reads the posted taxable value. Every other invoice is written byte for byte as before (ten documents hashed on the base commit). |
+| **Tests** | `Inv01ZeroRatedLegAndSezStateReloadTests`: `A_zero_percent_ledger_beside_a_taxed_one_is_written_at_rate_0_and_the_file_foots_to_the_party_debit` (keyed on the Accounting Invoice, reloaded, written by Ctrl+A on Generate e-Invoice, the whole file compared, then compared with Table 12 of the emitted GSTR-1), `The_zero_percent_ledger_takes_no_tax_in_every_shape_and_the_lines_are_table_12` (within the State, two rates with an exempt ledger, two 0% ledgers, a credit note), `A_ledger_set_to_zero_after_posting_keeps_its_tax_on_the_file`, `A_zero_percent_service_billed_alone_to_an_overseas_or_SEZ_buyer_is_a_line_of_the_file`, `Every_other_invoice_is_written_byte_for_byte_as_on_the_base_commit`. Mutations M1, M2, M5 redden. |
+
+### IV-669 · **An SEZ buyer's INV-01 states the State of its own GSTIN, not 96** (wave 21, track rb; T2-247)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (two filed fields that NIC's published rule rejects). Class: `Stcd` is NIC's rule and the vendor's field table; `Pos` for an SEZ buyer is our reading of the schema's description, stated below. Area: e-Invoice.** |
+| **What we ship** | For `SEZWP` and `SEZWOP`, `BuyerDtls.Stcd` and `BuyerDtls.Pos` are the State recorded on the party, else the first two digits of its GSTIN: the State every other registered buyer gets (`IV-640`). 96 is kept for an export alone, with `URP`. An SEZ unit in the supplier's own State is written with that State and IGST, and is not refused for it (NIC: an SEZ supply is always inter-State; IGST Act s.7(5)(b), `IV-590`). An SEZ unit whose State on record is not its GSTIN's is **refused by name** before any record is kept, as `IV-640` refuses any other buyer; before, it was written with 96. **Ours:** the page gives no sentence for the place of supply of an SEZ supply. It says 96 is for a place of supply outside the country and that the buyer's State must match its GSTIN; we state the buyer's State for both, which is also what the printed invoice already states. |
+| **Tests** | `Inv01ZeroRatedLegAndSezStateReloadTests`: `An_SEZ_buyers_file_states_the_state_of_its_own_gstin_and_not_96` (two sales keyed, one to another State and one within the supplier's; reloaded; each file written by Ctrl+A), `An_SEZ_supply_without_payment_and_one_with_no_state_on_record_state_the_gstins_state` (with an export and a deemed export beside them, unchanged), `An_SEZ_buyer_recorded_in_another_state_than_its_gstins_is_refused_by_name_and_leaves_no_record`. Mutations M3, M4, M6 redden. |
+
+### IV-670 · **Found by this track and not changed** (wave 21, track rb)
+
+| | |
+|---|---|
+| **Severity** | **(1), (2) MEDIUM, a filed document; the rest LOW. Area: e-Invoice / GST.** |
+| **What we ship** | (1) **A ledger whose master says 18% but which was posted with no tax, beside a taxed one, still shares the taxed one's tax on INV-01.** Measured: consulting 1,000.01 taxed at 18% with repairs 500.05 posted untaxed, Surat buyer: 998313 `AssAmt` 666.65 with IGST 120.00, 998719 `AssAmt` 333.36 with IGST 60.00, `TotInvVal` 1,180.01 against a party debit of 1,680.06. It is not a 0% ledger, so `ZeroRatedLegsWithoutStock` does not return it. The accounting-invoice screen taxes such a ledger, so it needs a plain voucher to reach. (2) **With two posted rates, a ledger given another rate after posting loses its SAC on INV-01.** Measured: consulting at 18% and repairs at 12%, then repairs set to 0%: the 12% line is written with `HsnCd` blank; the amounts and `TotInvVal` are right. Both (1) and (2) are the "posted voucher decides" question of `T2-248`, in `EInvoiceJson`. (3) **An SEZ or export sale of a rated service under LUT cannot be e-invoiced**: with no tax posted, the pre-flight of `IV-401` refuses it ("declares a taxable supply, but this voucher posted no GST on it"). There is no LUT / bond master to say the supply is zero-rated (census 6.21). (4) The NIC page now lists four more `SupTyp` values (`RCMDOM`, `RCMIMP`, `SEZWPA`, `SEZWPNA`) and says *"SEZWP is bifurcated into SEZ with payment authorized(SEZWPA) and SEZ with payment not authorized(SEZWPNA)"*; we still write `SEZWP`, which the enum on the page still lists. `NicInv01Schema` in the tests transcribes the six older values. (5) **The printed invoice was measured and is right**: it states each ledger at its posted value, the tax once on the taxed value, and an SEZ buyer's own State as State and place of supply. `VoucherPrintProjector` was not changed. |
+| **Tests** | (5) `The_printed_invoice_and_the_file_state_the_same_lines_total_and_buyer_state`. The rest n/a (record). |
+
 ## 3. Grouped by area
 
 > 🔴 **▶ 2026-10-13 (second entry, same day) — NOR ARE THE THREE v66 ENTRIES (`IV-82` … `IV-84`, §2F).** Where
