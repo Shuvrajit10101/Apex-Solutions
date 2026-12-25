@@ -134,6 +134,28 @@ public sealed class TcsSeveralNaturesNotCollectedTests
         Assert.Contains("Orbit Traders Debit 4355586.6", legs);
     }
 
+    /// <summary>Both records survive the canonical export and an import into another company (XML and JSON): the value
+    /// leg's record is read back, and the year's receipts the next sale is tested against are still 43,55,551.20.</summary>
+    [Theory]
+    [InlineData("xml")]
+    [InlineData("json")]
+    public void Both_records_survive_export_and_import(string format)
+    {
+        using var k = new Book("io" + format);
+        k.Post("S-1", "nil bolt, nuts");
+        var source = k.Reload();
+        var (model, errors) = format == "json" ? CanonicalJson.Parse(CanonicalJson.Export(source)) : CanonicalXml.Parse(CanonicalXml.Export(source));
+        Assert.Empty(errors);
+        var target = CompanyFactory.CreateSeeded("Ra Import " + format, source.BooksBeginFrom);
+        var result = new CompanyImportService(target).Apply(model!, DuplicatePolicy.Skip);
+        Assert.True(result.Applied, string.Join(" | ", result.Errors));
+
+        var sale = target.Vouchers.Single(v => v.Lines.Any(l => l.HasTcs));
+        Assert.Equal(new[] { "Sales: " + Nuts, "Orbit Traders: 6CE 35.4 = 0" }, Book.Stamps(target, sale.Id));
+        Assert.Equal(4_355_551.20m, new TcsService(target).ProjectPriorCumulative(
+            sale.PartyId!.Value, target.FindNatureOfGoodsByCode("6CR")!.Id, sale.Date).Amount);
+    }
+
     // ================================================================ more natures than legs
 
     /// <summary>🔴 Three natures on which nothing is collected and one value leg: the invoice is refused by name and nothing
