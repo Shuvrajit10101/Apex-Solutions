@@ -624,8 +624,9 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
     /// Five invoices filed in April 2025 and restated in April 2026 under the same numbers: an SEZ invoice under LUT, an export
     /// on payment with an exempt part, an export of goods without payment, an SEZ invoice on payment, and an ordinary B2B
     /// invoice. All five are in the Table 9A of 2026-27, the two exports as EXPA, and each revised figure is what that year's
-    /// GSTR-1 files for the invoice in Table 4A, 6A or 6B. On main only the two that posted tax to a GSTIN were listed (504
-    /// and 505), and the screen offered no year after the first, so it could show no row at all.
+    /// GSTR-1 files for the invoice in Table 4A, 6A or 6B. On main only the two that posted tax to a GSTIN were listed (9 and
+    /// 505), and the screen offered no year after the first, so it could show no row at all. The SEZ invoices are numbered 10
+    /// and 9 in date order, so the table's order by number is read too.
     /// </summary>
     [AvaloniaFact]
     public void Table_9A_amends_SEZ_and_export_invoices_and_foots_with_tables_6A_and_6B()
@@ -637,10 +638,10 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
                      (370, 4_555.55m, 5_666.66m, 11.11m, 2_333.34m, 1_100.01m, 1_200.01m),
                  })
         {
-            Post(c, VoucherBaseType.Sales, "Chennai Sez Unit", [("Consulting", sez)], [], day, number: 501);
+            Post(c, VoucherBaseType.Sales, "Chennai Sez Unit", [("Consulting", sez)], [], day, number: 10);
             Post(c, VoucherBaseType.Sales, "Dubai Buyer", [("Consulting", consulting), ("Tuition", export)], [("Consulting", 1800)], day + 1, number: 502);
             Post(c, VoucherBaseType.Sales, "Dubai Buyer", [], [], day + 2, [("Pump", 1m, pump)], number: 503);
-            Post(c, VoucherBaseType.Sales, "Chennai Sez Unit", [("Consulting", sezPaid)], [("Consulting", 1800)], day + 3, number: 504);
+            Post(c, VoucherBaseType.Sales, "Chennai Sez Unit", [("Consulting", sezPaid)], [("Consulting", 1800)], day + 3, number: 9);
             Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Consulting", b2b)], [("Consulting", 1800)], day + 4, number: 505);
         }
         var sezGstin = c.FindLedgerByName("Chennai Sez Unit")!.PartyGst!.Gstin;
@@ -653,8 +654,8 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
         Assert.Equal(
             [
                 $"B2BA {puneGstin} 505: 1000.01 / 180.00 -> 1200.01 / i0.00 c108.00 s108.00",
-                $"B2BA {sezGstin} 501: 4444.44 / 0.00 -> 4555.55 / i0.00 c0.00 s0.00",
-                $"B2BA {sezGstin} 504: 1000.01 / 180.00 -> 1100.01 / i198.00 c0.00 s0.00",
+                $"B2BA {sezGstin} 9: 1000.01 / 180.00 -> 1100.01 / i198.00 c0.00 s0.00",
+                $"B2BA {sezGstin} 10: 4444.44 / 0.00 -> 4555.55 / i0.00 c0.00 s0.00",
                 "EXPA Dubai Buyer 502: 5566.66 / 1000.00 -> 5677.77 / i1020.00 c0.00 s0.00",
                 "EXPA Dubai Buyer 503: 2222.23 / 0.00 -> 2333.34 / i0.00 c0.00 s0.00",
             ],
@@ -700,15 +701,15 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
         Assert.Equal(
             [
                 $"{puneGstin}|505|1,000.01|1,200.01|200.00|36.00",
-                $"{sezGstin}|501|4,444.44|4,555.55|111.11|0.00",
-                $"{sezGstin}|504|1,000.01|1,100.01|100.00|18.00",
+                $"{sezGstin}|9|1,000.01|1,100.01|100.00|18.00",
+                $"{sezGstin}|10|4,444.44|4,555.55|111.11|0.00",
                 "Dubai Buyer|502|5,566.66|5,677.77|111.11|20.00",
                 "Dubai Buyer|503|2,222.23|2,333.34|111.11|0.00",
             ],
             grid);
         Assert.Equal(
             [
-                $"9A|{puneGstin}|505|1,200.01", $"9A|{sezGstin}|501|4,555.55", $"9A|{sezGstin}|504|1,100.01",
+                $"9A|{puneGstin}|505|1,200.01", $"9A|{sezGstin}|9|1,100.01", $"9A|{sezGstin}|10|4,555.55",
                 "9A (EXPA)|Dubai Buyer|502|5,677.77", "9A (EXPA)|Dubai Buyer|503|2,333.34",
             ],
             exported);
