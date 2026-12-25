@@ -5039,6 +5039,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var line in voucher.Lines)
         {
             if (ReferenceEquals(line, partyLeg) || ReferenceEquals(line, valueLeg)) continue;
+            // T2-245: a TCS record of nil rides the party leg, and a second one the value leg. On any other leg it was not
+            // posted by this screen, and the skip below would drop the leg's own amount with it.
+            if (line.Tcs is { } nil && nil.TcsAmount == Money.Zero)
+                return $"it carries a TCS record of nil ({nil.CollectionCode}) on "
+                     + $"'{_company.FindLedger(line.LedgerId)?.Name ?? "an unknown ledger"}', which is neither the "
+                     + $"customer's leg nor the {StockLedgerCaption} leg, so it can only have arrived from an import and "
+                     + "cannot be re-derived.";
             if (line.HasGst || line.HasTcs) continue;        // re-derived at accept — see this method's summary
             if (line.Side != valueSide)
                 // A downward round-off posted by a voucher class lands here: it is a leg on the side OPPOSITE the
@@ -5608,8 +5615,21 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         static IEnumerable<decimal> Amounts(List<TcsLineTax> stamps) => stamps.Select(t => t.TcsAmount.Amount);
 
         var posted = Stamps(existing.Lines.Select(l => l.Tcs));
-        var (payable, belowThreshold) = TcsLegs(asPosted.ComputeItemInvoiceTcs());
-        var today = Stamps(payable.Select(l => l.Tcs).Append(belowThreshold));
+        var (payable, notCollected) = TcsLegs(asPosted.ComputeItemInvoiceTcs());
+        var today = Stamps(payable.Select(l => l.Tcs).Concat(notCollected));
+
+        // T2-245: before wave 21 an invoice kept ONE record of a nature on which nothing was collected, so a sale with two
+        // posted the first and lost the other. Such a sale is everything today's masters give, less records of nil, with
+        // the party leg's own record present. No master has to have moved, and the sentence below would say one had.
+        var postedTerms = Terms(posted).ToHashSet();
+        var missing = today.Where(t => !postedTerms.Contains(Terms([t]).Single())).ToList();
+        if (posted.Count + missing.Count == today.Count && missing.Count > 0
+            && posted.Any(t => t.TcsAmount == Money.Zero) && missing.All(t => t.TcsAmount == Money.Zero))
+            return "This invoice has more natures of goods on which no TCS is collected than it records: "
+                 + $"{string.Join(", ", missing.Select(t => t.CollectionCode))} is not on it. It was posted when an invoice "
+                 + "kept one such record, or an item's or a ledger's Nature of Goods has been set since. Alteration does not "
+                 + "add a record to a posted invoice: later sales to this customer were assessed without it. Cancel this "
+                 + "invoice and raise a fresh one.";
 
         if (!Terms(posted).SequenceEqual(Terms(today)))
             return posted.Count == 0
@@ -8284,7 +8304,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             if (IsGstInvoice && ChargeBearsGst(chargeLedger)) TryAddServiceTaxable(chargeLedger, amount, taxable[nature.Id]);
         }
 
-        order.RemoveAll(n => value[n.Id] <= 0m);   // a one-paisa line can take a paisa off a split class's last share
+        // A one-paisa line can take a paisa off a split class's last share, and a value below zero is no assessment. A value
+        // of exactly zero is one (T2-246): a free line on a type that allows zero value posts "6CL 0 = 0", and dropping it
+        // here made that posted sale read as if a master had moved, so it could not be altered.
+        order.RemoveAll(n => value[n.Id] < 0m);
         if (order.Count == 0) return null; // no TCS-applicable line ⇒ byte-identical sale (ER-13)
 
         var posts = new List<TcsService.CollectionPost>(order.Count);
@@ -8318,13 +8341,44 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         return new ItemInvoiceTcs(posts, new Money(total), code, rateText, order.Count, collectee.Name);
     }
 
-    /// <summary>What an assessment posts: one TCS Payable leg per nature collected, and the (first) below-threshold detail,
-    /// which rides the party leg.</summary>
-    private static (List<EntryLine> Payable, TcsLineTax? BelowThreshold) TcsLegs(ItemInvoiceTcs? tcs)
+    /// <summary>
+    /// What an assessment posts: one TCS Payable leg per nature collected, and one detail of nil per nature that was assessed
+    /// and collected nothing (below its threshold, or a tax that rounds to nil).
+    /// <para>🔴 T2-245 (wave 21, track ra; IV-658): EVERY such detail, not the first. An entry line holds one detail, so one
+    /// stored detail cannot carry a sale with two such natures: with only the first kept, 1 Bolt at 30 (6CE, nil) ahead of
+    /// 500 Nuts (6CR, s.206C(1H)) stored the Bolt's and lost the 43,55,551.20 receipt, and the next sale collected nothing
+    /// where 1,098 was due. <see cref="RideTcsNotCollected"/> gives each a leg.</para>
+    /// </summary>
+    private static (List<EntryLine> Payable, List<TcsLineTax> NotCollected) TcsLegs(ItemInvoiceTcs? tcs)
     {
         var posts = tcs?.Posts ?? [];
         return (posts.Where(p => p.Applies).Select(p => p.TcsPayableLine).OfType<EntryLine>().ToList(),
-                posts.FirstOrDefault(p => !p.Applies)?.Detail);
+                posts.Where(p => !p.Applies).Select(p => p.Detail).ToList());
+    }
+
+    /// <summary>
+    /// T2-245 (IV-658): the details of nil beyond the party leg's ride the value legs, one each, in the order the natures
+    /// come on the invoice. <paramref name="valueLegs"/> are the first lines of <paramref name="entryLines"/>. Returns the
+    /// refusal when the invoice has more such natures than legs to record them on, since a record left out is a receipt a
+    /// later sale's threshold never sees.
+    /// </summary>
+    private string? RideTcsNotCollected(List<EntryLine> entryLines, int valueLegs, DrCr valueSide, List<TcsLineTax> notCollected)
+    {
+        var rest = notCollected.Skip(1).ToList();
+        var homes = Enumerable.Range(0, valueLegs).Where(i => entryLines[i].Side == valueSide).ToList();
+        if (rest.Count > homes.Count)
+            return $"This invoice has {notCollected.Count} natures of goods on which no TCS is collected "
+                 + $"({string.Join(", ", notCollected.Select(t => t.CollectionCode))}) and can record {1 + homes.Count} of "
+                 + $"them: one on the customer's leg and one on each {StockLedgerCaption} leg. Each record is what a later "
+                 + "sale's threshold is tested against, so none is left out. Raise the others on a separate invoice.";
+        foreach (var (home, detail) in homes.Zip(rest))
+        {
+            var leg = entryLines[home];
+            entryLines[home] = new EntryLine(
+                leg.LedgerId, leg.Amount, leg.Side, leg.BillAllocations, leg.CostAllocations, leg.BankAllocation, leg.Forex,
+                leg.Gst, leg.Tds, detail, leg.Payroll, leg.Narration);
+        }
+        return null;
     }
 
     /// <summary>Refreshes the TCS band from a computed <see cref="ItemInvoiceTcs"/> (or clears it when null); shown
@@ -8351,9 +8405,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                   $"(added to the party total)."
                 : $"TCS on {t.NatureCount} natures of goods: ₹{TcsAmountText} collected on top from {t.CollecteeName} " +
                   $"(added to the party total).")
-            : t.Posts.Any(p => p.Collection.Applies)
-                ? $"{t.DisplayCode}: the TCS rounds to nil — no TCS collected from {t.CollecteeName}."
-                : $"{t.DisplayCode}: below threshold — no TCS collected from {t.CollecteeName}.";
+            : $"{t.DisplayCode}: {WhyNothingCollected(t)} — no TCS collected from {t.CollecteeName}.";
+    }
+
+    /// <summary>Why an assessment collects nothing: every nature is below its threshold, every one rounds to nil, or (two or
+    /// more natures) some of each.</summary>
+    private static string WhyNothingCollected(ItemInvoiceTcs t)
+    {
+        var crossed = t.Posts.Count(p => p.Collection.Applies);   // a threshold crossed, and the tax nil to the rupee
+        return crossed == 0 ? "below threshold"
+            : crossed == t.Posts.Count ? "the TCS rounds to nil"
+            : "below threshold, or a TCS that rounds to nil";
     }
 
     /// <summary>
@@ -8928,9 +8990,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // SAME engine the band showed (ER-4): the party debit rises by the collected TCS, and a "TCS Payable" credit
         // leg is appended per nature so the sale still balances (Dr Party value+GST+TCS = Cr Sales + Cr Output GST +
         // Cr TCS Payable). A below-threshold nature rides its (TCS 0) detail on the party leg so the §206C(1H)
-        // cumulative-FY receipts projection stays exact. Null (no TCS) ⇒ the sale posts byte-identically (ER-13).
+        // cumulative-FY receipts projection stays exact; a second such nature rides a value leg (T2-245, see TcsLegs).
+        // Null (no TCS) ⇒ the sale posts byte-identically (ER-13).
         var tcsResult = ComputeItemInvoiceTcs();
-        var (tcsPayableLines, belowThresholdDetail) = TcsLegs(tcsResult);
+        var (tcsPayableLines, tcsNotCollected) = TcsLegs(tcsResult);
         if (tcsResult is { } tcs) partyAmount = new Money(partyAmount.Amount + tcs.TotalTcs.Amount);
 
         // ═══ CENSUS 2.6 — THE VOUCHER CLASS'S OWN LEGS ═══════════════════════════════════════════════════════
@@ -9025,7 +9088,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var partyLine = new EntryLine(
             party.Id, partyAmount, ItemInvoicePartySide, billAllocations: invoiceBills,
             costAllocations: partyCostAllocations, bankAllocation: partyBank, forex: partyForex,
-            tcs: ItemInvoicePartySide == DrCr.Debit ? belowThresholdDetail : null,
+            tcs: ItemInvoicePartySide == DrCr.Debit ? tcsNotCollected.FirstOrDefault() : null,
             narration: partyNarration);   // census 5.11 (v68)
         // The value leg's NATURAL SIDE — Cr on a sale, Dr on a purchase, and REVERSED on a return note, which is
         // the same ONE rule above rather than a second one. 🔴 MERGE NOTE (wave 29): this was
@@ -9053,6 +9116,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 valueLedger!.Id, taxable, valueSide, billAllocations: valueBills,
                 costAllocations: valueCostAllocations, bankAllocation: valueBank, forex: valueForex,
                 narration: valueNarration));   // census 5.11 (v68)
+        }
+
+        // T2-245: a second nature on which no TCS is collected keeps its record on a value leg. None on any other invoice,
+        // so its legs are untouched (ER-13).
+        if (RideTcsNotCollected(entryLines, entryLines.Count, valueSide, tcsNotCollected) is { } tcsRecordRefusal)
+        {
+            Message = tcsRecordRefusal;
+            return null;
         }
 
         entryLines.Add(partyLine);

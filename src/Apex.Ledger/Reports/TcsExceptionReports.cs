@@ -75,10 +75,15 @@ public sealed record TcsOutstandingReport(DateOnly AsOf, IReadOnlyList<TcsOutsta
 
 // -------------------------------------------------- R6 TCS Not Collected ----------------------------------
 
-/// <summary>One below-threshold collection in the <see cref="TcsNotCollectedReport"/> (R6).</summary>
+/// <summary>One assessment that collected nothing in the <see cref="TcsNotCollectedReport"/> (R6).</summary>
 public sealed record TcsNotCollectedRow(
     DateOnly Date, Guid PartyId, string Party, string Code, string Nature,
-    Money Assessable, Money CumulativeInFy, Money Threshold, Money Shortfall);
+    Money Assessable, Money CumulativeInFy, Money Threshold, Money Shortfall)
+{
+    /// <summary>True when the sale crossed its threshold (or the nature has none) and the tax was nil to the rupee, so the
+    /// row is not a below-threshold one and has no shortfall (<see cref="TcsNotCollectedReport.RoundedToNil"/>).</summary>
+    public bool RoundsToNil { get; init; }
+}
 
 /// <summary>
 /// <b>R6 — TCS Not Collected</b> (Phase 7 slice 8): the mirror of <see cref="TdsNotDeductedReport"/> — the sales
@@ -86,9 +91,10 @@ public sealed record TcsNotCollectedRow(
 /// ₹10,00,000 or §206C(1H) ₹50,00,000). Read off every posted <see cref="TcsLineTax"/> with <c>TcsAmount == 0</c>,
 /// dated ≤ <see cref="AsOf"/>. The <c>Threshold</c>/<c>Shortfall</c> columns follow the nature's actual gate (F1):
 /// the single-transaction shortfall (per line) for a §206C(1F)-style single gate, the cumulative shortfall for the
-/// §206C(1H) legacy cumulative gate — so the advisory never implies TCS is due when the engine collects ₹0. Known
-/// carry-forward (S5): on a mixed sale with more than one below-threshold TCS nature only the first nature's detail
-/// is persisted; this report shows what exists and never double-counts.
+/// §206C(1H) legacy cumulative gate — so the advisory never implies TCS is due when the engine collects ₹0. A sale with
+/// more than one such nature stores a detail for each (T2-245, wave 21; before that only the first was kept, and a sale
+/// posted then still shows the one it has). A tax that rounded to nil is a row too, marked
+/// <see cref="TcsNotCollectedRow.RoundsToNil"/>: it is not below any threshold.
 /// </summary>
 public sealed record TcsNotCollectedReport(DateOnly AsOf, IReadOnlyList<TcsNotCollectedRow> Rows)
 {
@@ -118,7 +124,8 @@ public sealed record TcsNotCollectedReport(DateOnly AsOf, IReadOnlyList<TcsNotCo
 
                 rows.Add(new TcsNotCollectedRow(
                     v.Date, t.CollecteeLedgerId, party?.Name ?? "(unknown)", t.CollectionCode,
-                    nature?.Name ?? t.CollectionCode, t.AssessableValue, cumulative, threshold, shortfall));
+                    nature?.Name ?? t.CollectionCode, t.AssessableValue, cumulative, threshold, shortfall)
+                    { RoundsToNil = RoundedToNil(company, svc, v, t) });
             }
         }
 
@@ -139,6 +146,28 @@ public sealed record TcsNotCollectedReport(DateOnly AsOf, IReadOnlyList<TcsNotCo
             return a.CumulativeInFy.Amount.CompareTo(b.CumulativeInFy.Amount);
         });
         return new TcsNotCollectedReport(asOf, rows);
+    }
+
+    /// <summary>
+    /// Whether a detail of nil on <paramref name="voucher"/> is a tax that ROUNDED to nil rather than a sale below its
+    /// threshold: the nature has no threshold on the sale date, or the sale crossed it, by the test the engine applied when
+    /// the sale was posted (<c>TcsService.ThresholdCrossed</c> over what was in the book before it). 1% of 35.40 of scrap
+    /// is such a row; calling it below threshold names a threshold scrap does not have.
+    /// </summary>
+    public static bool RoundedToNil(Company company, TcsService svc, Voucher voucher, TcsLineTax detail)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(svc);
+        ArgumentNullException.ThrowIfNull(voucher);
+        ArgumentNullException.ThrowIfNull(detail);
+        if (detail.TcsAmount != Money.Zero) return false;
+        if (company.FindNatureOfGoods(detail.NatureId)?.AsOf(voucher.Date) is not { } nature) return false;
+        if (nature.Threshold is not { } threshold) return true;
+        var basis = nature.IsLegacy
+            ? svc.ProjectPriorCumulative(detail.CollecteeLedgerId, detail.NatureId, voucher.Date, voucher.Id).Amount
+              + detail.AssessableValue.Amount
+            : detail.AssessableValue.Amount;
+        return basis > threshold.Amount;
     }
 
     /// <summary>
@@ -240,7 +269,8 @@ public sealed record TcsNatureSummaryRow(
 /// <summary>
 /// <b>R8 — TCS Nature-of-Goods-wise summary</b> (Phase 7 slice 8): the mirror of <see cref="TdsNatureSummaryReport"/>
 /// — every §206C collection code with any TCS activity as of <see cref="AsOf"/>, with assessable, collected,
-/// deposited-covered, outstanding, and the below-threshold count. Rows ordered by code.
+/// deposited-covered, outstanding, and the below-threshold count. Rows ordered by code. A tax that rounded to nil is in
+/// the assessable value and is not counted as below threshold (<see cref="TcsNotCollectedReport.RoundedToNil"/>).
 /// </summary>
 public sealed record TcsNatureSummaryReport(DateOnly AsOf, IReadOnlyList<TcsNatureSummaryRow> Rows)
 {
@@ -268,6 +298,7 @@ public sealed record TcsNatureSummaryReport(DateOnly AsOf, IReadOnlyList<TcsNatu
             collected[u.Code] = acc;
         }
 
+        var svc = new TcsService(company);
         var below = new Dictionary<string, (decimal Assessable, int Count, Guid NatureId)>(StringComparer.Ordinal);
         foreach (var v in company.Vouchers)
         {
@@ -277,7 +308,7 @@ public sealed record TcsNatureSummaryReport(DateOnly AsOf, IReadOnlyList<TcsNatu
                 if (line.Tcs is not { } t || t.TcsAmount.Amount != 0m) continue;
                 below.TryGetValue(t.CollectionCode, out var acc);
                 acc.Assessable += t.AssessableValue.Amount;
-                acc.Count += 1;
+                if (!TcsNotCollectedReport.RoundedToNil(company, svc, v, t)) acc.Count += 1;
                 if (acc.NatureId == Guid.Empty) acc.NatureId = t.NatureId;
                 below[t.CollectionCode] = acc;
             }

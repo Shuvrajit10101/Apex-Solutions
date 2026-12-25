@@ -502,11 +502,13 @@ public static class VoucherAlterationEligibility
                      + "amount and its assessable value are stamped on the line and read by Form 27EQ, and only a Sales "
                      + "item invoice computes them. This screen does not, so re-accepting would drop the collection.";
 
-            // The two shapes that screen posts: a TCS Payable credit of exactly what its detail records, or a detail of
-            // zero riding the customer's own debit.
+            // The shapes that screen posts: a TCS Payable credit of exactly what its detail records, or a detail of zero
+            // riding the customer's own debit. T2-245 (wave 21): a sale with a second nature on which nothing is collected
+            // keeps that detail of zero on a value leg, a credit; the screen's own rehydration checks which leg.
             foreach (var line in voucher.Lines.Where(l => l.HasTcs))
-                if (line.Side == DrCr.Credit ? line.Amount != line.Tcs!.TcsAmount
-                        : line.Tcs!.TcsAmount.Amount != 0m || line.LedgerId != voucher.PartyId)
+                if (line.Tcs!.TcsAmount.Amount == 0m
+                        ? line.Side == DrCr.Debit && line.LedgerId != voucher.PartyId
+                        : line.Side != DrCr.Credit || line.Amount != line.Tcs.TcsAmount)
                     return $"The TCS detail on this invoice ({line.Tcs!.CollectionCode}, {line.Tcs.TcsAmount}) does not agree "
                          + $"with the leg it sits on ({line.Amount}), so it can only have arrived from an import and cannot "
                          + "be re-derived.";
