@@ -3572,3 +3572,17 @@ sales ledger now gives the TCS nature; (3) a no-block charge ledger under a serv
 and an untaxed charge print (`IV-632`). **Open:** a discount as an additional ledger (needs Table 12 to net a deduction leg on
 an item invoice), the rows on a Purchase, `IV-633`. Tests `SingleEntrySwitchKeepsSidesTests`,
 `ItemInvoiceAdditionalLedgerTests`; mutations `Apex-Review-Artifacts/w20/qb-mutations.log`.
+
+## 2026-12-25 — WAVE 21 TRACK `ra` (builder): FINISH PR #252 — A TCS RECORD FOR EVERY NATURE ON WHICH NOTHING IS COLLECTED (T2-245, T2-246) (branch `claude/apex-qb-single-entry-item-ledgers`, no schema)
+
+**▶ T2-245 (HIGH on the branch).** One entry line holds one TCS detail, and a sale kept only the first nature's record of
+nil. FY 2024-25: 1 Bolt at 30 (6CE, nil to the rupee) ahead of 500 Nuts (6CR) lost the 43,55,551.20 receipt and the next
+sale collected 0 where 1,098 was due. The checker's patch (prefer the below-threshold detail) still drops one record, so it
+was not taken. **Ours (`IV-658`):** the first record rides the customer's leg as before and each further one a Sales leg;
+more of them than legs is refused by name (`IV-659`). The same change cures the 6CL-before-6CR loss that was on `main`
+(T2-246 (2)). **▶ T2-246.** (1) only a value below zero is dropped, so a sale stamped *6CL 0 = 0* alters again (`IV-660`);
+(3) *TCS Not Collected* marks *Rounds to nil*, the Nature Summary no longer counts such rows as below threshold, and the
+band's words have tests (`IV-661`). **Not healed:** a sale posted earlier with two such natures keeps one record
+(`IV-662`). Vendor pages read by content: `/create-tcs-masters/`, `/tcs-faq-tally/`, `/tcs-transactions-tally/`; none says
+how a below-threshold sale is stored, so the rules are ours. Tests `TcsSeveralNaturesNotCollectedTests`; mutations M1, M1b,
+M2..M8, M10, MX2, MV2, MV3 in `Apex-Review-Artifacts/w21/ra/mutations.txt`; report `Apex-Review-Artifacts/w21-build-ra.json`.
