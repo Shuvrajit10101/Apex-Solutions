@@ -36,6 +36,10 @@ public sealed record Gstr1AmendmentRow(
 
     /// <summary>The differential tax settled by the amendment (revised − original); only this delta is actually paid.</summary>
     public Money DifferentialTax => new(RevisedTax.Amount - OriginalTax.Amount);
+
+    /// <summary>The recipient's name as the original document stated it (wave 21 rc, T2-250). An export (EXPA) has no GSTIN
+    /// of the recipient to show, so the row is identified by this.</summary>
+    public string? PartyName { get; init; }
 }
 
 /// <summary>
@@ -216,12 +220,29 @@ public sealed record Gstr1Amendments(
             .ToList();
     }
 
-    /// <summary>Table 9A (B2BA) — the <b>advisory</b> prior-period-delta projection for ordinary B2B invoices. An
+    /// <summary>Table 9A (B2BA, EXPA) — the <b>advisory</b> prior-period-delta projection for invoices. An
     /// amendment is detected when a (party GSTIN, invoice number) seen in an already-filed period (dated before
     /// <c>from</c>) reappears — re-stated — in the current period <c>[from, to]</c>. Because no persisted amend-link
     /// exists, this is best-effort (<see cref="Gstr1AmendmentRow.Advisory"/> = true). One-amendment-per-document: the
     /// LATEST current-period re-statement is the revised value (a second re-statement replaces, never stacks); the
-    /// referenced original is the LAST filed version. Deterministic order (original party GSTIN, then doc number).
+    /// referenced original is the LAST filed version. Deterministic order (B2BA before EXPA; original party GSTIN, or the
+    /// recipient's name on an export; then doc number).
+    ///
+    /// <para>🔴 <b>T2-250 (wave 21, track rc; IV-682) — TABLE 9A AMENDS TABLES 4, 5 AND 6, AND IT READ TABLE 4 ALONE.</b> The
+    /// two sides were <see cref="Gstr1.B2B"/>, which holds only invoices to a GSTIN that posted tax: an SEZ supply under LUT
+    /// (Table 6B at rate 0) and every export (Table 6A, with or without payment) could never be amended here. Both sides
+    /// are now the documents of Table 4A, Table 6B and Table 6A <b>as the same build files them</b>
+    /// (<see cref="Documents"/>): a Table 6 invoice is its rows summed, so the revised taxable value of an SEZ or export
+    /// invoice is its Table 6 total (the part at rate 0 included) and the row foots with 6A / 6B. A 4A or 6B invoice is
+    /// <c>B2BA</c>; a 6A invoice is <c>EXPA</c>, keyed on the recipient's name and the invoice number because the form
+    /// leaves an export's GSTIN blank (that key is ours).
+    /// <b>Ground, read by content 2026-12-25.</b> FORM GSTR-1 [See rule 59(1)] (cbic-gst.gov.in, CGST Rules 2017 Part B
+    /// forms, pp. 103-104): "9. Amendments to taxable outward supply details furnished in returns for earlier tax periods
+    /// in Table 4, 5 and 6 [including debit notes, credit notes, refund vouchers issued during current period and
+    /// amendments thereof]", "9A. If the invoice/Shipping bill details furnished earlier were incorrect". Vendor,
+    /// help.tallysolutions.com/gstr-1-report-in-tallyprime/ (last updated November 24, 2026): "Amended B2B Invoices – 9A"
+    /// and "Amended Exports Invoices – 9A" ("Displays amendments in your export sales."). <b>Not built:</b> B2CLA (Table 5
+    /// is not built), Table 6C and the shipping bill (IV-620).</para>
     ///
     /// <para>🔴 <b>T2-123 — <paramref name="registrationId"/> IS THREADED INTO BOTH <c>Gstr1.Build</c> CALLS.</b>
     /// Unscoped, both of them hit <c>GstReportSupport.EnsureRegistrationScoped</c>'s refusal on a multi-registration
@@ -234,40 +255,66 @@ public sealed record Gstr1Amendments(
     private static IReadOnlyList<Gstr1AmendmentRow> BuildTable9A(
         Company company, DateOnly from, DateOnly to, Guid? registrationId)
     {
-        // The already-filed B2B (dated before the current window) and the current-window B2B, keyed by (GSTIN, number).
-        var prior = Latest(Gstr1.Build(company, DateOnly.MinValue, from.AddDays(-1), registrationId).B2B);
-        var current = Latest(Gstr1.Build(company, from, to, registrationId).B2B);
+        // The already-filed invoices (dated before the current window) and the current window's, keyed by
+        // (section, GSTIN or export recipient, number).
+        var prior = Latest(Documents(Gstr1.Build(company, DateOnly.MinValue, from.AddDays(-1), registrationId)));
+        var current = Latest(Documents(Gstr1.Build(company, from, to, registrationId)));
 
         var rows = new List<(int Seq, Gstr1AmendmentRow Row)>();
         foreach (var (key, revised) in current)
         {
             if (!prior.TryGetValue(key, out var original)) continue; // brand-new invoice this period — not an amendment
             rows.Add((original.RawNumber, new Gstr1AmendmentRow(
-                "B2BA", original.PartyGstin, original.InvoiceNumber, original.InvoiceDate,
-                original.TaxableValue, new Money(original.Cgst.Amount + original.Sgst.Amount + original.Igst.Amount),
-                revised.TaxableValue, revised.Cgst, revised.Sgst, revised.Igst, Advisory: true)));
+                key.Section, original.Gstin, original.Number, original.Date,
+                new Money(original.Taxable), new Money(original.Cgst + original.Sgst + original.Igst),
+                new Money(revised.Taxable), new Money(revised.Cgst), new Money(revised.Sgst), new Money(revised.Igst),
+                Advisory: true) { PartyName = original.PartyName }));
         }
         // Secondary order is the RAW int voucher sequence (numeric), NOT an ordinal sort of the rendered doc string —
         // otherwise invoices 2 and 10 would sort as ("10","2"). This restores the pre-retype empty-config byte-identity
         // and is a sensible order (by underlying sequence) for affixed types too. OriginalDocNumber stays display-only.
         return rows
-            .OrderBy(x => x.Row.OriginalPartyGstin, StringComparer.Ordinal)
+            .OrderBy(x => x.Row.SectionCode, StringComparer.Ordinal)
+            .ThenBy(x => x.Row.OriginalPartyGstin ?? x.Row.PartyName, StringComparer.Ordinal)
             .ThenBy(x => x.Seq)
             .Select(x => x.Row)
             .ToList();
     }
 
-    /// <summary>Collapses a B2B list to one row per (party GSTIN, invoice number) — the LATEST by (date, then taxable /
-    /// tax) — so one-amendment-per-document holds (a second re-statement replaces, never stacks). Deterministic.</summary>
-    private static Dictionary<(string Gstin, string Number), Gstr1B2BRow> Latest(IReadOnlyList<Gstr1B2BRow> rows)
+    /// <summary>One invoice as Table 9A restates it: whole, whichever table of the return filed it.</summary>
+    private sealed record Document(
+        string Section, string PartyName, string? Gstin, string Number, DateOnly Date, int RawNumber,
+        decimal Taxable, decimal Cgst, decimal Sgst, decimal Igst);
+
+    /// <summary>T2-250 — the invoices Table 9A can amend, read off ONE build of the return: Table 4A's rows as they stand, and
+    /// each invoice of Table 6B (B2BA) and Table 6A (EXPA) with its rows summed, so it carries what Table 6 files for it.</summary>
+    private static List<Document> Documents(Gstr1 g)
     {
-        var map = new Dictionary<(string, string), Gstr1B2BRow>();
-        foreach (var r in rows.OrderBy(r => r.InvoiceDate)
-                     .ThenBy(r => r.TaxableValue.Amount)
-                     .ThenBy(r => r.Cgst.Amount + r.Sgst.Amount + r.Igst.Amount))
+        var documents = g.Table4A.Select(r => new Document(
+            "B2BA", r.PartyName, r.PartyGstin, r.InvoiceNumber, r.InvoiceDate, r.RawNumber,
+            r.TaxableValue.Amount, r.Cgst.Amount, r.Sgst.Amount, r.Igst.Amount)).ToList();
+        foreach (var (section, table) in new[] { ("B2BA", g.Table6B), ("EXPA", g.Table6A) })
+            documents.AddRange(table
+                .GroupBy(r => (r.PartyName, r.PartyGstin, r.InvoiceNumber, r.InvoiceDate, r.RawNumber))
+                .Select(i => new Document(
+                    section, i.Key.PartyName, i.Key.PartyGstin, i.Key.InvoiceNumber, i.Key.InvoiceDate, i.Key.RawNumber,
+                    i.Sum(r => r.TaxableValue.Amount), 0m, 0m, i.Sum(r => r.Igst.Amount))));
+        return documents;
+    }
+
+    /// <summary>Collapses the invoices to one per (section, party, invoice number) — the LATEST by (date, then taxable /
+    /// tax) — so one-amendment-per-document holds (a second re-statement replaces, never stacks). Deterministic. The party
+    /// is the GSTIN; on an export, which states none, the recipient's name.</summary>
+    private static Dictionary<(string Section, string Party, string Number), Document> Latest(List<Document> documents)
+    {
+        var map = new Dictionary<(string, string, string), Document>();
+        foreach (var d in documents.OrderBy(d => d.Date)
+                     .ThenBy(d => d.Taxable)
+                     .ThenBy(d => d.Cgst + d.Sgst + d.Igst))
         {
-            if (r.PartyGstin is not { } gstin) continue; // a B2B row always carries a registered-party GSTIN (defensive)
-            map[(gstin, r.InvoiceNumber)] = r; // ordered ascending ⇒ the last write per key is the latest version
+            var party = d.Section == "EXPA" ? d.PartyName : d.Gstin;
+            if (party is null) continue; // a B2BA document always carries a registered-party GSTIN (defensive)
+            map[(d.Section, party, d.Number)] = d; // ordered ascending ⇒ the last write per key is the latest version
         }
         return map;
     }

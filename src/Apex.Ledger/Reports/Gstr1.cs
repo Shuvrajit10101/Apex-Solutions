@@ -57,7 +57,12 @@ public sealed record Gstr1ZeroRatedRow(
     int RateBasisPoints,
     Money TaxableValue,
     Money Igst,
-    Money Cess);
+    Money Cess)
+{
+    /// <summary>The raw voucher sequence number (wave 21 rc, T2-250): the ordering key of the amendment table, as on
+    /// <see cref="Gstr1B2BRow.RawNumber"/>. Never emitted.</summary>
+    public int RawNumber { get; init; }
+}
 
 /// <summary>
 /// One consolidated <b>B2C</b> row of GSTR-1 (RQ-21; DP-8): outward supplies to unregistered/consumer parties
@@ -590,7 +595,7 @@ public sealed record Gstr1(
             (export ? table6A : table6B).Add(new Gstr1ZeroRatedRow(
                 party.Name, export ? null : party.PartyGst?.Gstin, EInvoiceService.DocumentNumberOf(company, voucher),
                 voucher.Date, new Money(invoiceValue), GstReportSupport.IssuedPlaceOfSupply(company, voucher),
-                onPayment, rate, new Money(taxable), new Money(igst), new Money(cess)));
+                onPayment, rate, new Money(taxable), new Money(igst), new Money(cess)) { RawNumber = voucher.Number });
 
         if (onPayment)
         {

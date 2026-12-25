@@ -35,12 +35,26 @@ public sealed record GstPmt06Suggestion(
 
 /// <summary>
 /// One <b>IFF (Invoice Furnishing Facility)</b> window for M1 or M2 of a QRMP quarter (Phase 9 slice 8b; RQ-17; DP-19).
-/// IFF is the <b>optional B2B-invoices-only</b> upload a QRMP filer may furnish for the first two months of a quarter
-/// (capped ₹50 lakh/month, filed by the 13th of the succeeding month) so the recipient sees the ITC early. It is a
-/// <b>subset of the quarterly GSTR-1</b>: an invoice furnished via IFF is <b>not</b> re-entered in the quarterly return
-/// (see <see cref="GstQrmpQuarter.QuarterlyResidualB2B"/>). B2C and the residual (M3) B2B always go in the quarterly
-/// GSTR-1. The B2B rows are the exact <see cref="Gstr1.B2B"/> subset for the month (never recomputed).
+/// IFF is the <b>optional</b> upload of the invoices issued to registered persons that a QRMP filer may furnish for the first
+/// two months of a quarter (capped ₹50 lakh/month, filed by the 13th of the succeeding month) so the recipient sees the ITC
+/// early. It is a <b>subset of the quarterly GSTR-1</b>: an invoice furnished via IFF is <b>not</b> re-entered in the
+/// quarterly return (see <see cref="GstQrmpQuarter.QuarterlyResidualB2B"/>). B2C, exports and the residual (M3) invoices
+/// always go in the quarterly GSTR-1. The rows are the month's own GSTR-1 rows (never recomputed).
+///
+/// <para>🔴 <b>T2-250 (wave 21, track rc; IV-681) — THE SEZ INVOICES ARE ON IT, WITH AND WITHOUT PAYMENT.</b> The window listed
+/// <see cref="Gstr1.B2B"/> alone, which holds only invoices that posted tax, so a supply to an SEZ unit under LUT (GSTR-1
+/// Table 6B at rate 0, since wave 20) was not on the IFF at all. <see cref="B2B"/> is now Table 4A as filed and
+/// <see cref="Sez"/> is Table 6B as filed, so the IFF foots with those two tables of the month's GSTR-1.
+/// <b>Ground, read by content 2026-12-25.</b> CGST Rules rule 59(5) (taxinformation.cbic.gov.in, rule59_v1.00): the details
+/// furnished using the IFF "shall include the - invoice wise details of inter-State and intra-State supplies made to the
+/// registered persons" and the "debit and credit notes, if any, issued during the month for such invoices issued previously".
+/// Vendor, help.tallysolutions.com/tally-prime/gstr-1/uploading-to-iff-for-qrmp-dealers-tally/ (last updated November 24,
+/// 2026): "For the first two months of a quarter, export only the following sections: B2B Invoices (4A, 4B, 4C, 6B, 6C)",
+/// "Credit/Debit Notes (Registered) (9B – CDNR)", "Amended B2B Invoices (9A – B2BA)", "Amended Credit/Debit Notes (Registered)
+/// (9C – CDNRA)". An export (6A) is to no registered person and is on neither list, so it stays off the IFF.</para>
 /// </summary>
+/// <param name="B2B"><see cref="Gstr1.Table4A"/> for the month.</param>
+/// <param name="TaxableValue">Σ taxable value of <paramref name="B2B"/> and <see cref="Sez"/>.</param>
 public sealed record GstIffWindow(
     DateOnly From,
     DateOnly To,
@@ -51,8 +65,13 @@ public sealed record GstIffWindow(
     /// <summary>The IFF monthly cap — ₹50 lakh of invoice value (A14-CONFIRMED).</summary>
     public const decimal MonthlyCapRupees = 5_000_000m;
 
-    /// <summary>The number of B2B invoices eligible to be furnished via IFF this month.</summary>
-    public int InvoiceCount => B2B.Count;
+    /// <summary><see cref="Gstr1.Table6B"/> for the month: one row per rate of each SEZ invoice, and a row at rate 0 for
+    /// whatever on it bore no tax (LUT / bond). Empty when the book has no SEZ supply (ER-13).</summary>
+    public IReadOnlyList<Gstr1ZeroRatedRow> Sez { get; init; } = [];
+
+    /// <summary>The number of invoices eligible to be furnished via IFF this month: Table 4A's, and Table 6B's counted once
+    /// each however many rates they carry.</summary>
+    public int InvoiceCount => B2B.Count + GstQrmp.InvoicesIn(Sez);
 }
 
 /// <summary>
@@ -60,6 +79,7 @@ public sealed record GstIffWindow(
 /// the M3-only residual B2B that goes in the quarterly GSTR-1 (so the IFF-furnished M1/M2 B2B is never double-counted),
 /// and the M1/M2 PMT-06 monthly-tax suggestions.
 /// </summary>
+/// <param name="QuarterlyResidualB2B"><see cref="Gstr1.Table4A"/> for M3.</param>
 public sealed record GstQrmpQuarter(
     int Index,
     DateOnly From,
@@ -68,7 +88,11 @@ public sealed record GstQrmpQuarter(
     GstIffWindow Month2Iff,
     IReadOnlyList<Gstr1B2BRow> QuarterlyResidualB2B,
     GstPmt06Suggestion Month1Pmt06,
-    GstPmt06Suggestion Month2Pmt06);
+    GstPmt06Suggestion Month2Pmt06)
+{
+    /// <summary>T2-250: <see cref="Gstr1.Table6B"/> for M3, the SEZ half of the residual (see <see cref="GstIffWindow.Sez"/>).</summary>
+    public IReadOnlyList<Gstr1ZeroRatedRow> QuarterlyResidualSez { get; init; } = [];
+}
 
 /// <summary>
 /// <b>QRMP</b> (Quarterly-Return-Monthly-Payment) cadence projection (Phase 9 slice 8b; RQ-17; DP-19). A pure, read-only
@@ -119,25 +143,35 @@ public sealed record GstQrmp(
             var m2Iff = BuildIff(company, m2From, m2To);
             // The quarterly GSTR-1 carries only the M3 (residual) B2B — the M1/M2 B2B was furnished via IFF (no
             // double-count). B2C and everything else still go in the quarterly GSTR-1 (out of scope of this residual list).
-            var residual = Gstr1.Build(company, m3From, m3To).B2B;
+            // T2-250: Table 4A and Table 6B as filed, the same cut the IFF windows make.
+            var m3 = Gstr1.Build(company, m3From, m3To);
+            var residual = m3.Table4A;
 
             var m1Pmt = BuildPmt06(company, m1From, m1To, pqFrom, pqTo, pqLastMonthFrom);
             var m2Pmt = BuildPmt06(company, m2From, m2To, pqFrom, pqTo, pqLastMonthFrom);
 
-            quarters.Add(new GstQrmpQuarter(i + 1, qFrom, qTo, m1Iff, m2Iff, residual, m1Pmt, m2Pmt));
+            quarters.Add(new GstQrmpQuarter(i + 1, qFrom, qTo, m1Iff, m2Iff, residual, m1Pmt, m2Pmt)
+                { QuarterlyResidualSez = m3.Table6B });
         }
 
         return new GstQrmp(fyFrom, fyTo, true, quarters);
     }
 
-    /// <summary>The IFF B2B subset for a month: the exact <see cref="Gstr1.B2B"/> rows (B2C excluded), their Σ taxable
-    /// value, and the ₹50 lakh cap flag.</summary>
+    /// <summary>The IFF rows for a month: the month's GSTR-1 Table 4A and Table 6B exactly as filed (B2C and exports
+    /// excluded), their Σ taxable value, and the ₹50 lakh cap flag. T2-250: it read <see cref="Gstr1.B2B"/> alone, so an SEZ
+    /// supply under LUT was missing.</summary>
     private static GstIffWindow BuildIff(Company company, DateOnly from, DateOnly to)
     {
-        var b2b = Gstr1.Build(company, from, to).B2B;
-        var taxable = b2b.Sum(r => r.TaxableValue.Amount);
-        return new GstIffWindow(from, to, b2b, new Money(taxable), taxable > GstIffWindow.MonthlyCapRupees);
+        var month = Gstr1.Build(company, from, to);
+        var b2b = month.Table4A;
+        var sez = month.Table6B;
+        var taxable = b2b.Sum(r => r.TaxableValue.Amount) + sez.Sum(r => r.TaxableValue.Amount);
+        return new GstIffWindow(from, to, b2b, new Money(taxable), taxable > GstIffWindow.MonthlyCapRupees) { Sez = sez };
     }
+
+    /// <summary>The number of invoices behind a Table 6 section, which holds one row per rate.</summary>
+    internal static int InvoicesIn(IReadOnlyList<Gstr1ZeroRatedRow> rows) =>
+        rows.Select(r => (r.PartyGstin, r.PartyName, r.InvoiceNumber, r.InvoiceDate, r.RawNumber)).Distinct().Count();
 
     /// <summary>The M1/M2 PMT-06 suggestion: the fixed-sum 35%-of-preceding-quarter-cash and 100%-of-last-month-cash
     /// bases, the self-assessment net cash liability for the month, and the cash actually deposited in the month.</summary>
