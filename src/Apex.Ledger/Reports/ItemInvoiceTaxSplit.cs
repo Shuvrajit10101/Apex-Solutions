@@ -208,11 +208,18 @@ public static class ItemInvoiceTaxSplit
     /// plain grid records nothing of the kind, so there the master as it stands still decides (an 18% ledger posted untaxed
     /// is in no table; a ledger at 0% then and rated now reads the same and is NOT recovered: the limit recorded in
     /// IV-679).</para>
-    /// <para>Two limits the wave 21 review measured, both recorded in IV-679. The screen does NOT price a rated ledger for
-    /// a Composition company (<c>GstService.ComputeInvoiceTax</c> posts no tax line for one), so after such a company is
-    /// made Regular its earlier accounting invoices of a rated ledger are read here as nil rated although no master was
-    /// edited. And a credit or debit note can never carry the flag, so a note that posted no tax is still read by today's
-    /// master.</para>
+    /// <para>🔴 <b>Wave 21 review (IV-679) — THE SCREEN PRICES A RATED LEDGER ONLY WHILE GST IS ON AND THE DEALER IS
+    /// REGULAR, so the flag speaks only from the day the book proves that.</b> Measured by keys on the reviewed head: a
+    /// company with GST off keys an accounting invoice of 4,321.09, GST is then turned on and the ledger rated 18%, and the
+    /// invoice was filed as a nil-rated supply in Table 12, 3.1(c) and GSTR-9 Table 5 although no master of a GST book was
+    /// ever edited. The guard on <see cref="GstConfig.ApplicableFrom"/> could not stop it: the GST screen has no field for
+    /// that date, so only an imported book records one. Where none is recorded, the start is now the date of the EARLIEST
+    /// document in the book that posted a forward CGST / SGST / IGST row (<see cref="FirstForwardTaxDate"/>): a posted
+    /// fact, and the first proof that the invoice screens were pricing. A document dated before it says nothing, and a
+    /// book with no such row at all says nothing (the master decides, as before this track). A Composition company posts
+    /// no forward row (<c>GstService.ComputeInvoiceTax</c> writes none), so its invoices are not read as nil rated after
+    /// it is made Regular either, unless a start date was imported. A credit or debit note can never carry the flag, so a
+    /// note that posted no tax is still read by today's master (recorded in IV-679).</para>
     /// </summary>
     public static bool BoreNoTaxWhenPosted(Company company, Voucher voucher, Domain.Ledger ledger)
     {
@@ -220,9 +227,21 @@ public static class ItemInvoiceTaxSplit
         ArgumentNullException.ThrowIfNull(voucher);
         ArgumentNullException.ThrowIfNull(ledger);
         if (!voucher.IsAccountingInvoice) return false;
-        if (company.Gst?.ApplicableFrom is { } start && voucher.Date < start) return false;
-        return !voucher.Lines.Any(l => l.Gst is not null) && !GstReportSupport.IsOutwardReverseChargeSupply(company, voucher)
-            && IsRatedToday(company, voucher, ledger);
+        if (voucher.Lines.Any(l => l.Gst is not null) || GstReportSupport.IsOutwardReverseChargeSupply(company, voucher)
+            || !IsRatedToday(company, voucher, ledger)) return false;
+        // Last, because it reads the book: only a flagged, untaxed document of a ledger rated today gets this far.
+        return (company.Gst?.ApplicableFrom ?? FirstForwardTaxDate(company)) is { } start && voucher.Date >= start;
+    }
+
+    /// <summary>The date of the earliest document in the book that posted a forward CGST, SGST or IGST row, or <c>null</c>
+    /// when no document has: the day from which the posted vouchers themselves show GST being charged.</summary>
+    private static DateOnly? FirstForwardTaxDate(Company company)
+    {
+        DateOnly? first = null;
+        foreach (var v in company.Vouchers)
+            if ((first is not { } f || v.Date < f) && GstReportSupport.PostedForwardRouting(v) is not null)
+                first = v.Date;
+        return first;
     }
 
     /// <summary>Whether a service ledger resolves Taxable at a rate above 0% as the masters stand: neither exempt, nor
