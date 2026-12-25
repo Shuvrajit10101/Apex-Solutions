@@ -65,7 +65,8 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
 
     private GstAdvFyOption? _selectedYear;
 
-    /// <summary>The financial years the amendments can be built for (the company FY + the two prior).</summary>
+    /// <summary>The financial years the amendments can be built for: the later years that hold a voucher, the company FY
+    /// and the two before it.</summary>
     public ObservableCollection<GstAdvFyOption> FinancialYears { get; } = new();
 
     // --- T2-123 (census 6.23): WHICH REGISTRATION these amendments are declared for. ---
@@ -107,6 +108,17 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
         _company = company ?? throw new ArgumentNullException(nameof(company));
 
         var fyStart = company.FinancialYearStart.Year;
+        // T2-250 (wave 21 rc; IV-683): the later financial years that hold a voucher are offered too, newest first. An
+        // amendment restates an invoice of an EARLIER period, and no voucher can be dated before the books begin (which is
+        // never before the first financial year), so with only that year and the two before it no Table 9A row could ever
+        // be shown. A book whose vouchers all lie in its first year gets the same three entries, and the year the screen
+        // opens on is unchanged.
+        var month = company.FinancialYearStart.Month;
+        var lastYear = company.Vouchers.Count == 0
+            ? fyStart
+            : company.Vouchers.Max(v => v.Date.Month >= month ? v.Date.Year : v.Date.Year - 1);
+        for (var y = lastYear; y > fyStart; y--)
+            FinancialYears.Add(new GstAdvFyOption { StartYear = y });
         for (var y = fyStart; y >= fyStart - 2; y--)
             FinancialYears.Add(new GstAdvFyOption { StartYear = y });
 
@@ -114,7 +126,7 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
             Registrations.Add(registration);
         _selectedRegistration = Registrations.FirstOrDefault();
 
-        _selectedYear = FinancialYears.FirstOrDefault();
+        _selectedYear = FinancialYears.FirstOrDefault(o => o.StartYear == fyStart);
         Rebuild();
     }
 
