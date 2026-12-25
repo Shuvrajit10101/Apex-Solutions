@@ -2590,6 +2590,13 @@ public partial class MainWindow : Window
             entry.RemoveAccountingInvoiceLine(row);
     }
 
+    /// <summary>T2-238 (2): removes the additional-ledger row the clicked "✕" belongs to.</summary>
+    private void OnRemoveItemLedgerClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm?.VoucherEntry is { } entry && (sender as Control)?.DataContext is AdditionalCostRowViewModel row)
+            entry.RemoveItemLedgerRow(row);
+    }
+
     private void OnToggleItemInvoiceClick(object? sender, RoutedEventArgs e)
         => Vm?.ToggleItemInvoice();
 

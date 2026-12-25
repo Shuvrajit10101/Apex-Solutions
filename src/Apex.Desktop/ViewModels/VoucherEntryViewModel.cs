@@ -1497,6 +1497,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         BuildAdvancePickers();   // outstanding-advance pickers (a no-op unless this type adjusts/refunds one)
         AddAdditionalCostRow(); // one blank trailing row ready to type into
         AddAccountingInvoiceLine(); // one blank trailing Particulars row ready to type into
+        RefreshItemLedgerChoices();
+        AddItemLedgerRow();         // T2-238 (2): one blank additional-ledger row under the items
 
         // Default date: last voucher date, else books-begin (never before books, which Post rejects).
         var last = company.Vouchers.Count == 0
@@ -1628,6 +1630,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// screen, because the inversion between Payment and Receipt/Contra is the documented trap.
     /// </summary>
     public string SingleEntryModeHint =>
+        SingleEntryUnstampedRefusal() is { } unstamped ? unstamped :
         SingleEntryAccountSide == DrCr.Debit
             ? "Single Entry — Account is debited, Particulars are credited."
             : "Single Entry — Account is credited, Particulars are debited.";
@@ -1820,9 +1823,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (IsAlteringInPlace && !_alteringPostedAsSingleEntry) return;
 
         // Wave 19 pc review R1: nor on a conversion whose memorandum lines cannot be put in Single Entry order without
-        // reversing one (see PrepareConversionSingleEntry). The view stays a pure view switch, as L1-02's is, and the
+        // reversing one (see PrepareSingleEntryOrder). The view stays a pure view switch, as L1-02's is, and the
         // conversion is refused from it by name (MemorandumConversionRefusal).
-        if (_conversionSingleEntryUnstamped) return;
+        // Wave 20 qb (T2-234; IV-628): the same on every screen whose stamp is live, a fresh entry included.
+        if (_singleEntryUnstamped) return;
 
         if (_syncingSingleEntry) return;
         _syncingSingleEntry = true;
@@ -1848,11 +1852,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     private bool _syncingSingleEntry;
 
     /// <summary>
-    /// Wave 19 pc review R1 — true while a memorandum CONVERSION screen is in Single Entry and its keyed lines could
-    /// not be put in Single Entry order without reversing one. <see cref="SyncSingleEntrySides"/> does not stamp while
-    /// it is set, and <see cref="MemorandumConversionRefusal"/> refuses the conversion from that view by name.
+    /// Wave 19 pc review R1, widened to fresh entry by wave 20 qb (T2-234; IV-628) — true while the screen is in Single
+    /// Entry and its keyed lines could not be put in Single Entry order without reversing one.
+    /// <see cref="SyncSingleEntrySides"/> does not stamp while it is set; <see cref="Accept"/>,
+    /// <see cref="AcceptAlteration"/> and <see cref="MemorandumConversionRefusal"/> refuse from that view by name.
     /// </summary>
-    private bool _conversionSingleEntryUnstamped;
+    private bool _singleEntryUnstamped;
+
+    /// <summary>The refusal the last Ctrl+H put on the message line, so leaving the view removes that sentence only.</summary>
+    private string? _singleEntryRefusalShown;
 
     /// <summary>
     /// 🔴 Wave 19 pc review R1 — the Single Entry stamp makes line 0 the Account and puts EVERY other line on the
@@ -1863,25 +1871,57 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// conversion route had lifted. Called on every mode change, before the stamp can run: on a conversion entering
     /// Single Entry, the ONE keyed line already on the Account's side is moved to the top, so the stamp reverses
     /// nothing; when there is no such single line (two cash lines, say), the stamp is withheld instead.
+    /// <para>🔴 <b>Wave 20 qb (T2-234; IV-628): on EVERY screen whose stamp is live</b> — a fresh Payment, Receipt or
+    /// Contra keyed on the Dr/Cr grid had the same two sides reversed by Ctrl+H, and so did a posted Single Entry voucher
+    /// given a second Account-side line in the grid while being altered. The vendor describes the two modes of one payment
+    /// (<c>help.tallysolutions.com/payments-and-receipts-tally/</c>, last updated November 5, 2026: the cash ledger "under
+    /// Account" and the expense "under Particulars"; or "debit the expense" and "Credit the Cash") and is silent on
+    /// switching a voucher already keyed, so the rule here is ours: the switch changes no side. A screen altering a
+    /// grid-keyed voucher is still left alone entirely (L1-02): its stamp never runs.</para>
+    /// <para>When NO keyed line is on the Account's side yet (only the expense was keyed), a blank line goes to the top
+    /// as the Account still to be picked.</para>
     /// </summary>
-    private void PrepareConversionSingleEntry()
+    private void PrepareSingleEntryOrder()
     {
-        _conversionSingleEntryUnstamped = false;
-        if (!IsSingleEntry || !IsConvertingMemorandum) return;
+        _singleEntryUnstamped = false;
+        if (!IsSingleEntry || (IsAlteringInPlace && !_alteringPostedAsSingleEntry)) return;
 
+        // A line with no ledger and no amount states nothing: a fresh screen's Account line opens with a derived "0.00".
+        static bool Unkeyed(VoucherLineViewModel l) => l.IsBlank || (l.SelectedLedger is null && l.AmountText == "0.00");
         bool InOrder() => Lines.Select((l, i) => (l, i)).All(x =>
-            x.l.IsBlank || x.l.Side == (x.i == 0 ? SingleEntryAccountSide : SingleEntryParticularsSide));
-        if (InOrder()) return;
+            Unkeyed(x.l) || x.l.Side == (x.i == 0 ? SingleEntryAccountSide : SingleEntryParticularsSide));
 
-        var onAccountSide = Lines.Where(l => !l.IsBlank && l.Side == SingleEntryAccountSide).ToList();
-        if (onAccountSide.Count == 1)
+        if (!InOrder())
         {
-            // Polarity already holds once it is on top: the move itself can only re-stamp what is already right.
-            if (Lines.IndexOf(onAccountSide[0]) is var from and > 0) Lines.Move(from, 0);
-            if (InOrder()) return;
+            var onAccountSide = Lines.Where(l => !Unkeyed(l) && l.Side == SingleEntryAccountSide).ToList();
+            if (onAccountSide.Count > 1)
+            {
+                _singleEntryUnstamped = true;
+                return;
+            }
+            // The one keyed line on the Account's side, or (every keyed line being a particular) an unkeyed one: once it is
+            // on top the polarity holds, so the stamp can only write what is already right.
+            var account = onAccountSide.SingleOrDefault() ?? Lines.FirstOrDefault(Unkeyed) ?? AddLine(SingleEntryAccountSide);
+            Lines.Move(Lines.IndexOf(account), 0);
         }
-        _conversionSingleEntryUnstamped = true;
+
+        // A derived "0.00" left on a line that is no longer the Account would read as a half-filled particular.
+        _syncingSingleEntry = true;   // the write re-enters Recalculate; the stamp waits for the whole order
+        try
+        {
+            foreach (var l in Lines.Skip(1).Where(Unkeyed)) l.AmountText = string.Empty;
+        }
+        finally { _syncingSingleEntry = false; }
     }
+
+    /// <summary>Why a voucher whose keyed lines have more than one line on the Account's side is not accepted from Single
+    /// Entry (T2-234; IV-628), or null.</summary>
+    private string? SingleEntryUnstampedRefusal() =>
+        IsSingleEntry && _singleEntryUnstamped
+            ? $"Single Entry has one Account, on the {(SingleEntryAccountSide == DrCr.Credit ? "Cr" : "Dr")} side of a "
+              + $"{_type.Name}. This voucher has more than one line on that side, so it cannot be shown in Single Entry "
+              + "without reversing a line. No side was changed. Press Ctrl+H to go back to the Dr/Cr grid."
+            : null;
 
     /// <summary>Removes a line (keeping a minimum of two); recomputes the balance.</summary>
     public void RemoveLine(VoucherLineViewModel line)
@@ -1968,7 +2008,8 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var hasHalfFilledRow = Lines.Any(l => !l.IsBlank && !l.IsComplete);
         var billSplitsOk = Lines.Where(l => l.IsComplete).All(l => l.BillSplitOk);
         var costSplitsOk = Lines.Where(l => l.IsComplete).All(l => l.CostSplitOk);
-        CanAccept = IsBalanced && completeLines >= 2 && !hasHalfFilledRow && billSplitsOk && costSplitsOk;
+        CanAccept = IsBalanced && completeLines >= 2 && !hasHalfFilledRow && billSplitsOk && costSplitsOk
+                    && SingleEntryUnstampedRefusal() is null;
 
         // On a PRE-LOADED settlement only, an Agst-Ref must still name a genuinely open bill and must not exceed
         // its pending amount — the check SettleAndPost used to be the sole owner of (see SettlementAllocationError).
@@ -3611,13 +3652,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // Wave 19 pc verify V1: Single Entry sits inside IsAsVoucherMode, so this key is taken IN Single Entry and the
         // Account's side can flip (Contra Dr -> Payment Cr) with no mode change. Re-prepare the order for the NEW type
         // before anything below can stamp, or line 0 keeps the old type's Account and every line is reversed.
-        PrepareConversionSingleEntry();
+        PrepareSingleEntryOrder();
         VoucherNumber = _service.NextNumber(target.Id);   // the target series' next number, not the memo's
         Title = $"{target.Name} Voucher";
         BuildVoucherClassOptions();
         BuildSection34Pickers();
         BuildAdvancePickers();
         RebuildAccountingInvoiceLedgers();
+        RefreshItemLedgerChoices();   // T2-238 (2): the target type's classes decide which ledger is a round-off
         // Wave 19 pc (T2-228): the item invoice's value-ledger picker was built for the MEMORANDUM's family when the
         // screen opened; a Purchase target needs the Purchases family, exactly as a fresh Purchase entry offers.
         RefreshValueLedgerFamily();
@@ -3700,7 +3742,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
 
         // Wave 19 pc review R1: Single Entry has ONE Account line; a memorandum with more than one line on the Account's
         // side cannot be shown in it without reversing a line, so the stamp was withheld and the conversion is refused.
-        if (IsSingleEntry && _conversionSingleEntryUnstamped)
+        if (IsSingleEntry && _singleEntryUnstamped)
             return $"This memorandum does not have exactly one {(SingleEntryAccountSide == DrCr.Credit ? "Cr" : "Dr")} line, so it "
                  + "has no single Account for Single Entry. Press Ctrl+H back to As Voucher to convert it to "
                  + $"{target.Name}. Nothing was converted.";
@@ -4038,6 +4080,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         || InventoryLines.Any(l => !l.IsBlank)
         || AccountingInvoiceLines.Any(l => !l.IsBlank)
         || AdditionalCosts.Any(r => !r.IsBlank)
+        || ItemLedgers.Any(r => !r.IsBlank)
         || !string.IsNullOrWhiteSpace(Narration);
 
     /// <summary>
@@ -4546,6 +4589,12 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return false;
         }
 
+        if (SingleEntryUnstampedRefusal() is { } noSingleAccount)   // T2-234: a second Account-side line keyed in the grid
+        {
+            Message = noSingleAccount;
+            return false;
+        }
+
         if (VoucherAlterationEligibility.RefusalFor(_company, _alteringVoucherId) is { } refusal)
         {
             Message = refusal;
@@ -4990,6 +5039,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         foreach (var line in voucher.Lines)
         {
             if (ReferenceEquals(line, partyLeg) || ReferenceEquals(line, valueLeg)) continue;
+            // T2-245: a TCS record of nil rides the party leg, and a second one the value leg. On any other leg it was not
+            // posted by this screen, and the skip below would drop the leg's own amount with it.
+            if (line.Tcs is { } nil && nil.TcsAmount == Money.Zero)
+                return $"it carries a TCS record of nil ({nil.CollectionCode}) on "
+                     + $"'{_company.FindLedger(line.LedgerId)?.Name ?? "an unknown ledger"}', which is neither the "
+                     + $"customer's leg nor the {StockLedgerCaption} leg, so it can only have arrived from an import and "
+                     + "cannot be re-derived.";
             if (line.HasGst || line.HasTcs) continue;        // re-derived at accept — see this method's summary
             if (line.Side != valueSide)
                 // A downward round-off posted by a voucher class lands here: it is a leg on the side OPPOSITE the
@@ -5004,7 +5060,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             costLegs.Add(line);
         }
 
-        if (RehydrateAdditionalCosts(costLegs) is { } costRefusal) return costRefusal;
+        if (RehydrateAdditionalCosts(voucher, costLegs) is { } costRefusal) return costRefusal;
 
         // 🔴 THE CHILD COLLECTIONS ARE CAPTURED HERE, WHERE THE PARTITION ALREADY KNOWS WHICH LEG IS WHICH.
         // Classifying a leg is not the same as reading it: the partition above resolves each posted line to a ROLE
@@ -5218,14 +5274,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             .Select(l => l.Narration).OfType<string>().ToList();
         if (_editableLineNarrations.Count == 0) return;
         _invoiceLegNarrationLoaded = true;
-        foreach (var row in AdditionalCosts) row.ShowLineNarration = true;
+        foreach (var row in AdditionalCosts.Concat(ItemLedgers)) row.ShowLineNarration = true;
         OnPropertyChanged(nameof(ShowInvoiceLineNarration));
     }
 
     /// <summary>The invoice header and cost-row narrations as keyed NOW (see the dropped-narration guard).</summary>
     private List<string> CurrentInvoiceLegNarrations() =>
         new[] { NormaliseLegNarration(PartyLineNarration), NormaliseLegNarration(ValueLineNarration) }
-            .Concat(AdditionalCosts.Select(r => r.ToLineNarration()))
+            .Concat(AdditionalCosts.Concat(ItemLedgers).Select(r => r.ToLineNarration()))
             .OfType<string>().ToList();
 
     private CarriedLegChildren? _carriedValueLegChildren;
@@ -5360,16 +5416,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     /// vanish, and no legs with the panel on is legitimate (the panel is optional, exactly as the plain grid's cost
     /// panel is, so only the OFF direction destroys posted data).
     /// </summary>
-    private string? RehydrateAdditionalCosts(List<EntryLine> costLegs)
+    private string? RehydrateAdditionalCosts(Voucher voucher, List<EntryLine> costLegs)
     {
         if (costLegs.Count == 0) return null;
 
-        // T2-11: a SALES invoice has no additional-cost panel, so a leg here is a voucher class's additional entry.
-        if (_type.BaseType == VoucherBaseType.Sales)
-            return $"it carries a leg on '{_company.FindLedger(costLegs[0].LedgerId)?.Name ?? "an unknown ledger"}' "
-                 + "beside the sale, the party and the tax, which is the shape a voucher class's additional entry posts. "
-                 + "This screen cannot re-key it and re-accepting would drop it; cancel and raise a fresh invoice "
-                 + "under the same class.";
+        // T2-11: a SALES invoice has no additional-cost panel, so a leg here is an additional ledger (T2-238 (2)) or a
+        // voucher class's additional entry, which is still refused.
+        if (_type.BaseType == VoucherBaseType.Sales) return RehydrateItemLedgers(voucher, costLegs);
 
         if (!ShowAdditionalCosts)
             return $"it carries {costLegs.Count} additional-cost leg(s), and 'Track Additional Costs' is no longer "
@@ -5562,8 +5615,21 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         static IEnumerable<decimal> Amounts(List<TcsLineTax> stamps) => stamps.Select(t => t.TcsAmount.Amount);
 
         var posted = Stamps(existing.Lines.Select(l => l.Tcs));
-        var (payable, belowThreshold) = TcsLegs(asPosted.ComputeItemInvoiceTcs());
-        var today = Stamps(payable.Select(l => l.Tcs).Append(belowThreshold));
+        var (payable, notCollected) = TcsLegs(asPosted.ComputeItemInvoiceTcs());
+        var today = Stamps(payable.Select(l => l.Tcs).Concat(notCollected));
+
+        // T2-245: before wave 21 an invoice kept ONE record of a nature on which nothing was collected, so a sale with two
+        // posted the first and lost the other. Such a sale is everything today's masters give, less records of nil, with
+        // the party leg's own record present. No master has to have moved, and the sentence below would say one had.
+        var postedTerms = Terms(posted).ToHashSet();
+        var missing = today.Where(t => !postedTerms.Contains(Terms([t]).Single())).ToList();
+        if (posted.Count + missing.Count == today.Count && missing.Count > 0
+            && posted.Any(t => t.TcsAmount == Money.Zero) && missing.All(t => t.TcsAmount == Money.Zero))
+            return "This invoice has more natures of goods on which no TCS is collected than it records: "
+                 + $"{string.Join(", ", missing.Select(t => t.CollectionCode))} is not on it. It was posted when an invoice "
+                 + "kept one such record, or an item's or a ledger's Nature of Goods has been set since. Alteration does not "
+                 + "add a record to a posted invoice: later sales to this customer were assessed without it. Cancel this "
+                 + "invoice and raise a fresh one.";
 
         if (!Terms(posted).SequenceEqual(Terms(today)))
             return posted.Count == 0
@@ -6235,6 +6301,13 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // Accounting-invoice (service) mode routes to its own accept path (income ledger legs + auto SAC GST; no stock).
         if (IsAccountingInvoice) return AcceptAccountingInvoice();
 
+        // T2-234 (wave 20, track qb; IV-628): the grid's lines have no single Account, so this view does not describe them.
+        if (SingleEntryUnstampedRefusal() is { } noSingleAccount)
+        {
+            Message = noSingleAccount;
+            return false;
+        }
+
         // 🔴 ONE COPY, NOT TWO (finding L3-06). This block used to be re-implemented inline here, eight checks
         // deep, character-identical to PlainGridRefusal — which AcceptAlteration calls and whose own doc comment
         // claimed the checks had been "factored out so AcceptAlteration makes exactly the same ones". They had not
@@ -6706,6 +6779,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // field: the ledger was created and the operator returned to a blank ComboBox, because the row's option list
         // was a ctor-built snapshot that predated the new master.
         RebuildAccountingInvoiceLedgers();
+        RefreshItemLedgerChoices();   // T2-238 (2): the same, for the additional-ledger rows
     }
 
     /// <summary>Pushes the Price-Level Discount-column gate to every item line so it shows/hides in sync (ER-13).</summary>
@@ -7033,7 +7107,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
     partial void OnModeChanged(VoucherEntryMode value)
     {
         // Wave 19 pc review R1 — FIRST, before anything below can re-enter the Single Entry stamp.
-        PrepareConversionSingleEntry();
+        PrepareSingleEntryOrder();
 
         // Leaving accounting mode must not leave its band behind. ItemsTotalText / the GST texts / PartyTotalText /
         // DerivedSummary are SHARED with the item path, and the plain As-Voucher branch of Recalculate() writes none
@@ -7055,6 +7129,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         OnPropertyChanged(nameof(ShowParticularsGrid));
         OnPropertyChanged(nameof(IsTcsSalesInvoice));
         OnPropertyChanged(nameof(ShowAdditionalCosts));
+        OnPropertyChanged(nameof(ShowItemLedgers));   // T2-238 (2)
         OnPropertyChanged(nameof(ShowActualBilledColumns));
         OnPropertyChanged(nameof(QuantityHeader));
         OnPropertyChanged(nameof(ShowPriceLevelSelector));
@@ -7073,11 +7148,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         OnPropertyChanged(nameof(SingleEntryAccount));
         OnPropertyChanged(nameof(SingleEntryParticulars));
         OnPropertyChanged(nameof(SingleEntryAccountTotal));
+        OnPropertyChanged(nameof(SingleEntryModeHint));   // T2-234: it says so when no single Account exists
         SyncSingleEntrySides();
         SyncActualBilledOnLines();
         // Recalculate() dispatches to the correct per-mode recalc (item / accounting / plain) and refreshes the
         // advisory panels — so the Accept gate is correct for the mode just entered.
         Recalculate();
+
+        // T2-234: say at once why this view will not be accepted, and take the sentence away with the view.
+        if (_singleEntryRefusalShown is { } shown && Message == shown) Message = null;
+        _singleEntryRefusalShown = SingleEntryUnstampedRefusal();
+        if (_singleEntryRefusalShown is { } refusal) Message = refusal;
     }
 
     /// <summary>Clears the display fields the accounting-invoice recalc owns, so none of them can outlive the mode
@@ -7404,13 +7485,14 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // TCS on them" and "Ensure that these ledgers are enabled for GST and TCS applicability"
         // (help.tallysolutions.com/tcs-transactions-tally/, last updated November 18, 2026). Before this, keyed on the
         // real window, 3 Pumps at 411.37 with 37.05 of class freight at 18% posted IGST 222.14 on the goods alone.
-        // The rule for one charge is the Accounting Invoice's (TryAddServiceTaxable); a ledger with NO GST block of its
-        // own was not enabled and stays untaxed, as before. The round-off entry is not here: it is computed after the
+        // The rule for one charge is the Accounting Invoice's (TryAddServiceTaxable); ChargeBearsGst says which ledgers it
+        // is asked about (T2-238 (3): a no-block ledger under a service SAC too). The keyed additional-ledger rows
+        // (T2-238 (2)) are charged the same way. The round-off entry is not here: it is computed after the
         // tax (BuildItemInvoice) so the invoice it rounds already carries this tax. No class ⇒ nothing added (ER-13).
-        foreach (var leg in ClassChargeLegsOnScreen())
+        foreach (var (chargeLedger, amount) in ItemInvoiceCharges())
         {
-            if (_company.FindLedger(leg.LedgerId) is not { SalesPurchaseGst: not null } chargeLedger) continue;
-            if (!TryAddServiceTaxable(chargeLedger, leg.Amount, taxable))
+            if (!ChargeBearsGst(chargeLedger)) continue;
+            if (!TryAddServiceTaxable(chargeLedger, amount, taxable))
                 return new ItemInvoiceGst(EmptyInvoiceTax(), interState, UnresolvedItem: null, UnresolvedLedger: chargeLedger);
         }
 
@@ -7463,6 +7545,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             var cess = _gst.ResolveCess(item, valueLedger, Date, posted.BilledQuantity);
             taxable.Add(new GstService.TaxableLine(posted.Value, res.RateBasisPoints, cess));
         }
+
+        // T2-238 (2): the posted additional ledgers, re-opened as rows, are priced by the posting's own rule.
+        foreach (var (chargeLedger, amount) in ItemInvoiceCharges())
+            if (ChargeBearsGst(chargeLedger) && !TryAddServiceTaxable(chargeLedger, amount, taxable)) return null;
 
         // Census 4.7/4.8 — the ALTERATION projection must mirror the entry path exactly, or re-saving a posted
         // credit note would move every tax leg to the other side. Same one flag, same one reason.
@@ -8168,34 +8254,60 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         if (!IsTcsSalesInvoice) return null;
         if (SelectedParty?.Ledger is not { CollecteeType: not null } collectee) return null;
 
-        var salesLedger = SelectedStockLedger;
+        // T2-238 (1): under a class that pre-maps ledgers the picker is off the screen, so the value ledger is the class's.
+        var salesLedger = GstAnchorLedger;
         var interState = _gst.IsInterState(collectee.PartyGst, _gstRegistrationId);   // T2-226: the party type too
 
         // Group the complete, positively-rated item lines by their resolved, date-selectable §206C nature.
         var order = new List<NatureOfGoods>();
         var value = new Dictionary<Guid, decimal>();
         var taxable = new Dictionary<Guid, List<GstService.TaxableLine>>();
+        var before = Money.Zero;   // the item value of the lines above, which a class's split runs over
         foreach (var l in InventoryLines.Where(l => l.IsComplete))
         {
+            var above = before;
+            before = new Money(above.Amount + l.LineValue.Amount);
             if (l.ParsedRate is not { } rate || rate <= 0m) continue;
-            var nature = _tcs.ResolveNature(l.SelectedItem, salesLedger);
-            if (nature is null || !nature.IsSelectableOn(Date)) continue; // non-TCS line / legacy year-gated ⇒ skip
-
-            if (!value.ContainsKey(nature.Id)) { order.Add(nature); value[nature.Id] = 0m; taxable[nature.Id] = new(); }
-            // ER-4: the same LineValue the totals / GST / posting use (see ComputeItemInvoiceGst).
-            var lineValue = l.LineValue;
-            value[nature.Id] += lineValue.Amount;
-
-            // The GST attributable to this line (for the base-incl-GST natures) — only for a GST-taxable line.
-            // Resolve the rate as of the voucher Date so the TCS-on-GST base tracks the dated rate too (Phase 9 S1).
-            if (IsGstInvoice)
+            // ER-4: the same LineValue the totals / GST / posting use (see ComputeItemInvoiceGst). A class that splits the
+            // value has no single sales ledger, so each share is asked about its own (T2-238 (1); see the helper).
+            foreach (var (shareLedger, share) in TcsValueShares(above, l.LineValue))
             {
-                var res = _gst.ResolveRate(l.SelectedItem, salesLedger, Date);
-                if (!GstService.IsUnresolved(res) && res.IsTaxable)
-                    taxable[nature.Id].Add(new GstService.TaxableLine(lineValue, res.RateBasisPoints));
+                var nature = _tcs.ResolveNature(l.SelectedItem, shareLedger);
+                if (nature is null || !nature.IsSelectableOn(Date)) continue; // non-TCS line / legacy year-gated ⇒ skip
+
+                if (!value.ContainsKey(nature.Id)) { order.Add(nature); value[nature.Id] = 0m; taxable[nature.Id] = new(); }
+                value[nature.Id] += share.Amount;
+
+                // The GST attributable to this line (for the base-incl-GST natures) — only for a GST-taxable line.
+                // Resolve the rate as of the voucher Date so the TCS-on-GST base tracks the dated rate too (Phase 9 S1).
+                if (IsGstInvoice)
+                {
+                    var res = _gst.ResolveRate(l.SelectedItem, salesLedger, Date);
+                    if (!GstService.IsUnresolved(res) && res.IsTaxable)
+                        taxable[nature.Id].Add(new GstService.TaxableLine(share, res.RateBasisPoints));
+                }
             }
         }
 
+        // 🔴 T2-238 (1) (wave 20, track qb; IV-629) — A CHARGE ENABLED FOR TCS IS IN THE COLLECTION. Vendor: "Use additional
+        // ledgers when you need to record items such as discounts or freight charges and calculate GST and TCS on them", with
+        // "Set Is TCS Applicable to Applicable. Select the Nature of Goods." on that ledger
+        // (help.tallysolutions.com/tcs-transactions-tally/, last updated November 18, 2026). The nature is the charge
+        // ledger's own; a ledger not enabled for TCS stays out, as an item with no nature does. Its GST joins the base of a
+        // nature whose base includes GST, priced by the rule that taxes it on this invoice.
+        foreach (var (chargeLedger, amount) in ItemInvoiceCharges())
+        {
+            var nature = _tcs.ResolveNature(item: null, chargeLedger);
+            if (nature is null || !nature.IsSelectableOn(Date)) continue;
+            if (!value.ContainsKey(nature.Id)) { order.Add(nature); value[nature.Id] = 0m; taxable[nature.Id] = new(); }
+            value[nature.Id] += amount.Amount;
+            if (IsGstInvoice && ChargeBearsGst(chargeLedger)) TryAddServiceTaxable(chargeLedger, amount, taxable[nature.Id]);
+        }
+
+        // A one-paisa line can take a paisa off a split class's last share, and a value below zero is no assessment. A value
+        // of exactly zero is one (T2-246): a free line on a type that allows zero value posts "6CL 0 = 0", and dropping it
+        // here made that posted sale read as if a master had moved, so it could not be altered.
+        order.RemoveAll(n => value[n.Id] < 0m);
         if (order.Count == 0) return null; // no TCS-applicable line ⇒ byte-identical sale (ER-13)
 
         var posts = new List<TcsService.CollectionPost>(order.Count);
@@ -8229,13 +8341,44 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         return new ItemInvoiceTcs(posts, new Money(total), code, rateText, order.Count, collectee.Name);
     }
 
-    /// <summary>What an assessment posts: one TCS Payable leg per nature collected, and the (first) below-threshold detail,
-    /// which rides the party leg.</summary>
-    private static (List<EntryLine> Payable, TcsLineTax? BelowThreshold) TcsLegs(ItemInvoiceTcs? tcs)
+    /// <summary>
+    /// What an assessment posts: one TCS Payable leg per nature collected, and one detail of nil per nature that was assessed
+    /// and collected nothing (below its threshold, or a tax that rounds to nil).
+    /// <para>🔴 T2-245 (wave 21, track ra; IV-658): EVERY such detail, not the first. An entry line holds one detail, so one
+    /// stored detail cannot carry a sale with two such natures: with only the first kept, 1 Bolt at 30 (6CE, nil) ahead of
+    /// 500 Nuts (6CR, s.206C(1H)) stored the Bolt's and lost the 43,55,551.20 receipt, and the next sale collected nothing
+    /// where 1,098 was due. <see cref="RideTcsNotCollected"/> gives each a leg.</para>
+    /// </summary>
+    private static (List<EntryLine> Payable, List<TcsLineTax> NotCollected) TcsLegs(ItemInvoiceTcs? tcs)
     {
         var posts = tcs?.Posts ?? [];
         return (posts.Where(p => p.Applies).Select(p => p.TcsPayableLine).OfType<EntryLine>().ToList(),
-                posts.FirstOrDefault(p => !p.Applies)?.Detail);
+                posts.Where(p => !p.Applies).Select(p => p.Detail).ToList());
+    }
+
+    /// <summary>
+    /// T2-245 (IV-658): the details of nil beyond the party leg's ride the value legs, one each, in the order the natures
+    /// come on the invoice. <paramref name="valueLegs"/> are the first lines of <paramref name="entryLines"/>. Returns the
+    /// refusal when the invoice has more such natures than legs to record them on, since a record left out is a receipt a
+    /// later sale's threshold never sees.
+    /// </summary>
+    private string? RideTcsNotCollected(List<EntryLine> entryLines, int valueLegs, DrCr valueSide, List<TcsLineTax> notCollected)
+    {
+        var rest = notCollected.Skip(1).ToList();
+        var homes = Enumerable.Range(0, valueLegs).Where(i => entryLines[i].Side == valueSide).ToList();
+        if (rest.Count > homes.Count)
+            return $"This invoice has {notCollected.Count} natures of goods on which no TCS is collected "
+                 + $"({string.Join(", ", notCollected.Select(t => t.CollectionCode))}) and can record {1 + homes.Count} of "
+                 + $"them: one on the customer's leg and one on each {StockLedgerCaption} leg. Each record is what a later "
+                 + "sale's threshold is tested against, so none is left out. Raise the others on a separate invoice.";
+        foreach (var (home, detail) in homes.Zip(rest))
+        {
+            var leg = entryLines[home];
+            entryLines[home] = new EntryLine(
+                leg.LedgerId, leg.Amount, leg.Side, leg.BillAllocations, leg.CostAllocations, leg.BankAllocation, leg.Forex,
+                leg.Gst, leg.Tds, detail, leg.Payroll, leg.Narration);
+        }
+        return null;
     }
 
     /// <summary>Refreshes the TCS band from a computed <see cref="ItemInvoiceTcs"/> (or clears it when null); shown
@@ -8262,7 +8405,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                   $"(added to the party total)."
                 : $"TCS on {t.NatureCount} natures of goods: ₹{TcsAmountText} collected on top from {t.CollecteeName} " +
                   $"(added to the party total).")
-            : $"{t.DisplayCode}: below threshold — no TCS collected from {t.CollecteeName}.";
+            : $"{t.DisplayCode}: {WhyNothingCollected(t)} — no TCS collected from {t.CollecteeName}.";
+    }
+
+    /// <summary>Why an assessment collects nothing: every nature is below its threshold, every one rounds to nil, or (two or
+    /// more natures) some of each.</summary>
+    private static string WhyNothingCollected(ItemInvoiceTcs t)
+    {
+        var crossed = t.Posts.Count(p => p.Collection.Applies);   // a threshold crossed, and the tax nil to the rupee
+        return crossed == 0 ? "below threshold"
+            : crossed == t.Posts.Count ? "the TCS rounds to nil"
+            : "below threshold, or a TCS that rounds to nil";
     }
 
     /// <summary>
@@ -8357,7 +8510,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             GstSgstText = "0.00";
             GstIgstText = "0.00";
             GstCessText = "0.00";
-            var errorPartyTotal = total + additionalTotal;
+            var errorPartyTotal = total + additionalTotal + ItemLedgersTotal();
             PartyTotalText = IndianFormat.AmountAlways(errorPartyTotal);
             UpdateTcsDisplay(null);
             DerivedSummary = BuildDerivedSummary(party, total, additionalTotal, 0m, 0m, 0m, 0m, errorPartyTotal);
@@ -8379,14 +8532,17 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var tcsTotal = tcs?.TotalTcs.Amount ?? 0m;
         UpdateTcsDisplay(tcs);
 
-        var partyTotal = total + additionalTotal + taxTotal + cess + tcsTotal;
+        var ledgerTotal = ItemLedgersTotal();   // T2-238 (2): 0 with no additional-ledger row (ER-13)
+        ItemLedgerTotalText = IndianFormat.AmountAlways(ledgerTotal);
+
+        var partyTotal = total + additionalTotal + ledgerTotal + taxTotal + cess + tcsTotal;
 
         // 🔴 CENSUS 2.6 — the class's freight / per-unit duty / round-off move what the party owes, so the band has
         // to show the figure that will actually post. Omitting this showed ₹1 182.36 above an invoice posting
         // ₹1 182.00, AND fed SyncInvoiceBillWise below the wrong total, which makes Accept refuse a bill-wise
         // invoice under a class for a mismatch nothing on screen explains. Zero without a class (ER-13).
         partyTotal += ClassAdditionalTotalForDisplay(
-            new Money(total), new Money(additionalTotal + taxTotal + cess + tcsTotal));
+            new Money(total), new Money(additionalTotal + ledgerTotal + taxTotal + cess + tcsTotal));
 
         GstCgstText = IndianFormat.AmountAlways(cgst);
         GstSgstText = IndianFormat.AmountAlways(sgst);
@@ -8461,6 +8617,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // Ring-fenced Compensation Cess leg (Phase 9 slice 1) — added only when a cess-bearing line resolves (0 ⇒
         // omitted, so a non-cess invoice's summary is byte-identical to Phase-4/8, ER-13).
         if (cess != 0m) extraLegs.Add($"{side} {head} Cess {A(cess)}");
+        foreach (var (ledger, amount, _) in KeyedItemLedgers()) extraLegs.Add($"{side} {ledger.Name} {A(amount.Amount)}");
         var taxPart = extraLegs.Count > 0 ? "  ·  " + string.Join("  ·  ", extraLegs) : string.Empty;
 
         return valueIsDebit
@@ -8783,6 +8940,15 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             return null;
         }
 
+        // T2-238 (2): the keyed additional ledgers. Each posts on the value side and raises what the party owes.
+        if (ItemLedgerRefusal() is { } ledgerRefusal)
+        {
+            Message = ledgerRefusal;
+            return null;
+        }
+        var keyedLedgers = KeyedItemLedgers().ToList();
+        additionalTotal += new Money(keyedLedgers.Sum(r => r.Amount.Amount));
+
         // GST (only when enabled): resolve each line's rate + taxability, split intra CGST/SGST vs inter IGST, and
         // build the additive tax entry lines (posted to the correct Output/Input ledgers, carrying GstLineTax so
         // the invoice flows into GSTR-1/3B/Tax Analysis). A taxable line with no resolvable rate fails fast.
@@ -8803,7 +8969,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
             if (gst.UnresolvedLedger is { } unratedCharge)
             {
                 // T2-223: a class charge on a GST-enabled ledger that names no rate at any level.
-                Message = $"Ledger '{unratedCharge.Name}' (an additional entry of the voucher class) is taxable but no "
+                Message = $"Ledger '{unratedCharge.Name}' (an additional ledger of this invoice) is taxable but no "
                         + "GST rate is set on the ledger, its group, or the company. Set a rate before accepting.";
                 return null;
             }
@@ -8824,9 +8990,10 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         // SAME engine the band showed (ER-4): the party debit rises by the collected TCS, and a "TCS Payable" credit
         // leg is appended per nature so the sale still balances (Dr Party value+GST+TCS = Cr Sales + Cr Output GST +
         // Cr TCS Payable). A below-threshold nature rides its (TCS 0) detail on the party leg so the §206C(1H)
-        // cumulative-FY receipts projection stays exact. Null (no TCS) ⇒ the sale posts byte-identically (ER-13).
+        // cumulative-FY receipts projection stays exact; a second such nature rides a value leg (T2-245, see TcsLegs).
+        // Null (no TCS) ⇒ the sale posts byte-identically (ER-13).
         var tcsResult = ComputeItemInvoiceTcs();
-        var (tcsPayableLines, belowThresholdDetail) = TcsLegs(tcsResult);
+        var (tcsPayableLines, tcsNotCollected) = TcsLegs(tcsResult);
         if (tcsResult is { } tcs) partyAmount = new Money(partyAmount.Amount + tcs.TotalTcs.Amount);
 
         // ═══ CENSUS 2.6 — THE VOUCHER CLASS'S OWN LEGS ═══════════════════════════════════════════════════════
@@ -8921,7 +9088,7 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
         var partyLine = new EntryLine(
             party.Id, partyAmount, ItemInvoicePartySide, billAllocations: invoiceBills,
             costAllocations: partyCostAllocations, bankAllocation: partyBank, forex: partyForex,
-            tcs: ItemInvoicePartySide == DrCr.Debit ? belowThresholdDetail : null,
+            tcs: ItemInvoicePartySide == DrCr.Debit ? tcsNotCollected.FirstOrDefault() : null,
             narration: partyNarration);   // census 5.11 (v68)
         // The value leg's NATURAL SIDE — Cr on a sale, Dr on a purchase, and REVERSED on a return note, which is
         // the same ONE rule above rather than a second one. 🔴 MERGE NOTE (wave 29): this was
@@ -8951,10 +9118,20 @@ public sealed partial class VoucherEntryViewModel : ViewModelBase, ISetsWorkingD
                 narration: valueNarration));   // census 5.11 (v68)
         }
 
+        // T2-245: a second nature on which no TCS is collected keeps its record on a value leg. None on any other invoice,
+        // so its legs are untouched (ER-13).
+        if (RideTcsNotCollected(entryLines, entryLines.Count, valueSide, tcsNotCollected) is { } tcsRecordRefusal)
+        {
+            Message = tcsRecordRefusal;
+            return null;
+        }
+
         entryLines.Add(partyLine);
         entryLines.AddRange(additionalCostLines);
         entryLines.AddRange(taxLines);
         entryLines.AddRange(tcsPayableLines);
+        foreach (var (ledger, amount, narration) in keyedLedgers)   // T2-238 (2)
+            entryLines.Add(new EntryLine(ledger.Id, amount, valueSide, narration: narration));
 
         // …and the class's Additional Accounting Entries (freight, a per-unit duty, the invoice round-off). Each is
         // already folded into partyAmount above, so appending them here is what balances the voucher.

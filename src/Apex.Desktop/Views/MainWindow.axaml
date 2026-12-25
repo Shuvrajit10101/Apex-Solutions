@@ -4160,6 +4160,52 @@
                                           Background="{StaticResource Panel}"
                                           Click="OnAddItemInvoiceLineClick"/>
 
+                                  <!-- T2-238 (2) (wave 20 qb; IV-631): the additional ledgers under the items of a Sales
+                                       invoice (freight, packing), taxed as their ledgers are set up. -->
+                                  <Border IsVisible="{Binding ShowItemLedgers}"
+                                          Background="#FBF7EE" BorderBrush="{StaticResource GridLine}"
+                                          BorderThickness="1" Padding="10,8" Margin="0,2,0,4">
+                                    <StackPanel Spacing="6">
+                                      <TextBlock Text="Additional Ledgers" FontWeight="Bold" FontSize="12"
+                                                 Foreground="{StaticResource BrandNavy}"/>
+                                      <ItemsControl ItemsSource="{Binding ItemLedgers}">
+                                        <ItemsControl.ItemTemplate>
+                                          <DataTemplate x:DataType="vm:AdditionalCostRowViewModel">
+                                            <Grid ColumnDefinitions="*,120,40" RowDefinitions="Auto,Auto" Margin="0,0,0,4">
+                                              <ComboBox Grid.Column="0" HorizontalAlignment="Stretch" Margin="0,0,6,0"
+                                                        ItemsSource="{Binding AdditionalCostLedgers}"
+                                                        views:CreateField.Master="Ledger"
+                                                        SelectedItem="{Binding SelectedLedger, Mode=TwoWay}"
+                                                        PlaceholderText="Additional ledger…">
+                                                <ComboBox.ItemTemplate>
+                                                  <DataTemplate x:DataType="ledger:Ledger">
+                                                    <TextBlock Text="{Binding Name}"/>
+                                                  </DataTemplate>
+                                                </ComboBox.ItemTemplate>
+                                              </ComboBox>
+                                              <TextBox Grid.Column="1" Name="ItemLedgerAmountBox"
+                                                       Text="{Binding AmountText, Mode=TwoWay}"
+                                                       TextAlignment="Right" PlaceholderText="0.00"/>
+                                              <TextBox Grid.Row="1" Grid.ColumnSpan="2" Name="ItemLedgerNarrationBox"
+                                                       IsVisible="{Binding ShowLineNarration}"
+                                                       Text="{Binding LineNarration, Mode=TwoWay}"
+                                                       Margin="18,3,0,1" FontSize="11.5" FontStyle="Italic"
+                                                       TextWrapping="Wrap" AcceptsReturn="False"
+                                                       PlaceholderText="Narration for this ledger…"/>
+                                              <Button Grid.Column="2" Content="✕" FontSize="11" Padding="6,2"
+                                                      HorizontalAlignment="Right"
+                                                      Background="Transparent" Click="OnRemoveItemLedgerClick"/>
+                                            </Grid>
+                                          </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                      </ItemsControl>
+                                      <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold"
+                                                 FontSize="12.5" Foreground="{StaticResource BrandNavy}">
+                                        <Run Text="Additional ledgers ₹ "/><Run Text="{Binding ItemLedgerTotalText}"/>
+                                      </TextBlock>
+                                    </StackPanel>
+                                  </Border>
+
                                   <!-- Voucher-type editor affordance (Book pp.133–141): "Track Additional Costs for
                                        Purchases" — a Purchase voucher-type flag; on ⇒ the additional-cost area shows. -->
                                   <CheckBox Content="Track Additional Costs for Purchases"

@@ -14,8 +14,9 @@ namespace Apex.Ledger.Domain;
 /// <para>
 /// The detail rides the <b>TCS Payable</b> credit line of a sale when TCS is collected, or the party leg when the
 /// sale was assessed but fell <b>below threshold</b> (<see cref="TcsAmount"/> = 0). This gives the cumulative-FY
-/// receipts projection (§206C(1H)) exactly one assessable contribution per transaction, like <c>Gstr1</c> reads
-/// posted <see cref="GstLineTax"/>. A non-TCS line carries no <see cref="TcsLineTax"/>.
+/// receipts projection (§206C(1H)) exactly one assessable contribution per transaction and nature, like <c>Gstr1</c>
+/// reads posted <see cref="GstLineTax"/>. A sale with more than one nature on which nothing is collected keeps the
+/// first detail on the party leg and each further one on a value leg (T2-245, wave 21): every reader walks all lines. A non-TCS line carries no <see cref="TcsLineTax"/>.
 /// </para>
 /// </summary>
 /// <remarks>Immutable value object with no identity. Amounts are paisa-exact (ER-2); the collected amount is a whole
