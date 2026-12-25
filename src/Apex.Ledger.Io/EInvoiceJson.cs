@@ -287,8 +287,11 @@ public static class EInvoiceJson
     /// block used to file <c>Pos</c> = <c>Stcd</c> = 96 for an SEZ unit beside the unit's real GSTIN, on two sentences it
     /// quoted as "Validations" rules 16 and 17 ("In case, Recipient is SEZ unit or SEZ developer, the Bill to State code
     /// should be 96 and also POS should be 96"; "… except if supply type is SEZ or exports wherein Recipient state code
-    /// will be 96"). The type remarks give the schema workbook, retrieved 2026-08-14, as the source of that sheet; it was
-    /// not read again this wave. <b>Neither sentence is on NIC's API page today.</b>
+    /// will be 96"). The type remarks give the schema workbook, retrieved 2026-08-14, as the source of that sheet.
+    /// <b>Review (wave 21 rb): the workbook was read again on 2026-12-25 and STILL carries both sentences</b>
+    /// (einvoice1.gst.gov.in/Documents/EInvoice_Schema.xlsx, HTTP 200, 198,376 bytes, the size of the August retrieval;
+    /// sheet "Validations", rules 16 and 17). <b>So NIC's two published sources disagree today</b>, as they do on the
+    /// length of a service <c>HsnCd</c> (<see cref="IsNicHsnCode"/>). <b>Neither sentence is on NIC's API page.</b>
     /// einv-apisandbox.nic.in/version1.03/generate-irn.html, read by content 2026-12-25 (HTTP 200, 84,418 bytes),
     /// "Validations in e-Invoicing System": "First two digits of the Supplier / Recipient GSTIN should match with the state
     /// code passed in the Supplier / Recipient details accordingly except if supply type is exports wherein Recipient state
@@ -298,8 +301,10 @@ public static class EInvoiceJson
     /// outside the country, the code shall be 96." An SEZ is in India. The vendor's field table agrees
     /// (help.tallysolutions.com/e-invoice-faq/, last updated December 23, 2026): <c>BuyerDtls.Stcd</c> is "Code of the state
     /// selected for the buyer" and <c>BuyerDtls.Pos</c> "Code of state selected in Place of Supply field in the
-    /// Supplimentary subform", with no SEZ exception. Where the workbook and the API page disagree, the API page, which
-    /// is the later reading, is followed. <b>Not confirmed against the live IRP</b> (no credentials). So an SEZ buyer takes
+    /// Supplimentary subform", with no SEZ exception. Where the workbook and the API page disagree, the API page is
+    /// followed, with the vendor's table: it is the text NIC still edits (82,078 bytes when earlier waves read it, 84,418
+    /// now; it lists the <c>SupTyp</c> values SEZWPA and SEZWPNA, which the workbook does not). Which of the two the
+    /// portal applies is not known. <b>Not confirmed against the live IRP</b> (no credentials). So an SEZ buyer takes
     /// the State <see cref="DomesticBuyerStateCode"/> gives every registered buyer, and the same refusal when the State on
     /// record is not its GSTIN's.</para>
     /// <para><b>Otherwise both are the recipient's own State</b> (<see cref="DomesticBuyerStateCode"/>): the recorded one,
