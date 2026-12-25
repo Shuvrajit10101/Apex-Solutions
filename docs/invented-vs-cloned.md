@@ -5943,6 +5943,81 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | (1) ~~GSTR-3B 4(B) does not carry a Rule 39 reversal~~ — closed by the reviewer's arm, see `IV-608` (`IV-608`; one arm in `Gstr3b.Table4bBucketOf`, track pa's file). (2) The decrease and advance liability natures and the 6.1 natures (`IV-614`). (3) Accepting a voucher adds no figure (`IV-610`). (4) No Spacebar multi-select on the lists (`IV-611`). (5) T2-230 (1) is track pa's; (3) and (5) were out of this track's scope (plan). Row 6.12 also waits on pa's and pb's filed-figure clauses. |
 | **Tests** | n/a (record). |
 
+## 2BO. ADDED 2026-12-25 — WAVE 21 TRACK `rc`: A 0% LEDGER GIVEN A RATE AFTER POSTING (T2-248), THE IFF AND GSTR-1 TABLE 9A FOR SEZ AND EXPORT INVOICES (T2-250 (1)(2)) (census 6.8, 6.9, 6.12, 6.21; IV-678..IV-687)
+
+> **This track's block is IV-678..IV-687; IV-678..IV-683 are used, IV-684..IV-687 are left free.** No schema change
+> (main stays at v76). Builders propose, A12 grades: no census state token is moved here.
+>
+> **Ground, opened BY CONTENT 2026-12-25** (saved notes: `Apex-Review-Artifacts/w21/rc/vendor/`).
+> CGST Rules rule 59(5) (`taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule59_v1.00.html`):
+> the details furnished using the IFF *"shall include the - invoice wise details of inter-State and intra-State supplies
+> made to the registered persons"* and the *"debit and credit notes, if any, issued during the month for such invoices
+> issued previously"*. FORM GSTR-1 [See rule 59(1)], CBIC *CGST Rules 2017 Part B forms*
+> (`cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-B-Forms.pdf`, pp. 103-104): *"9. Amendments to taxable outward supply
+> details furnished in returns for earlier tax periods in Table 4, 5 and 6 [including debit notes, credit notes, refund
+> vouchers issued during current period and amendments thereof]"*, *"9A. If the invoice/Shipping bill details furnished
+> earlier were incorrect"*; its columns are the original document (GSTIN, invoice number, date), the revised document
+> (GSTIN, invoice, shipping bill, value), rate, taxable value, the four tax amounts and place of supply.
+> Vendor: `help.tallysolutions.com/tally-prime/gstr-1/uploading-to-iff-for-qrmp-dealers-tally/` (last updated November 24,
+> 2026): *"For the first two months of a quarter, export only the following sections:"* *"B2B Invoices (4A, 4B, 4C, 6B,
+> 6C)"*, *"Credit/Debit Notes (Registered) (9B – CDNR)"*, *"Amended B2B Invoices (9A – B2BA)"*, *"Amended Credit/Debit
+> Notes (Registered) (9C – CDNRA)"*. `help.tallysolutions.com/gstr-1-report-in-tallyprime/` (same date): *"Amended B2B
+> Invoices – 9A"*, *"Amended Exports Invoices – 9A"* (*"Displays amendments in your export sales."*). Portal manual
+> (`tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm`): tiles *"9A - Amended B2B
+> Invoice"*, *"9A - Amended Exports Invoices"*, *"9A - Amended B2C (Large) Invoice"*.
+> **No source speaks to T2-248** (how a return reads a ledger whose rate was edited after posting): IV-678 and IV-679 are ours.
+
+### IV-678 · **Beside a taxed ledger, the posted taxable value names the leg that bore no tax** (wave 21, track rc; T2-248)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed figure, after a master edit). Class: ours. Area: GST.** |
+| **What we ship** | `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` (same signature) no longer rests on today's master alone. When the posted taxable value is short of the service ledgers that are rated today, the rated legs that make up exactly that shortfall bore no tax when the document was posted: they take no share of the tax and are filed at rate 0, as a ledger still declared at 0% is. It is the mirror of the gap rule of IV-619 (2). Keyed on the real window, consulting 1,000.01 at 18% with freight 77.77 at 0%, then the freight ledger given 18%: Table 12 reads 996511 77.77 with no tax and 998313 90.00 each (it read 6.49 each and 83.51 again), and not one byte of GSTR-1, GSTR-3B, GSTR-9 or GSTR-9C moves across the master edit. The same holds inter-State beside two taxed rates, for a credit note (linked under section 34 or not) and on a purchase (GSTR-9 Table 18). Every reader of the function takes it, the INV-01 payload included. **Limits, kept on purpose:** (1) only ledgers on the document's natural side are candidates; (2) a document that carries a reverse-charge tax row, or a ledger under reverse charge, is left as it was (there the untaxed leg is the reverse-charge supply); (3) where two different sets of ledgers would each make up the shortfall, the set whose rate today is in no posted rate group is taken, and failing that nothing is decided and the masters read as before (consulting 77.77 at 18% beside freight 77.77 given the same 18% shares the tax 3.50 / 3.50 each, as on main); (4) a ledger that was **exempt** when posted and is rated now is named too, and is filed at rate 0 in the same nil / exempt figure, where the annual computation calls it nil rated; (5) one document holding both edits at once (one ledger set to 0%, another given a rate) is not decided; (6) more than twelve candidate legs are not searched. |
+| **Tests** | `Gstr1PostedZeroRateIffAmendmentReloadTests`: `A_zero_percent_ledger_given_a_rate_after_posting_moves_no_byte_of_the_returns` (by real keys), `The_posted_taxable_value_names_the_leg_that_bore_no_tax`, `A_credit_note_still_nets_the_service_that_bore_no_tax`, `A_service_bought_at_zero_percent_and_rated_since_takes_no_tax_in_table_18`, `Where_two_ledgers_could_each_be_the_untaxed_one_the_posted_rate_decides_or_nothing_does`, `The_shortfall_rule_names_no_ledger_on_a_reverse_charge_document_or_the_reducing_side`. Mutations M1, M6..M11 redden. |
+
+### IV-679 · **A document that posted no tax is read by the flag it was posted with** (wave 21, track rc; T2-248)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a 0%-only invoice left every return after the master edit). Class: ours. Area: GST.** |
+| **What we ship** | An invoice of a 0% ledger alone has no tax row to read, so the shortfall rule cannot speak. The one posted fact that does is `Voucher.IsAccountingInvoice` (v49): the Accounting Invoice screen prices every rated ledger and refuses a ledger whose rate cannot be resolved, so a document it posted with no tax held no ledger rated above 0%. `ItemInvoiceTaxSplit.BoreNoTaxWhenPosted` says so, and `Gstr3b.UntaxedServiceLegs` files such a document's taxable service legs as nil rated whatever the master says today. Keyed on the real window, the 33.33 invoice stays in Table 12, the nil figure, 3.1(c) and GSTR-9 Table 5 after its ledger is given 18%, and GSTR-9C 5R reads 0.00 (it read 111.10 with the 77.77 of IV-678). A purchase posted from that screen is read the same way (Table 18). **Not when:** the document is dated before the company's GST start (where one is recorded), carries any GST row (a reverse-charge pair is one), or holds a ledger under reverse charge. |
+| **🔴 The limit: the posted rows cannot decide a voucher keyed on the plain grid** | A sale keyed As Voucher records nothing about how it was priced: a 0% ledger given a rate afterwards and an 18% ledger posted untaxed are the same rows. Today's master still decides there, as IV-619 (1) ruled, so such a 0%-only voucher still leaves the returns when its ledger is given a rate. Closing it needs the rate (or the nil-rated fact) stored on the voucher: **a schema change, not granted to this track (v77)**. Also outside the flag's reach: an accounting invoice posted while GST was off in a company whose GST start date was never recorded, and one later re-keyed by hand without its tax rows. A ledger that was exempt when posted and is rated now is filed in the same nil / exempt figure and labelled nil rated. |
+| **Tests** | The keyed test and the Table 18 test of IV-678; `A_document_that_posted_no_tax_is_read_by_the_flag_it_was_posted_with`; `Gstr1ZeroRatedTablesReloadTests.An_eighteen_percent_ledger_posted_untaxed_is_not_admitted` (wave 20) still holds. Mutations M2..M5 redden. |
+
+### IV-680 · **The IFF lists Table 4A and Table 6B of the month** (wave 21, track rc; T2-250 (1))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed list that was short). Class: cloned list; the window is ours. Area: GST.** |
+| **What TallyPrime does** | Exports, for the first two months of a quarter, *"B2B Invoices (4A, 4B, 4C, 6B, 6C)"* with the registered notes and the amended sections (vendor IFF page, above). Rule 59(5): the invoices of supplies *"made to the registered persons"*. |
+| **What we ship** | `GstQrmp.BuildIff` read `Gstr1.B2B`, which holds only invoices that posted tax, so an SEZ supply under LUT (Table 6B at rate 0 since IV-620) was not on the IFF. `GstIffWindow.B2B` is now `Gstr1.Table4A` and the new `GstIffWindow.Sez` is `Gstr1.Table6B` of the month, both as that month's GSTR-1 files them; the invoice count counts a Table 6B invoice once however many rates it has; the taxable value and the cap test cover both. The third month's residual has the same two halves (`QuarterlyResidualB2B`, new `QuarterlyResidualSez`). An export (6A) is to no registered person and stays off. Measured on a quarterly book: April reads 3 invoices / 6,955.62 on the QRMP / IFF screen (2 / 2,500.07 before) and May 1 / 333.33 (none before). A book with no SEZ supply reads as before. **Not built:** rows for 4B, 4C and 6C; the notes to registered persons (9B) and the amended sections (9A, 9C) the vendor and rule 59(5) also put on the IFF; and an IFF upload file (the screen is a window view, census 6.19). The cap is still measured on taxable value. |
+| **Tests** | `The_IFF_lists_SEZ_invoices_with_and_without_payment_and_foots_with_tables_4A_and_6B` (engine rows against the month's emitted GSTR-1 `b2b` and `tbl6b_sez`; the screen by Alt+G). Mutations M12..M15 redden. |
+
+### IV-681 · **Table 9A amends SEZ and export invoices: B2BA and EXPA** (wave 21, track rc; T2-250 (2))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed list that was short). Class: cloned sections; the detection and the export key are ours. Area: GST.** |
+| **What TallyPrime does** | Shows *"Amended B2B Invoices – 9A"* and *"Amended Exports Invoices – 9A"*; the form's Table 9 amends *"Table 4, 5 and 6"*. |
+| **What we ship** | `Gstr1Amendments.BuildTable9A` compared `Gstr1.B2B` of the earlier periods with the current one, so an SEZ supply under LUT and every export could never be amended. Both sides are now the invoices of Table 4A, Table 6B and Table 6A as one build of the return files them; a Table 6 invoice is its rows summed, so its revised taxable value is its Table 6 total (the part at rate 0 included). A 4A or 6B invoice is `B2BA`; a 6A invoice is `EXPA`. The 3B correction advisory takes the new rows. On the GST Amendments screen an export row shows the recipient's name where a B2BA row shows the GSTIN, the heading reads *Amended B2B and export invoices*, the export sheet marks it `9A (EXPA)` and the status line counts the two apart; a book with no export amendment reads as before. **Ours:** the advisory detection itself (the same number to the same party in an earlier and the current period; no amend-link is stored), unchanged; and the key of an export, the recipient's name with the invoice number, because the form leaves an export's GSTIN blank. **Not built:** B2CLA (Table 5 is not built), Table 6C, the shipping bill, and the form's rate-wise rows (one row per invoice is shown). |
+| **Tests** | `Table_9A_amends_SEZ_and_export_invoices_and_foots_with_tables_6A_and_6B` (five invoices restated a year later; each revised figure against the emitted GSTR-1; the realised grid by Alt+G; the export sheet). Mutations M16..M18, M20..M22 redden. |
+
+### IV-682 · **The GST Amendments screen offers the later financial years** (wave 21, track rc; T2-250 (2))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (Table 9A could show no row on any book). Class: ours. Area: GST.** |
+| **What we ship** | The screen's Financial Year box listed the company's first year and the two before it. An amendment restates an invoice of an earlier period, and no voucher can be dated before the books begin, which is never before that first year, so no Table 9A row could be shown by any book (found while proving IV-681 by keys; pre-existing). The box now also offers each later year that holds a voucher, newest first; it still opens on the same year, and a book whose vouchers all lie in its first year gets the same three entries. |
+| **Tests** | The test of IV-681 (the list of years, the year it opens on, the rows after 2026-27 is chosen). Mutation M19 reddens. |
+
+### IV-683 · **Found by this track and not changed** (wave 21, track rc)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM ((1), (7)) to LOW. Class: known gaps. Area: GST.** |
+| **What we ship** | (1) The limit of IV-679: a 0%-only sale keyed on the plain grid whose ledger is later given a rate. Needs a stored fact (schema). (2) The limits (3) and (5) of IV-678. (3) The IFF window lists no note and no amended section (IV-680). (4) Table 6C is not built and no shipping bill is recorded (IV-620, T2-250 (3)), so neither the IFF nor Table 9A has them. (5) The GST Amendments grid still heads its first column *Party GSTIN*; an export row shows a name under it. (6) The QRMP page view model builds the same first-year-and-two-before list as IV-682; it is shown on the shared report surface, whose own period control is used instead, so it was left. (7) 🔴 **The same edit on an ITEM invoice is still misfiled.** Measured on this branch (probe, `Apex-Review-Artifacts/w21/rc/probe/probe-item.txt`): Pump 1,000.01 at 18% beside Salt 77.77 at 0%, the Salt item then given 18%: Table 12 reads Salt CGST / SGST 6.49 each and Pump 83.51 each (0.00 and 90.00 before the edit), and the nil figure 0.00 (77.77 before). `ItemInvoiceTaxSplit.Of` decides only the opposite edit (an item set to 0% after posting, IV-541). Pre-existing, outside the wording of T2-248 (which names the invoice without stock); the same shortfall rule would decide it, and INV-01 and EWB-01 read the same split. |
+| **Tests** | n/a (record). |
+
 ## 2BF. ADDED 2026-12-22 — WAVE 19 TRACK `pa`: THE GSTR-3B FORM'S OWN BOXES — A 0% LINE IN 3.1(c) (T2-222), ZERO-RATED SUPPLIES IN 3.1(b) (T2-225), ADVANCES IN 3.1(a) (T2-224), IMPORT OF GOODS IN 4(A)(1) (T2-230 (1)) (census 6.9, 6.12, 6.21; IV-578..IV-587)
 
 > **This track's block is IV-578..IV-587; IV-578..IV-584 are used, IV-585..IV-587 are left free.** No schema change

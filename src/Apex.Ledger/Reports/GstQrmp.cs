@@ -41,7 +41,7 @@ public sealed record GstPmt06Suggestion(
 /// quarterly return (see <see cref="GstQrmpQuarter.QuarterlyResidualB2B"/>). B2C, exports and the residual (M3) invoices
 /// always go in the quarterly GSTR-1. The rows are the month's own GSTR-1 rows (never recomputed).
 ///
-/// <para>🔴 <b>T2-250 (wave 21, track rc; IV-681) — THE SEZ INVOICES ARE ON IT, WITH AND WITHOUT PAYMENT.</b> The window listed
+/// <para>🔴 <b>T2-250 (wave 21, track rc; IV-680) — THE SEZ INVOICES ARE ON IT, WITH AND WITHOUT PAYMENT.</b> The window listed
 /// <see cref="Gstr1.B2B"/> alone, which holds only invoices that posted tax, so a supply to an SEZ unit under LUT (GSTR-1
 /// Table 6B at rate 0, since wave 20) was not on the IFF at all. <see cref="B2B"/> is now Table 4A as filed and
 /// <see cref="Sez"/> is Table 6B as filed, so the IFF foots with those two tables of the month's GSTR-1.

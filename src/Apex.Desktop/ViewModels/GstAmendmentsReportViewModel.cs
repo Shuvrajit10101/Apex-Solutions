@@ -108,7 +108,7 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
         _company = company ?? throw new ArgumentNullException(nameof(company));
 
         var fyStart = company.FinancialYearStart.Year;
-        // T2-250 (wave 21 rc; IV-683): the later financial years that hold a voucher are offered too, newest first. An
+        // T2-250 (wave 21 rc; IV-682): the later financial years that hold a voucher are offered too, newest first. An
         // amendment restates an invoice of an EARLIER period, and no voucher can be dated before the books begin (which is
         // never before the first financial year), so with only that year and the two before it no Table 9A row could ever
         // be shown. A book whose vouchers all lie in its first year gets the same three entries, and the year the screen

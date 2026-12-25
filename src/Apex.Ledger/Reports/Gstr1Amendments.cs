@@ -228,7 +228,7 @@ public sealed record Gstr1Amendments(
     /// referenced original is the LAST filed version. Deterministic order (B2BA before EXPA; original party GSTIN, or the
     /// recipient's name on an export; then doc number).
     ///
-    /// <para>🔴 <b>T2-250 (wave 21, track rc; IV-682) — TABLE 9A AMENDS TABLES 4, 5 AND 6, AND IT READ TABLE 4 ALONE.</b> The
+    /// <para>🔴 <b>T2-250 (wave 21, track rc; IV-681) — TABLE 9A AMENDS TABLES 4, 5 AND 6, AND IT READ TABLE 4 ALONE.</b> The
     /// two sides were <see cref="Gstr1.B2B"/>, which holds only invoices to a GSTIN that posted tax: an SEZ supply under LUT
     /// (Table 6B at rate 0) and every export (Table 6A, with or without payment) could never be amended here. Both sides
     /// are now the documents of Table 4A, Table 6B and Table 6A <b>as the same build files them</b>
