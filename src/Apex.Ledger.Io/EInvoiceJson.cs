@@ -268,7 +268,7 @@ public static class EInvoiceJson
 
     /// <summary>
     /// The <c>BuyerDtls</c> block. Two of its three members are statutorily overridden for a supply that leaves the
-    /// domestic tax territory, and BOTH overrides are the schema's own literals rather than derived data:
+    /// country, and BOTH overrides are the schema's own literals rather than derived data:
     /// <list type="bullet">
     /// <item><b><c>Gstin</c> = <c>"URP"</c> on a direct export.</b> The schema types it
     /// <c>string, minLength: 3, maxLength: 15, pattern: "^(([0-9]{2}[0-9A-Z]{13})|URP)$"</c> and describes it "GSTIN
@@ -278,14 +278,29 @@ public static class EInvoiceJson
     /// <see cref="JsonIgnoreCondition.Never"/> writes nulls out). <c>null</c> is neither a string nor <c>URP</c>, and
     /// <c>Gstin</c> is in <c>BuyerDtls</c>'s <c>required</c> list — so <b>every export was rejected on schema
     /// validation before a single figure was read</b>. An SEZ recipient IS registered, so its real GSTIN stands.</item>
-    /// <item><b><c>Pos</c> = <c>Stcd</c> = <c>"96"</c> for an export or an SEZ supply.</b> Rule 15 (export), rule 16
-    /// ("In case, Recipient is SEZ unit or SEZ developer, the Bill to State code should be 96 and also POS should be
-    /// 96") and rule 17 ("… except if supply type is SEZ or exports wherein Recipient state code will be 96"). This
-    /// normalises the OTHER overseas code the domestic state master admits —
-    /// <see cref="GstReportSupport.IsOverseasStateCode"/> accepts both 96 and 99 — down to the single value the INV-01
-    /// rules name. 🔴 <b>Open (IV-641):</b> the NIC page read on 2026-12-24 excepts exports only and carries no SEZ rule, so an SEZ
-    /// buyer's 96 beside its own GSTIN is now doubtful; it is left as it was.</item>
+    /// <item><b><c>Pos</c> = <c>Stcd</c> = <c>"96"</c> for an export.</b> Rule 15 (above). This normalises the OTHER
+    /// overseas code the domestic state master admits — <see cref="GstReportSupport.IsOverseasStateCode"/> accepts both
+    /// 96 and 99 — down to the single value the INV-01 rules name.</item>
     /// </list>
+    /// <para>🔴 <b>T2-247 (wave 21, track rb; IV-669) — AN SEZ BUYER IS NOT AN EXPORT: it states its own State.</b> This
+    /// block used to file <c>Pos</c> = <c>Stcd</c> = 96 for an SEZ unit beside the unit's real GSTIN, on two sentences it
+    /// quoted as "Validations" rules 16 and 17 ("In case, Recipient is SEZ unit or SEZ developer, the Bill to State code
+    /// should be 96 and also POS should be 96"; "… except if supply type is SEZ or exports wherein Recipient state code
+    /// will be 96"). The type remarks give the schema workbook, retrieved 2026-08-14, as the source of that sheet; it was
+    /// not read again this wave. <b>Neither sentence is on NIC's API page today.</b>
+    /// einv-apisandbox.nic.in/version1.03/generate-irn.html, read by content 2026-12-25 (HTTP 200, 84,418 bytes),
+    /// "Validations in e-Invoicing System": "First two digits of the Supplier / Recipient GSTIN should match with the state
+    /// code passed in the Supplier / Recipient details accordingly except if supply type is exports wherein Recipient state
+    /// code will be 96." (SEZ is no longer excepted, so 96 beside a GSTIN beginning 33 is a document that rule rejects);
+    /// "In case of Exports and SEZ, the supply is always Interstate" (so IGST is accepted whatever the two States are);
+    /// and the schema describes <c>Pos</c> "State code of Place of supply. If POS lies
+    /// outside the country, the code shall be 96." An SEZ is in India. The vendor's field table agrees
+    /// (help.tallysolutions.com/e-invoice-faq/, last updated December 23, 2026): <c>BuyerDtls.Stcd</c> is "Code of the state
+    /// selected for the buyer" and <c>BuyerDtls.Pos</c> "Code of state selected in Place of Supply field in the
+    /// Supplimentary subform", with no SEZ exception. Where the workbook and the API page disagree, the API page, which
+    /// is the later reading, is followed. <b>Not confirmed against the live IRP</b> (no credentials). So an SEZ buyer takes
+    /// the State <see cref="DomesticBuyerStateCode"/> gives every registered buyer, and the same refusal when the State on
+    /// record is not its GSTIN's.</para>
     /// <para><b>Otherwise both are the recipient's own State</b> (<see cref="DomesticBuyerStateCode"/>): the recorded one,
     /// or, when none is recorded, the State its GSTIN begins with. Never the supplier's State beside another State's GSTIN
     /// (T2-236, IV-640): NIC publishes "First two digits of the Supplier / Recipient GSTIN should match with the state code
@@ -300,7 +315,9 @@ public static class EInvoiceJson
         var partyGst = party?.PartyGst;
         var isExport = category == EInvoiceSupplyCategory.Export;
         var isSez = category is EInvoiceSupplyCategory.SezWithPayment or EInvoiceSupplyCategory.SezWithoutPayment;
-        var stateCode = isExport || isSez ? OverseasPlaceOfSupply : DomesticBuyerStateCode(company, voucher, party);
+        var stateCode = isExport
+            ? OverseasPlaceOfSupply
+            : DomesticBuyerStateCode(company, voucher, party, alwaysInterState: isSez);
 
         return new BuyerDtlsDto
         {
@@ -316,7 +333,10 @@ public static class EInvoiceJson
     /// reverse-charge supply to an unregistered person) the supplier's, as IGST Act s.10(1)(ca) fixes it. It is refused
     /// when it is not the State of the buyer's GSTIN, or when the tax posted on the document says the opposite routing.
     /// </summary>
-    private static string? DomesticBuyerStateCode(Company company, Voucher voucher, Domain.Ledger? party)
+    /// <param name="alwaysInterState">An SEZ supply (T2-247): NIC treats it as inter-State whatever the two States are, and
+    /// so does IGST Act s.7(5)(b), so IGST charged to a unit in the supplier's own State is not a contradiction.</param>
+    private static string? DomesticBuyerStateCode(
+        Company company, Voucher voucher, Domain.Ledger? party, bool alwaysInterState = false)
     {
         var gstin = party?.PartyGst?.Gstin is { } raw && !string.IsNullOrWhiteSpace(raw) ? raw.Trim() : null;
         var gstinState = gstin is { Length: >= 2 } ? gstin[..2] : null;
@@ -336,7 +356,8 @@ public static class EInvoiceJson
                 $"'{party!.Name}' is recorded in {Named(state)}, but its GSTIN {gstin} belongs to {Named(gstinState)}. The "
                 + $"e-invoice portal refuses {Document()} when the two differ. Correct the State or the GSTIN on the party "
                 + "ledger and generate it again.");
-        if (GstReportSupport.PostedForwardRouting(voucher) is { } postedInter
+        if (!alwaysInterState
+            && GstReportSupport.PostedForwardRouting(voucher) is { } postedInter
             && GstReportSupport.RoutingOf(company, state, GstReportSupport.RegistrationOf(voucher)) is { } inter
             && postedInter != inter)
             throw new InvalidOperationException(
@@ -505,7 +526,10 @@ public static class EInvoiceJson
             //
             // Appended after the rate groups, in voucher-line order, so the taxable lines' SlNo and every existing
             // byte are unchanged; a plain As-Voucher sale yields no leg here at all (ER-13 byte-identical).
-            foreach (var (ledger, paisa) in NonTaxableServiceLegs(company, voucher))
+            //
+            // 🔴 T2-244 (wave 21 rb; IV-668) — and so does a leg TAXABLE AT 0% that bore none of the posted tax, by the
+            // same shape and for the same reason (NonTaxableServiceLegs).
+            foreach (var (ledger, paisa) in NonTaxableServiceLegs(company, voucher, groups))
             {
                 list.Add(Item(
                     slNo,
@@ -856,11 +880,16 @@ public static class EInvoiceJson
         var byRate = new Dictionary<int, List<(Domain.Ledger, long)>>();
         // Single-rate collapse, scoped to TAXABLE legs only (a non-taxable leg is never a group member).
         var singleRate = groups.Count == 1 ? groups[0].Rate : (int?)null;
+        var zeroRated = ZeroRatedServiceLegs(company, voucher, groups);
         // T1-79 sweep: magnitudes, and safely so — RefuseUnregistrableLedgerInvoice has already run for this voucher
         // (BuildItems calls it before this method), so no deduction leg can reach here.
-        foreach (var (ledger, value, _) in Gstr1.ServiceLegs(company, voucher))
+        foreach (var leg in Gstr1.ServiceLegs(company, voucher))
         {
+            var (ledger, value, _) = leg;
             if (Gstr1.IsNonTaxableServiceLedger(company, voucher, ledger)) continue;
+            // 🔴 T2-244 — a leg taxable at 0% that bore no tax is a member of no posted group either. It used to take
+            // the one posted rate through the single-rate collapse below, and with it a share of another leg's tax.
+            if (zeroRated.Remove(leg)) continue;
             // T0-17: the ONE bucketing rule, not a direct read of the ledger's SAC block. A leg whose declared rate
             // and whose RESOLVED rate differ (an HSN/SAC-dated window) used to leave its posted group unmatched, and
             // that group then fell through to the synthetic HsnCd "" item below — an INV-01 line declaring a supply
@@ -880,18 +909,39 @@ public static class EInvoiceJson
     /// <para>Each becomes an INV-01 line bearing <c>GstRt</c> 0 and no tax, which is what lets its value join
     /// <c>ValDtls.AssVal</c> without joining a posted rate group. Yields nothing for a plain As-Voucher sale, whose
     /// sales ledger declares no GST block at all, so that path stays byte-identical (ER-13).</para>
+    /// <para>🔴 <b>T2-244 (wave 21, track rb; IV-668) — and the legs TAXABLE AT 0% that bore none of the posted tax</b>
+    /// (<see cref="ZeroRatedServiceLegs"/>). They are tested here by the same two steps, in the same order, as
+    /// <see cref="ServiceLegsByRate"/> tests them, so the two methods still split every leg between them. Measured before:
+    /// Consulting 1,000.01 at 18% with freight 77.77 at 0%, to a Surat buyer, was written as 998313 <c>AssAmt</c> 927.85
+    /// with IGST 167.01 and 996511 <c>AssAmt</c> 72.16 at <c>GstRt</c> 18 with IGST 12.99, <c>TotInvVal</c> 1,180.01,
+    /// against a party debit of 1,257.78. Now each line states the value posted to its ledger, the freight is at rate 0
+    /// with no tax, and <c>TotInvVal</c> is the party's debit.</para>
     /// </summary>
     private static IEnumerable<(Domain.Ledger Ledger, long Paisa)> NonTaxableServiceLegs(
-        Company company, Voucher voucher)
+        Company company, Voucher voucher, IReadOnlyList<RateGroup> groups)
     {
+        var zeroRated = ZeroRatedServiceLegs(company, voucher, groups);
         // T1-79 sweep: magnitudes, and safely so — see ServiceLegsByRate. This was the site where a ServiceLegs
         // magnitude FIRST became an INV-01 line's own value and flowed straight into ValDtls, which is what turned a
         // latent sign-blindness into an overstated registered invoice; RefuseUnregistrableLedgerInvoice now runs
         // before it.
-        foreach (var (ledger, value, _) in Gstr1.ServiceLegs(company, voucher))
-            if (Gstr1.IsNonTaxableServiceLedger(company, voucher, ledger))
-                yield return (ledger, MoneyCodec.ToPaisa(new Money(value)));
+        foreach (var leg in Gstr1.ServiceLegs(company, voucher))
+            if (Gstr1.IsNonTaxableServiceLedger(company, voucher, leg.Ledger) || zeroRated.Remove(leg))
+                yield return (leg.Ledger, MoneyCodec.ToPaisa(new Money(leg.Value)));
     }
+
+    /// <summary>
+    /// 🔴 <b>T2-244 — the service legs taxable at 0% that bore none of the tax the voucher posted</b>, as
+    /// <see cref="ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock"/> finds them: the rule GSTR-1 Table 12 and GSTR-3B
+    /// 3.1(c) already read, called and not copied, so the registered invoice and the returns cannot split one tax two
+    /// ways. A ledger set to 0% after it was taxed is not among them (the posted taxable value says it bore tax).
+    /// <para>A fresh list on every call: the callers take legs out of it as they match them, so two legs of one ledger
+    /// and one value are counted twice and no more.</para>
+    /// </summary>
+    private static List<(Domain.Ledger Ledger, decimal Value, DrCr Side)> ZeroRatedServiceLegs(
+        Company company, Voucher voucher, IReadOnlyList<RateGroup> groups) =>
+        ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock(
+            company, voucher, MoneyCodec.FromPaisa(groups.Sum(g => g.TaxablePaisa)).Amount).ToList();
 
     /// <summary>Delegates to <see cref="ProRata.Paisa"/> — the ONE apportionment rule (drift lock D1).</summary>
     private static long Apportion(long total, long value, long totalValue) =>
