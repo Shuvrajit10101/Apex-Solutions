@@ -1046,9 +1046,9 @@ public sealed record Gstr3b(
         var zeroRated = IsZeroRatedRecipient(company, v);
         // T2-248 (wave 21 rc; IV-679): or a ledger the posted document shows was not rated when it was posted, whatever
         // the master says today (ItemInvoiceTaxSplit.BoreNoTaxWhenPosted).
-        var unrated = ItemInvoiceTaxSplit.BoreNoTaxWhenPosted(company, v);
         bool Files(Domain.Ledger ledger) => !Gstr1.IsNonTaxableServiceLedger(company, v, ledger)
-            && (zeroRated || unrated || GstReportSupport.IsTaxableAtZero(company, v, null, ledger));
+            && (zeroRated || GstReportSupport.IsTaxableAtZero(company, v, null, ledger)
+                || ItemInvoiceTaxSplit.BoreNoTaxWhenPosted(company, v, ledger));
         if (v.InventoryLines.Count == 0)
         {
             var natural = Gstr1.NaturalServiceLegSide(company, v);

@@ -121,9 +121,10 @@ public static class ItemInvoiceTaxSplit
     /// stands today no longer says 0%, so the leg was put back in the posted group: 77.77 beside consulting 1,000.01 at 18%
     /// filed CGST / SGST 6.49 each again. The posted voucher decides instead. When the posted taxable value is SHORT of the
     /// legs that are rated today, the rated legs that make up exactly the shortfall bore no tax when the document was posted,
-    /// and are returned with the declared ones. Narrow on purpose: only legs on the document's natural side, never a
-    /// document that carries a reverse-charge tax line or a ledger under reverse charge (there the untaxed leg is the
-    /// reverse-charge supply), and only when the posted figures name ONE set of ledgers. Where two different sets would each
+    /// and are returned with the declared ones. Narrow on purpose: only legs on the document's natural side whose ledger
+    /// resolves a rate above 0% today (a ledger with no rate anywhere is not read as nil rated: silence is not an
+    /// exemption, ER-5), never a document that carries a reverse-charge tax line or a ledger under reverse charge (there the
+    /// untaxed leg is the reverse-charge supply), and only when the posted figures name ONE set of ledgers. Where two different sets would each
     /// make up the shortfall, the set whose rate today is in no posted rate group is taken; failing that nothing is decided
     /// and the masters read as before.</para>
     /// </summary>
@@ -171,7 +172,8 @@ public static class ItemInvoiceTaxSplit
         if (voucher.Lines.Any(l => l.Gst is { IsReverseCharge: true })
             || GstReportSupport.IsOutwardReverseChargeSupply(company, voucher)) return null;
 
-        var candidates = Enumerable.Range(0, legs.Count).Where(i => !legs[i].Zero && legs[i].Side == natural).ToList();
+        var candidates = Enumerable.Range(0, legs.Count).Where(i => !legs[i].Zero && legs[i].Side == natural
+            && IsRatedToday(company, voucher, legs[i].Ledger)).ToList();
         if (candidates.Count is 0 or > 12) return null;
 
         var postedRates = GstReportSupport.ReadPostedRateGroups(voucher).Select(g => g.Rate).ToHashSet();
@@ -200,19 +202,28 @@ public static class ItemInvoiceTaxSplit
     /// (a 0%-only invoice of 33.33 left every return when its ledger was given a rate). No tax row is there to read, so
     /// the one posted fact that speaks is <see cref="Voucher.IsAccountingInvoice"/>: that screen prices every rated ledger and
     /// refuses a ledger whose rate cannot be resolved, so a document it posted with no tax held no ledger rated above 0%.
-    /// <para>Only a document that carries no GST row of any kind (a reverse-charge pair is one) and no ledger under reverse
-    /// charge, dated on or after the company's GST start where one is recorded. A voucher keyed on the plain grid records
-    /// nothing of the kind, so there the master as it stands still decides (an 18% ledger posted untaxed is in no table; a
-    /// ledger at 0% then and rated now reads the same and is NOT recovered: the limit recorded in IV-679).</para>
+    /// <para>Only a ledger that resolves a rate above 0% today (the edit this rule is for; one with no rate anywhere stays
+    /// out of every table, ER-5), on a document that carries no GST row of any kind (a reverse-charge pair is one) and no
+    /// ledger under reverse charge, dated on or after the company's GST start where one is recorded. A voucher keyed on the
+    /// plain grid records nothing of the kind, so there the master as it stands still decides (an 18% ledger posted untaxed
+    /// is in no table; a ledger at 0% then and rated now reads the same and is NOT recovered: the limit recorded in
+    /// IV-679).</para>
     /// </summary>
-    public static bool BoreNoTaxWhenPosted(Company company, Voucher voucher)
+    public static bool BoreNoTaxWhenPosted(Company company, Voucher voucher, Domain.Ledger ledger)
     {
         ArgumentNullException.ThrowIfNull(company);
         ArgumentNullException.ThrowIfNull(voucher);
+        ArgumentNullException.ThrowIfNull(ledger);
         if (!voucher.IsAccountingInvoice) return false;
         if (company.Gst?.ApplicableFrom is { } start && voucher.Date < start) return false;
-        return !voucher.Lines.Any(l => l.Gst is not null) && !GstReportSupport.IsOutwardReverseChargeSupply(company, voucher);
+        return !voucher.Lines.Any(l => l.Gst is not null) && !GstReportSupport.IsOutwardReverseChargeSupply(company, voucher)
+            && IsRatedToday(company, voucher, ledger);
     }
+
+    /// <summary>Whether a service ledger resolves Taxable at a rate above 0% as the masters stand: neither exempt, nor
+    /// declared at 0%, nor the unresolved walk (all three read 0 from <see cref="GstReportSupport.BucketingRateOf"/>).</summary>
+    private static bool IsRatedToday(Company company, Voucher voucher, Domain.Ledger ledger) =>
+        GstReportSupport.BucketingRateOf(company, voucher, null, ledger) > 0;
 
     /// <summary>The exempt, nil-rated and non-GST service ledgers on an item invoice, whether or not it posted tax: their value
     /// belongs to the exempt bucket (GSTR-1), 3.1(c) (GSTR-3B) and Table 5 (GSTR-9), as an accounting invoice's does.</summary>

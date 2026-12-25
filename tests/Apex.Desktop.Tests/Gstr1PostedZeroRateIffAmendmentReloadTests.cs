@@ -463,8 +463,9 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
 
     /// <summary>The mirror rule is narrow. Each document below is short of its rated ledgers by exactly one ledger, and in none
     /// of them is that ledger named: a reverse-charge tax row on the voucher, a ledger under reverse charge, a rated ledger on
-    /// the side that reduces the document, and a document that posted no tax (that one is the other rule's). The first
-    /// document is the control: the same shape with none of those, and its ledger IS named.</summary>
+    /// the side that reduces the document, a ledger with no rate anywhere (silence is not an exemption), and a document that
+    /// posted no tax (that one is the other rule's). The first document is the control: the same shape with none of those,
+    /// and its ledger IS named.</summary>
     [Fact]
     public void The_shortfall_rule_names_no_ledger_on_a_reverse_charge_document_or_the_reducing_side()
     {
@@ -481,6 +482,12 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
         var underReverseCharge = Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Consulting", 1_000.01m), ("Goods Transport", 500.05m)],
             [("Consulting", 1800)], 3);
         var noTax = Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Consulting", 2_222.23m)], [], 4);
+        // Exactly what the Ledger master writes for GST Applicable + Services with the rate left blank, under a group and a
+        // company that declare none: the walk is unresolved.
+        c.AddLedger(new DomainLedger(Guid.NewGuid(), "Unrated Service", c.FindGroupByName("Sales Accounts")!.Id, Money.Zero, false)
+        { SalesPurchaseGst = new StockItemGstDetails { HsnSac = "998399", Taxability = GstTaxability.Taxable, SupplyType = GstSupplyType.Services } });
+        var noRateAnywhere = Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Consulting", 1_000.01m), ("Unrated Service", 500.05m)],
+            [("Consulting", 1800)], 7, number: 7);
 
         // A purchase with forward tax on one ledger and a reverse-charge pair for the other.
         var vendor = c.FindLedgerByName("Nashik Vendor")!;
@@ -521,14 +528,16 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
         Assert.Empty(Named(underReverseCharge, 1_000.01m));
         Assert.Empty(Named(reverseChargeRow, 1_000.01m));
         Assert.Empty(Named(reducingSide, 984.47m));
+        Assert.Empty(Named(noRateAnywhere, 1_000.01m));
         Assert.Empty(Named(noTax, 0m));
     }
 
     /// <summary>
     /// A document that posted NO tax is read by the flag it was posted with, and by nothing else. Keyed on the plain grid (no
     /// flag) an 18% ledger posted untaxed is in no table, as before. Posted from the invoice screen before the company's GST
-    /// start, or with a ledger under reverse charge, the flag says nothing. Only the invoice posted from that screen, under GST,
-    /// is a nil-rated supply once its ledger is rated.
+    /// start, or with a ledger under reverse charge, the flag says nothing; and a ledger with no rate anywhere is in no table
+    /// whatever screen posted it (silence is not an exemption). Only the invoice posted from that screen, under GST, is a
+    /// nil-rated supply once its ledger is rated.
     /// </summary>
     [Fact]
     public void A_document_that_posted_no_tax_is_read_by_the_flag_it_was_posted_with()
@@ -548,6 +557,9 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
         Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Export Freight", 33.33m)], [], 41, accountingInvoice: true);   // the invoice screen
         var reverse = Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Export Freight", 44.44m), ("Goods Transport", 55.55m)], [], 42,
             accountingInvoice: true);
+        c.AddLedger(new DomainLedger(Guid.NewGuid(), "Unrated Service", c.FindGroupByName("Sales Accounts")!.Id, Money.Zero, false)
+        { SalesPurchaseGst = new StockItemGstDetails { HsnSac = "998399", Taxability = GstTaxability.Taxable, SupplyType = GstSupplyType.Services } });
+        Post(c, VoucherBaseType.Sales, "Pune Buyer", [("Unrated Service", 66.67m)], [], 43, accountingInvoice: true);   // no rate anywhere
         c = SaveAndReload(c);
         Assert.Equal(["996511 66.66 0.00 0.00 0.00"], Table12(G1(c)));   // declared at 0%: all three plain ones are filed
 
@@ -555,7 +567,7 @@ public sealed class Gstr1PostedZeroRateIffAmendmentReloadTests : IDisposable
 
         Assert.Equal(["996511 33.33 0.00 0.00 0.00"], Table12(G1(c)));
         Assert.Equal(["nil 33.33", "3.1(a) 0.00 i0.00 c0.00 s0.00", "3.1(b) 0.00 i0.00", "3.1(c) 33.33"], Filed(c).Take(4));
-        Assert.False(ItemInvoiceTaxSplit.BoreNoTaxWhenPosted(c, c.FindVoucher(reverse.Id)!));
+        Assert.False(ItemInvoiceTaxSplit.BoreNoTaxWhenPosted(c, c.FindVoucher(reverse.Id)!, c.FindLedgerByName("Export Freight")!));
     }
 
     // ================================================================================ T2-250 (1), the IFF
