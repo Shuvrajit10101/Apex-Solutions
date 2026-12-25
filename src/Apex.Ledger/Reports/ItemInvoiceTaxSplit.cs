@@ -117,6 +117,15 @@ public static class ItemInvoiceTaxSplit
     /// and are left where they are.</para>
     /// <para>Legs on both sides are returned, with their side: none of them may take a share of the tax, and only one on the
     /// document's natural side is a supply to file (a 0% leg on the other side is a deduction, never added).</para>
+    /// <para>🔴 <b>T2-248 (wave 21, track rc; IV-678) — the mirror: a ledger GIVEN a rate after posting.</b> The master as it
+    /// stands today no longer says 0%, so the leg was put back in the posted group: 77.77 beside consulting 1,000.01 at 18%
+    /// filed CGST / SGST 6.49 each again. The posted voucher decides instead. When the posted taxable value is SHORT of the
+    /// legs that are rated today, the rated legs that make up exactly the shortfall bore no tax when the document was posted,
+    /// and are returned with the declared ones. Narrow on purpose: only legs on the document's natural side, never a ledger
+    /// under reverse charge, never a document that carries a reverse-charge tax line (there the untaxed leg is the
+    /// reverse-charge supply), and only when the posted figures name ONE set of ledgers. Where two different sets would each
+    /// make up the shortfall, the set whose rate today is in no posted rate group is taken; failing that nothing is decided
+    /// and the masters read as before.</para>
     /// </summary>
     /// <param name="postedTaxable">The Σ taxable value of the voucher's posted rate groups.</param>
     public static IReadOnlyList<(Domain.Ledger Ledger, decimal Value, DrCr Side)> ZeroRatedLegsWithoutStock(
@@ -130,19 +139,83 @@ public static class ItemInvoiceTaxSplit
         decimal Signed(decimal value, DrCr side) => natural is { } n && side != n ? -value : value;
 
         var zero = new List<(Domain.Ledger Ledger, decimal Value, DrCr Side)>();
+        var legs = new List<(Domain.Ledger Ledger, decimal Value, DrCr Side, bool Zero)>();   // every taxable leg, in voucher order
         var gap = postedTaxable;
         foreach (var leg in Gstr1.ServiceLegs(company, voucher))
         {
             if (Gstr1.IsNonTaxableServiceLedger(company, voucher, leg.Ledger)) continue;
-            if (GstReportSupport.IsTaxableAtZero(company, voucher, null, leg.Ledger)) zero.Add(leg);
+            var atZero = GstReportSupport.IsTaxableAtZero(company, voucher, null, leg.Ledger);
+            legs.Add((leg.Ledger, leg.Value, leg.Side, atZero));
+            if (atZero) zero.Add(leg);
             else gap -= Signed(leg.Value, leg.Side);
         }
-        if (gap == 0m || zero.Count is 0 or > 12) return zero;
+        if (gap == 0m) return zero;
 
-        for (var mask = 1; mask < 1 << zero.Count; mask++)
-            if (zero.Where((_, i) => (mask >> i & 1) == 1).Sum(l => Signed(l.Value, l.Side)) == gap)
-                return zero.Where((_, i) => (mask >> i & 1) == 0).ToList();
-        return zero;
+        if (zero.Count is > 0 and <= 12)
+            for (var mask = 1; mask < 1 << zero.Count; mask++)
+                if (zero.Where((_, i) => (mask >> i & 1) == 1).Sum(l => Signed(l.Value, l.Side)) == gap)
+                    return zero.Where((_, i) => (mask >> i & 1) == 0).ToList();
+
+        return UntaxedRatedLegs(company, voucher, postedTaxable, -gap, natural, legs) is { } untaxed
+            ? legs.Where((l, i) => l.Zero || untaxed.Contains(i)).Select(l => (l.Ledger, l.Value, l.Side)).ToList()
+            : zero;
+    }
+
+    /// <summary>T2-248 — the legs rated today (indexes in <paramref name="legs"/>) that make up exactly the
+    /// <paramref name="shortfall"/> of the posted taxable value, or <c>null</c> when the posted figures do not name one set.</summary>
+    private static HashSet<int>? UntaxedRatedLegs(
+        Company company, Voucher voucher, decimal postedTaxable, decimal shortfall, DrCr? natural,
+        List<(Domain.Ledger Ledger, decimal Value, DrCr Side, bool Zero)> legs)
+    {
+        if (shortfall <= 0m || postedTaxable <= 0m || natural is null) return null;
+        if (voucher.Lines.Any(l => l.Gst is { IsReverseCharge: true })) return null;
+
+        var candidates = Enumerable.Range(0, legs.Count).Where(i => !legs[i].Zero && legs[i].Side == natural
+            && legs[i].Ledger.SalesPurchaseGst?.ReverseChargeApplicable != true).ToList();
+        if (candidates.Count is 0 or > 12) return null;
+
+        var postedRates = GstReportSupport.ReadPostedRateGroups(voucher).Select(g => g.Rate).ToHashSet();
+        bool OffEveryPostedRate(int i) =>
+            !postedRates.Contains(GstReportSupport.BucketingRateOf(company, voucher, null, legs[i].Ledger));
+        // Two sets of the same ledgers and values are one answer (the same ledger keyed twice).
+        string Named(List<int> set) => string.Join("|", set
+            .Select(i => $"{legs[i].Ledger.Id:N}:{legs[i].Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}")
+            .OrderBy(s => s, StringComparer.Ordinal));
+
+        var sets = new List<List<int>>();
+        for (var mask = 1; mask < 1 << candidates.Count; mask++)
+        {
+            var set = candidates.Where((_, i) => (mask >> i & 1) == 1).ToList();
+            if (set.Sum(i => legs[i].Value) == shortfall) sets.Add(set);
+        }
+        if (sets.Count == 0) return null;
+        var offRate = sets.Where(s => s.All(OffEveryPostedRate)).ToList();
+        var pool = offRate.Count > 0 ? offRate : sets;
+        return pool.Select(Named).Distinct(StringComparer.Ordinal).Count() == 1 ? pool[0].ToHashSet() : null;
+    }
+
+    /// <summary>
+    /// 🔴 <b>T2-248 (IV-679) — a document that posted NO tax at all.</b> Whether its taxable service legs bore none because
+    /// none was rated when it was posted, so that a ledger at 0% then and given a rate since is still a nil-rated supply
+    /// (a 0%-only invoice of 33.33 left every return when its ledger was given a rate). No tax row is there to read, so
+    /// the one posted fact that speaks is <see cref="Voucher.IsAccountingInvoice"/>: that screen prices every rated ledger and
+    /// refuses a ledger whose rate cannot be resolved, so a document it posted with no tax held no ledger rated above 0%.
+    /// <para>Only an outward document that carries no GST row of any kind, dated on or after the company's GST start where
+    /// one is recorded; never a ledger under reverse charge. A voucher keyed on the plain grid records nothing of the kind, so there the master as it
+    /// stands still decides (an 18% ledger posted untaxed is in no table; a ledger at 0% then and rated now reads the
+    /// same and is NOT recovered: the limit recorded in IV-679).</para>
+    /// </summary>
+    public static bool BoreNoTaxWhenPosted(Company company, Voucher voucher, Domain.Ledger ledger)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(voucher);
+        ArgumentNullException.ThrowIfNull(ledger);
+        if (!voucher.IsAccountingInvoice || voucher.HasInventoryLines) return false;
+        if (!company.GstEnabled || (company.Gst?.ApplicableFrom is { } start && voucher.Date < start)) return false;
+        if (company.FindVoucherType(voucher.TypeId) is not { } type
+            || GstReportSupport.DirectionOf(type.BaseType) != GstTaxDirection.Output) return false;
+        if (voucher.Lines.Any(l => l.Gst is not null)) return false;
+        return ledger.SalesPurchaseGst?.ReverseChargeApplicable != true;
     }
 
     /// <summary>The exempt, nil-rated and non-GST service ledgers on an item invoice, whether or not it posted tax: their value

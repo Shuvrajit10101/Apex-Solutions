@@ -1044,8 +1044,11 @@ public sealed record Gstr3b(
     {
         if (GstReportSupport.PostedForwardRouting(v) is not null) yield break;   // it posted tax: not "without payment"
         var zeroRated = IsZeroRatedRecipient(company, v);
+        // T2-248 (wave 21 rc; IV-679): or a ledger the posted document shows was not rated when it was posted, whatever
+        // the master says today (ItemInvoiceTaxSplit.BoreNoTaxWhenPosted).
         bool Files(Domain.Ledger ledger) => !Gstr1.IsNonTaxableServiceLedger(company, v, ledger)
-            && (zeroRated || GstReportSupport.IsTaxableAtZero(company, v, null, ledger));
+            && (zeroRated || GstReportSupport.IsTaxableAtZero(company, v, null, ledger)
+                || ItemInvoiceTaxSplit.BoreNoTaxWhenPosted(company, v, ledger));
         if (v.InventoryLines.Count == 0)
         {
             var natural = Gstr1.NaturalServiceLegSide(company, v);
