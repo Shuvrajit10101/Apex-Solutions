@@ -28,8 +28,14 @@ namespace Apex.Desktop.Converters;
 /// <c>ToString</c> override on an engine entity), and this converter is applied once, via a style, to
 /// every picker container. Resolution order: an explicit case for each known domain entity, then a cached
 /// reflected <c>Name</c> property (so a picker over a type not listed here still searches by name rather
-/// than regressing to the type name), then <c>ToString()</c> — which keeps enum pickers (<c>DrCr</c>,
-/// <c>BankTransactionType</c>) behaving exactly as they do today.
+/// than regressing to the type name), then a cached reflected <c>Display</c> property, then <c>ToString()</c> —
+/// which keeps enum pickers (<c>DrCr</c>, <c>BankTransactionType</c>) behaving exactly as they do today.
+/// </para>
+/// <para>
+/// <b>T2-241 (wave 20 qd): the <c>Display</c> step.</b> Most picker OPTION classes (<c>…Option</c>, <c>…Choice</c>)
+/// carry their painted label in <c>Display</c> and have neither a <c>Name</c> nor a <c>ToString</c>, so typing in
+/// those pickers searched the class name. <c>Name</c> still wins when both exist, which is what the type already
+/// searched by.
 /// </para>
 /// <para>
 /// Ledgers additionally append their <c>Alias</c> when present, so two parties sharing a visible prefix stay
@@ -45,6 +51,9 @@ public sealed class PickerDisplayTextConverter : IValueConverter
 
     /// <summary>Cache of the reflected public <c>Name</c> getter per item type (null = no such property).</summary>
     private static readonly ConcurrentDictionary<Type, PropertyInfo?> NameProperties = new();
+
+    /// <summary>Cache of the reflected public <c>Display</c> getter per item type (null = no such property).</summary>
+    private static readonly ConcurrentDictionary<Type, PropertyInfo?> DisplayProperties = new();
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
         => Resolve(value);
@@ -72,23 +81,40 @@ public sealed class PickerDisplayTextConverter : IValueConverter
                 return string.IsNullOrWhiteSpace(ledger.Alias)
                     ? ledger.Name
                     : $"{ledger.Name} ({ledger.Alias})";
+
+            // The three masters with neither a Name nor a Display. Their pickers paint the symbol (the formal name for
+            // a currency), and without these cases they searched by the type name (T2-241's class).
+            case Apex.Ledger.Domain.Unit unit:
+                return unit.Symbol;
+            case Apex.Ledger.Domain.PayrollUnit payrollUnit:
+                return payrollUnit.Symbol;
+            case Apex.Ledger.Domain.Currency currency:
+                return currency.FormalName;
         }
 
-        // Any other domain entity with a Name (StockItem, Godown, Unit, Employee, Group, …). Reflection is
+        // Any other domain entity with a Name (StockItem, Godown, Employee, Group, …). Reflection is
         // cached per type and only ever runs on a keystroke/paint, never in a posting path.
         var type = item.GetType();
-        var nameProperty = NameProperties.GetOrAdd(type, static t =>
-        {
-            var property = t.GetProperty("Name", BindingFlags.Public | BindingFlags.Instance);
-            return property is not null && property.PropertyType == typeof(string) && property.CanRead
-                ? property
-                : null;
-        });
-
-        if (nameProperty?.GetValue(item) is string name && !string.IsNullOrWhiteSpace(name))
+        if (StringProperty(NameProperties, type, "Name")?.GetValue(item) is string name
+            && !string.IsNullOrWhiteSpace(name))
             return name;
+
+        // A picker OPTION class: its painted label is Display (T2-241).
+        if (StringProperty(DisplayProperties, type, "Display")?.GetValue(item) is string display
+            && !string.IsNullOrWhiteSpace(display))
+            return display;
 
         // Enums and value types keep their existing (already-correct) ToString behaviour.
         return item.ToString() ?? string.Empty;
     }
+
+    private static PropertyInfo? StringProperty(
+        ConcurrentDictionary<Type, PropertyInfo?> cache, Type type, string name) =>
+        cache.GetOrAdd(type, t =>
+        {
+            var property = t.GetProperty(name, BindingFlags.Public | BindingFlags.Instance);
+            return property is not null && property.PropertyType == typeof(string) && property.CanRead
+                ? property
+                : null;
+        });
 }

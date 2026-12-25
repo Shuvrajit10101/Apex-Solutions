@@ -753,9 +753,7 @@ public static class MasterDeletionRules
             throw new InvalidOperationException(
                 $"'{group.Name}' is the company's Profit & Loss head and cannot be deleted.");
 
-        var subGroups = company.Groups.Count(g => g.ParentId == group.Id);
-        var ledgers = company.Ledgers.Count(l => l.GroupId == group.Id);
-        var payHeads = company.PayHeads.Count(h => h.UnderGroupId == group.Id);
+        var (subGroups, ledgers, payHeads) = GroupChildCounts(company, group);
         // 🔴 v70 (census 2.9): NO budget count here any more. budgets.under_id now names a parent BUDGET, never a
         // group, so "a budget filed under this group" cannot exist; counting UnderId == group.Id would only ever
         // match a Guid collision. Budget lines that TARGET the group are still counted, as references, below.
@@ -774,10 +772,37 @@ public static class MasterDeletionRules
         }
 
         // budget_lines.group_id — a reference, not a child, so it gets the reference wording.
-        var referenceParts = new List<string>();
-        AddPart(referenceParts, company.Budgets.Sum(b => b.Lines.Count(l => l.GroupId == group.Id)),
+        ThrowIfNamed(GroupReferenceParts(company, group), $"group '{group.Name}'");
+    }
+
+    /// <summary>
+    /// True when anything is filed under <paramref name="group"/> or names it: the exact complement of what
+    /// <see cref="EnsureGroupDeletable"/> counts, so <c>UnusedMasters.IsGroupUnused</c> (census 2.13) and the
+    /// refusal read the same two lists. "Predefined" is not part of the answer, for the reason
+    /// <see cref="UnusedMasters"/> gives for ledgers.
+    /// </summary>
+    public static bool IsGroupInUse(Company company, Group group)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(group);
+
+        var (subGroups, ledgers, payHeads) = GroupChildCounts(company, group);
+        return subGroups + ledgers + payHeads > 0
+            || GroupReferenceParts(company, group).Count > 0
+            || (company.ProfitAndLossHead is { } pl && pl.Id == group.Id);
+    }
+
+    private static (int SubGroups, int Ledgers, int PayHeads) GroupChildCounts(Company company, Group group) =>
+        (company.Groups.Count(g => g.ParentId == group.Id),
+         company.Ledgers.Count(l => l.GroupId == group.Id),
+         company.PayHeads.Count(h => h.UnderGroupId == group.Id));
+
+    private static List<string> GroupReferenceParts(Company company, Group group)
+    {
+        var parts = new List<string>();
+        AddPart(parts, company.Budgets.Sum(b => b.Lines.Count(l => l.GroupId == group.Id)),
                 "budget line", "budget lines");
-        ThrowIfNamed(referenceParts, $"group '{group.Name}'");
+        return parts;
     }
 
     /// <summary>
@@ -793,10 +818,10 @@ public static class MasterDeletionRules
     /// only by a BOM emptied the master from memory, threw <c>SQLITE_CONSTRAINT_FOREIGNKEY</c> out of the key
     /// handler with an empty notice bar, and left the open company unsavable forever. They are counted.</para>
     ///
-    /// <para><b>What is still NOT counted, and this half of the old note was right:</b>
-    /// <c>ReorderDefinition.TargetId</c> carries <b>no</b> <c>REFERENCES</c> clause in the schema, so a reorder
-    /// definition really does dangle softly rather than fail a Save. It is left uncounted deliberately, and it is
-    /// the only member of the old list that behaves the way the old sentence described.</para>
+    /// <para><b>A reorder level refuses too (wave 20 qd review).</b> <c>ReorderDefinition.TargetId</c> carries no
+    /// <c>REFERENCES</c> clause, so the Save succeeds and this guard used to leave it uncounted. The orphan is not
+    /// harmless: the whole-company export still carries it and the import then refuses the entire file ("Stock item
+    /// reference … could not be resolved"). See <see cref="EnsureNoReorderLevel"/>.</para>
     /// </summary>
     /// <exception cref="InvalidOperationException">The stock item is used by an entry, or named by another
     /// master.</exception>
@@ -805,13 +830,7 @@ public static class MasterDeletionRules
         ArgumentNullException.ThrowIfNull(company);
         ArgumentNullException.ThrowIfNull(item);
 
-        var invoiceLines = company.Vouchers.Sum(v => v.InventoryLines.Count(l => l.StockItemId == item.Id));
-        var inventoryLines = company.InventoryVouchers.Sum(
-            v => v.Allocations.Count(a => a.StockItemId == item.Id)
-               + v.DestinationAllocations.Count(a => a.StockItemId == item.Id)
-               + v.OrderLines.Count(o => o.StockItemId == item.Id)
-               + v.PhysicalLines.Count(p => p.StockItemId == item.Id));
-        var openings = company.StockOpeningBalances.Count(b => b.StockItemId == item.Id);
+        var (invoiceLines, inventoryLines, openings) = StockItemEntryCounts(company, item, AnyDate);
 
         var total = invoiceLines + inventoryLines + openings;
         if (total > 0)
@@ -827,6 +846,57 @@ public static class MasterDeletionRules
                 + "A stock item that carries entries cannot be deleted.");
         }
 
+        ThrowIfNamed(StockItemReferenceParts(company, item, AnyDate), $"stock item '{item.Name}'");
+        EnsureNoReorderLevel(company, ReorderScope.Item, item.Id, $"stock item '{item.Name}'");
+    }
+
+    /// <summary>Refuses a stock item, group or category that a reorder level is set for. Its own sentence, because
+    /// <see cref="ThrowIfNamed"/> says the company could not be saved, which is not what happens here.</summary>
+    private static void EnsureNoReorderLevel(Company company, ReorderScope scope, Guid targetId, string what)
+    {
+        if (company.FindReorderDefinition(scope, targetId) is null) return;
+        throw new InvalidOperationException(
+            $"Cannot delete {what}: a reorder level is set for it. Delete the reorder level first.");
+    }
+
+    /// <summary>
+    /// True when an entry or another master names <paramref name="item"/>. Census 2.13: the exact complement of what
+    /// <see cref="EnsureStockItemDeletable"/> counts, so <c>UnusedMasters.IsStockItemUnused</c> and the refusal read
+    /// the same two lists.
+    ///
+    /// <para><paramref name="counts"/> narrows the DATED entries only (invoice lines, inventory vouchers, job-work
+    /// orders); an opening balance and another master carry no date and always count. With <c>null</c> every date
+    /// counts, which is the question the delete guard asks.</para>
+    /// </summary>
+    public static bool IsStockItemInUse(Company company, StockItem item, Func<DateOnly, bool>? counts = null)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+        ArgumentNullException.ThrowIfNull(item);
+
+        var (invoiceLines, inventoryLines, openings) = StockItemEntryCounts(company, item, counts ?? AnyDate);
+        return invoiceLines + inventoryLines + openings > 0
+            || StockItemReferenceParts(company, item, counts ?? AnyDate).Count > 0
+            || company.FindReorderDefinition(ReorderScope.Item, item.Id) is not null;
+    }
+
+    private static bool AnyDate(DateOnly _) => true;
+
+    private static (int InvoiceLines, int InventoryLines, int Openings) StockItemEntryCounts(
+        Company company, StockItem item, Func<DateOnly, bool> counts) =>
+        (company.Vouchers.Where(v => counts(v.Date))
+                .Sum(v => v.InventoryLines.Count(l => l.StockItemId == item.Id)),
+         company.InventoryVouchers.Where(v => counts(v.Date)).Sum(
+             v => v.Allocations.Count(a => a.StockItemId == item.Id)
+                + v.DestinationAllocations.Count(a => a.StockItemId == item.Id)
+                + v.OrderLines.Count(o => o.StockItemId == item.Id)
+                + v.PhysicalLines.Count(p => p.StockItemId == item.Id)),
+         company.StockOpeningBalances.Count(b => b.StockItemId == item.Id));
+
+    /// <summary>The "named by another master" breakdown for a stock item, in refusal-message order. One list, two
+    /// consumers: the refusal above and <see cref="IsStockItemInUse"/>.</summary>
+    private static List<string> StockItemReferenceParts(
+        Company company, StockItem item, Func<DateOnly, bool> counts)
+    {
         var referenceParts = new List<string>();
         // batch_masters.stock_item_id
         AddPart(referenceParts, company.BatchMasters.Count(b => b.StockItemId == item.Id),
@@ -843,14 +913,13 @@ public static class MasterDeletionRules
                 "price list", "price lists");
         // job_work_orders.fg_stock_item_id
         AddPart(referenceParts, company.InventoryVouchers.Count(
-                    v => v.JobWorkOrder is { } o && o.FinishedGoodStockItemId == item.Id),
+                    v => counts(v.Date) && v.JobWorkOrder is { } o && o.FinishedGoodStockItemId == item.Id),
                 "job-work order", "job-work orders");
         // job_work_order_lines.component_stock_item_id
-        AddPart(referenceParts, company.InventoryVouchers.Sum(
+        AddPart(referenceParts, company.InventoryVouchers.Where(v => counts(v.Date)).Sum(
                     v => v.JobWorkOrder is { } o ? o.Lines.Count(l => l.ComponentStockItemId == item.Id) : 0),
                 "job-work component line", "job-work component lines");
-
-        ThrowIfNamed(referenceParts, $"stock item '{item.Name}'");
+        return referenceParts;
     }
 
     /// <summary>
@@ -1099,7 +1168,11 @@ public static class MasterDeletionRules
         var items = company.StockItems.Count(i => i.StockGroupId == group.Id);
 
         var total = subGroups + items;
-        if (total == 0) return;
+        if (total == 0)
+        {
+            EnsureNoReorderLevel(company, ReorderScope.Group, group.Id, $"stock group '{group.Name}'");
+            return;
+        }
 
         var parts = new List<string>();
         AddPart(parts, subGroups, "sub-group", "sub-groups");
@@ -1125,7 +1198,11 @@ public static class MasterDeletionRules
         var items = company.StockItems.Count(i => i.CategoryId == category.Id);
 
         var total = subCategories + items;
-        if (total == 0) return;
+        if (total == 0)
+        {
+            EnsureNoReorderLevel(company, ReorderScope.Category, category.Id, $"stock category '{category.Name}'");
+            return;
+        }
 
         var parts = new List<string>();
         AddPart(parts, subCategories, "sub-category", "sub-categories");

@@ -73,8 +73,12 @@ public sealed class OneRegistrationFiledOutputTests : IDisposable
         // form files in 3.1(b), not 3.1(a) / 3.1(c). Base was 9094C13A6875E5BD. Measured (Apex-Review-Artifacts/w19/pa,
         // mut-log P0): with the writer's 3.1(a) / 3.1(c) keys pointed back at the positional members and the 3.1(b) keys
         // zeroed, this hash returns to 9094C13A6875E5BD — so no byte but those keys changed. GSTR-1 and GSTR-9 are unmoved.
+        // 🔴 WAVE 20 qa (T2-239): THE GSTR-1 HASH MOVED FOR THE SAME TWO EXPORTS, AND ONLY IT. Base was 261511667D8F71B0. The two
+        // files were diffed (Apex-Review-Artifacts/w20/qa/onereg-gstr1-{base,head}.json): the with-IGST export (2,222.23 /
+        // 400.00) left the b2cs row, the one without tax (1,000.10) left nil_exempt_nongst_paisa, both are the new
+        // tbl6a_exports key, and no other line differs.
         const string atBase =
-            "GSTR-1 261511667D8F71B0 | GSTR-3B 02C6CFE08A17A645 | GSTR-9 BA64AC654EB5E111 | " +
+            "GSTR-1 009935852006515F | GSTR-3B 02C6CFE08A17A645 | GSTR-9 BA64AC654EB5E111 | " +
             "INV-01 E6D841E8E545B3D7 | EWB-01 8C49456AD9B2F2E9 | print C70884DDD39F70F1";
         var now = string.Join(" | ", new[]
             {

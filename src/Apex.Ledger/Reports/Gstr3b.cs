@@ -302,8 +302,9 @@ public sealed record Gstr3b(
     /// (LUT / bond, and an exempt or nil-rated line to one, as the vendor's 3.1(b) lists them).</summary>
     public Money ZeroRatedWithoutPaymentValue { get; init; }
 
-    /// <summary>Net advance taxable value of the period: GSTR-1 Table 11A less Table 11B (the same events, so 3.1(a) and
-    /// GSTR-1 cannot drift), signed, per registration by the receipt voucher.</summary>
+    /// <summary>Net advance taxable value of the period: GSTR-1 Table 11A less Table 11B (the same events, so 3.1(a) + 3.1(b)
+    /// and GSTR-1 cannot drift), signed, per registration by the receipt voucher. It INCLUDES
+    /// <see cref="ZeroRatedAdvanceValue"/>.</summary>
     public Money AdvanceTaxableValue { get; init; }
     /// <summary>Net advance CGST (11A − 11B).</summary>
     public Money AdvanceCgst { get; init; }
@@ -312,18 +313,32 @@ public sealed record Gstr3b(
     /// <summary>Net advance IGST (11A − 11B).</summary>
     public Money AdvanceIgst { get; init; }
 
+    /// <summary>Part of <see cref="AdvanceTaxableValue"/>: the net advances for exports and SEZ supplies on payment of IGST
+    /// (wave 20 qa, T2-239; IV-622). The vendor's 3.1(b) lists the adjustments "Advance Receipts for Exports/SEZ sales", "Sale
+    /// against Advance Receipts for Exports/SEZ sales" and "Cancellation of Advance Receipts for Exports/SEZ sales"
+    /// (help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/, last updated November 22, 2026).</summary>
+    public Money ZeroRatedAdvanceValue { get; init; }
+    /// <summary>The IGST on <see cref="ZeroRatedAdvanceValue"/> (part of <see cref="AdvanceIgst"/>).</summary>
+    public Money ZeroRatedAdvanceIgst { get; init; }
+
     /// <summary><b>Table 3.1(a) as filed</b>, taxable value: forward taxed supplies other than zero-rated, plus the net
-    /// advances (form Instruction 1).</summary>
+    /// advances (form Instruction 1) other than those for zero-rated supplies.</summary>
     public Money Filed31aTaxableValue =>
-        new(TaxableOutwardValue.Amount - ZeroRatedWithPaymentValue.Amount + AdvanceTaxableValue.Amount);
+        new(TaxableOutwardValue.Amount - ZeroRatedWithPaymentValue.Amount
+            + AdvanceTaxableValue.Amount - ZeroRatedAdvanceValue.Amount);
     /// <summary>Table 3.1(a) as filed, CGST.</summary>
     public Money Filed31aCgst => new(OutwardCgst.Amount + AdvanceCgst.Amount);
     /// <summary>Table 3.1(a) as filed, SGST/UTGST.</summary>
     public Money Filed31aSgst => new(OutwardSgst.Amount + AdvanceSgst.Amount);
     /// <summary>Table 3.1(a) as filed, IGST (the zero-rated IGST is 3.1(b)'s).</summary>
-    public Money Filed31aIgst => new(OutwardIgst.Amount - ZeroRatedIgst.Amount + AdvanceIgst.Amount);
-    /// <summary><b>Table 3.1(b) as filed</b>, taxable value: zero-rated with and without payment of tax.</summary>
-    public Money Filed31bTaxableValue => new(ZeroRatedWithPaymentValue.Amount + ZeroRatedWithoutPaymentValue.Amount);
+    public Money Filed31aIgst => new(OutwardIgst.Amount - ZeroRatedIgst.Amount
+        + AdvanceIgst.Amount - ZeroRatedAdvanceIgst.Amount);
+    /// <summary><b>Table 3.1(b) as filed</b>, taxable value: zero-rated with and without payment of tax, plus the net
+    /// advances for such supplies.</summary>
+    public Money Filed31bTaxableValue => new(
+        ZeroRatedWithPaymentValue.Amount + ZeroRatedWithoutPaymentValue.Amount + ZeroRatedAdvanceValue.Amount);
+    /// <summary>Table 3.1(b) as filed, IGST.</summary>
+    public Money Filed31bIgst => new(ZeroRatedIgst.Amount + ZeroRatedAdvanceIgst.Amount);
     /// <summary><b>Table 3.1(c) as filed</b> (with 3.1(e), which this book does not separate): untaxed supplies other than
     /// zero-rated.</summary>
     public Money Filed31cValue => new(ExemptNilNonGstOutward.Amount - ZeroRatedWithoutPaymentValue.Amount);
@@ -334,7 +349,7 @@ public sealed record Gstr3b(
     /// <summary>Tax of 3.1(a) + 3.1(b) + 3.1(d), SGST/UTGST.</summary>
     public Money Filed31TaxSgst => new(Filed31aSgst.Amount + RcmOutwardSgst.Amount);
     /// <summary>Tax of 3.1(a) + 3.1(b) + 3.1(d), IGST.</summary>
-    public Money Filed31TaxIgst => new(Filed31aIgst.Amount + ZeroRatedIgst.Amount + RcmOutwardIgst.Amount);
+    public Money Filed31TaxIgst => new(Filed31aIgst.Amount + Filed31bIgst.Amount + RcmOutwardIgst.Amount);
 
     /// <summary>Builds GSTR-3B over <c>[from, to]</c> for the GST registration named by
     /// <paramref name="registrationId"/> (census 6.23; <c>null</c> ⇒ the company's only registration — a
@@ -399,6 +414,7 @@ public sealed record Gstr3b(
             Itc4A1ImportOfGoodsIgst = new Money(imports.Igst),
             AdvanceTaxableValue = new Money(adv.Value), AdvanceCgst = new Money(adv.Cgst),
             AdvanceSgst = new Money(adv.Sgst), AdvanceIgst = new Money(adv.Igst),
+            ZeroRatedAdvanceValue = new Money(adv.ZeroRatedValue), ZeroRatedAdvanceIgst = new Money(adv.ZeroRatedIgst),
         };
     }
 
@@ -414,11 +430,29 @@ public sealed record Gstr3b(
     /// computation's export and SEZ rows use (<c>GstAnnualComputation.TaxableCategoryOf</c> /
     /// <c>ExemptValuesByCategory</c>), so GSTR-3B 3.1(b) and GSTR-9 4C / 4D / 5A / 5B are cut by one rule.
     /// </summary>
-    internal static bool IsZeroRatedRecipient(Company company, Voucher v)
+    internal static bool IsZeroRatedRecipient(Company company, Voucher v) =>
+        IsZeroRatedParty(v.PartyId is Guid pid ? company.FindLedger(pid)?.PartyGst : null);
+
+    private static bool IsZeroRatedParty(PartyGstDetails? party) =>
+        GstReportSupport.IsOverseasStateCode(party?.StateCode)
+        || party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez };
+
+    /// <summary>
+    /// <b>T2-239 (wave 20 qa; IV-622) — whether an advance is for an export or an SEZ supply on payment of IGST.</b> The
+    /// advance is IGST (one split CGST / SGST is a mis-posting, as on an invoice, and stays in 3.1(a)), and either its place of
+    /// supply is overseas or the customer who paid it is a zero-rated recipient. The receipt is keyed on the plain grid, which
+    /// records no party on the voucher, so the customer is read off its credit lines: every one that carries party GST details
+    /// must be such a recipient. Read off the RECEIPT for the adjustment and the refund too, so the three always net in one box.
+    /// </summary>
+    private static bool IsZeroRatedAdvance(Company company, GstAdvanceReceipt advance)
     {
-        var party = v.PartyId is Guid pid ? company.FindLedger(pid)?.PartyGst : null;
-        return GstReportSupport.IsOverseasStateCode(party?.StateCode)
-            || party is { RegistrationType: GstRegistrationType.Regular, PartyType: GstPartyType.Sez };
+        if (!advance.InterState) return false;
+        if (GstReportSupport.IsOverseasStateCode(advance.PlaceOfSupplyStateCode)) return true;
+        if (company.FindVoucher(advance.ReceiptVoucherId) is not { } receipt) return false;
+        if (receipt.PartyId is not null) return IsZeroRatedRecipient(company, receipt);
+        var parties = receipt.Lines.Where(l => l.Side == DrCr.Credit)
+            .Select(l => company.FindLedger(l.LedgerId)?.PartyGst).Where(p => p is not null).ToList();
+        return parties.Count > 0 && parties.All(IsZeroRatedParty);
     }
 
     /// <summary>A zero-rated supply ON PAYMENT of tax: a zero-rated recipient and IGST posted. A zero-rated recipient with
@@ -433,10 +467,10 @@ public sealed record Gstr3b(
     /// (<see cref="GstService.ComputeLineTax"/>), so 3.1(a)'s advance part equals GSTR-1 11A − 11B paisa for paisa and
     /// GSTR-9 Table 4F (Σ the year's 11A − 11B) equals the year's Σ of it. Empty when the book holds no advance (ER-13).
     /// </summary>
-    private static (decimal Value, decimal Cgst, decimal Sgst, decimal Igst) ReadAdvances(
-        Company company, DateOnly from, DateOnly to, Guid? registrationId)
+    private static (decimal Value, decimal Cgst, decimal Sgst, decimal Igst, decimal ZeroRatedValue, decimal ZeroRatedIgst)
+        ReadAdvances(Company company, DateOnly from, DateOnly to, Guid? registrationId)
     {
-        decimal value = 0m, c = 0m, s = 0m, i = 0m;
+        decimal value = 0m, c = 0m, s = 0m, i = 0m, zrValue = 0m, zrIgst = 0m;
         foreach (var e in Gstr1.AdvanceEvents(company, from, to, registrationId))
         {
             var sign = e.Received ? 1m : -1m;
@@ -444,8 +478,11 @@ public sealed record Gstr3b(
             var split = GstService.ComputeLineTax(a.AdvanceAmount, a.RateBasisPoints, a.InterState);
             value += sign * a.AdvanceAmount.Amount;
             c += sign * split.Cgst.Amount; s += sign * split.Sgst.Amount; i += sign * split.Igst.Amount;
+            if (!IsZeroRatedAdvance(company, a)) continue;
+            zrValue += sign * a.AdvanceAmount.Amount;
+            zrIgst += sign * split.Igst.Amount;
         }
-        return (value, c, s, i);
+        return (value, c, s, i, zrValue, zrIgst);
     }
 
     /// <summary>
@@ -934,7 +971,8 @@ public sealed record Gstr3b(
     internal static decimal ExemptValueOf(Company company, Voucher v)
     {
         var value = 0m;
-        if (!v.Lines.Any(l => l.HasGst))
+        // The same question Gstr1.AccumulateHsn asks (is there a CGST, SGST or IGST leg), so the two returns take one branch.
+        if (GstReportSupport.PostedForwardRouting(v) is null)
         {
             value = v.InventoryLinesValue.Amount;
         }
@@ -963,22 +1001,29 @@ public sealed record Gstr3b(
                     value += legValue;
         // T2-210: and beside stock lines, on both kinds of item invoice, as GSTR-1's exempt bucket now counts them.
         foreach (var (_, legValue) in ItemInvoiceTaxSplit.ExemptServiceLegs(company, v)) value += legValue;
-        // T2-225 (wave 19 pa): a taxable service supplied to an export or SEZ party with no tax (LUT / bond).
-        foreach (var (_, legValue) in ZeroRatedUntaxedServiceLegs(company, v)) value += legValue;
+        // T2-225 (wave 19 pa): a taxable service supplied to an export or SEZ party with no tax (LUT / bond); and T2-233, a
+        // service taxable at 0% to anyone, on a document that posted no tax at all.
+        foreach (var (_, legValue) in UntaxedServiceLegs(company, v)) value += legValue;
         return value;
     }
 
     /// <summary>
-    /// <b>T2-222</b> — the parts of an item invoice that POSTED tax which are taxable at 0%: its stock lines in
-    /// <see cref="ItemInvoiceTaxSplit.Result.ZeroRated"/> and its service ledgers the split rates 0. Exactly the rows
+    /// <b>T2-222</b> — the parts of an invoice that POSTED tax which are taxable at 0%: on an item invoice its stock lines in
+    /// <see cref="ItemInvoiceTaxSplit.Result.ZeroRated"/> and its service ledgers the split rates 0; on an invoice with no
+    /// stock (T2-233) the legs <see cref="ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock"/> finds. Exactly the rows
     /// <c>Gstr1.AccumulateHsn</c> files at rate 0 beside a posted group, so GSTR-9 Table 17 and Tables 4 + 5 foot.
-    /// Empty for a voucher with no stock lines (its legs are the accounting-invoice path's).
     /// </summary>
     internal static IEnumerable<(object Line, decimal Value)> ZeroRatedLegsOf(Company company, Voucher v, Domain.Ledger? valueLedger)
     {
-        if (v.InventoryLines.Count == 0) yield break;
-        var split = ItemInvoiceTaxSplit.Of(company, v, valueLedger,
-            GstReportSupport.ReadPostedRateGroups(v).Select(g => (g.Rate, g.Taxable)).ToList());
+        var posted = GstReportSupport.ReadPostedRateGroups(v);
+        if (v.InventoryLines.Count == 0)
+        {
+            var natural = Gstr1.NaturalServiceLegSide(company, v);
+            foreach (var leg in ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock(company, v, posted.Sum(g => g.Taxable)))
+                if (leg.Side == natural) yield return (leg.Ledger, leg.Value);
+            yield break;
+        }
+        var split = ItemInvoiceTaxSplit.Of(company, v, valueLedger, posted.Select(g => (g.Rate, g.Taxable)).ToList());
         foreach (var il in v.InventoryLines)
             if (split.ZeroRated.Contains(il)) yield return (il, il.Value.Amount);
         foreach (var leg in split.ServiceLegs)
@@ -986,28 +1031,32 @@ public sealed record Gstr3b(
     }
 
     /// <summary>
-    /// <b>T2-225</b> — the TAXABLE service legs of a document to an export or SEZ party that posted no forward tax: a
-    /// supply under LUT / bond. Before, only an exempt or nil-rated service leg was ever read, so a consulting sale of
+    /// The TAXABLE service legs that a document which posted no forward tax still has to file. <b>T2-233 (wave 20 qa):</b> a
+    /// ledger declared taxable at 0%, whoever the party is — a 0%-only accounting invoice was in no return at all. Declared 0%
+    /// only: an 18% ledger posted untaxed on the plain grid is not one. <b>T2-225:</b> every taxable service leg of a document
+    /// to an export or SEZ party: a supply under LUT / bond. Before, only an exempt or nil-rated service leg was ever read, so a consulting sale of
     /// 4,444.44 to an SEZ under LUT was in no GSTR-3B box and so in neither GSTR-9 Table 5 nor 5B. Goods so supplied
     /// were already counted (the whole stock value of an untaxed document); this is the service half. Read on the
     /// document's natural value side only, so a deduction (a discount debit on a sale) is never added. Shared with
     /// <c>Gstr1.AccumulateHsn</c>, which files the same legs, so GSTR-9 Table 17 still foots.
     /// </summary>
-    internal static IEnumerable<(Domain.Ledger Ledger, decimal Value)> ZeroRatedUntaxedServiceLegs(Company company, Voucher v)
+    internal static IEnumerable<(Domain.Ledger Ledger, decimal Value)> UntaxedServiceLegs(Company company, Voucher v)
     {
-        if (v.Lines.Any(l => l.Gst is { IsReverseCharge: false })) yield break;   // it posted tax: not "without payment"
-        if (!IsZeroRatedRecipient(company, v)) yield break;
+        if (GstReportSupport.PostedForwardRouting(v) is not null) yield break;   // it posted tax: not "without payment"
+        var zeroRated = IsZeroRatedRecipient(company, v);
+        bool Files(Domain.Ledger ledger) => !Gstr1.IsNonTaxableServiceLedger(company, v, ledger)
+            && (zeroRated || GstReportSupport.IsTaxableAtZero(company, v, null, ledger));
         if (v.InventoryLines.Count == 0)
         {
             var natural = Gstr1.NaturalServiceLegSide(company, v);
             foreach (var (ledger, legValue, side) in Gstr1.ServiceLegs(company, v))
-                if (side == natural && !Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
+                if (side == natural && Files(ledger))
                     yield return (ledger, legValue);
         }
         else
         {
             foreach (var (ledger, legValue) in ItemInvoiceTaxSplit.ServiceLedgerLegs(company, v))
-                if (!Gstr1.IsNonTaxableServiceLedger(company, v, ledger))
+                if (Files(ledger))
                     yield return (ledger, legValue);
         }
     }

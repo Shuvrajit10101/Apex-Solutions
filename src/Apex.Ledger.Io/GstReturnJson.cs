@@ -322,8 +322,8 @@ public static class GstReturnJson
     // ==================================================================================================================
 
     /// <summary>Serialises the <b>GSTR-1</b> outward-supplies return for <c>[from, to]</c> to deterministic offline JSON
-    /// bytes (UTF-8, no BOM). Money is integer paisa (ER-10). Sections: B2B invoices, rate-wise B2C, §34 credit/debit
-    /// notes (Table 9B), advances received/adjusted (Tables 11A/11B) and the HSN summary (Table 12).
+    /// bytes (UTF-8, no BOM). Money is integer paisa (ER-10). Sections: B2B invoices (Table 4A), exports (6A) and SEZ
+    /// supplies (6B) when there are any, rate-wise B2C, §34 credit/debit notes (Table 9B), advances received/adjusted (Tables 11A/11B) and the HSN summary (Table 12).
     ///
     /// <para>🔴 <b>T2-119 (ii) — IT IS FILED FOR ONE REGISTRATION (census 6.23), AND <c>gstin</c> NAMES THAT ONE.</b>
     /// <paramref name="registrationId"/> is threaded into <c>Gstr1.Build</c> so the payload carries that
@@ -349,7 +349,7 @@ public static class GstReturnJson
             Gstin = company.Gst?.FindRegistration(registrationId)?.Gstin ?? company.Gst?.Gstin,
             Fp = FinancialPeriod(to),
             RetPeriod = $"{from:yyyy-MM-dd}/{to:yyyy-MM-dd}",
-            B2B = r.B2B.Select(b => new Gstr1B2BDto
+            B2B = r.Table4A.Select(b => new Gstr1B2BDto
             {
                 Ctin = b.PartyGstin,
                 PartyName = b.PartyName,
@@ -370,6 +370,8 @@ public static class GstReturnJson
                 SamtPaisa = MoneyCodec.ToPaisa(b.Sgst),
                 IamtPaisa = MoneyCodec.ToPaisa(b.Igst),
             }).ToList(),
+            Tbl6A = ZeroRatedRows(r.Table6A),
+            Tbl6B = ZeroRatedRows(r.Table6B),
             Cdnr = r.Table9B.Select(n => new Gstr1CdnrDto
             {
                 Ntty = n.NoteType.ToString(),
@@ -424,6 +426,24 @@ public static class GstReturnJson
         return Serialize(dto);
     }
 
+    /// <summary>T2-239 — the rows of Table 6A or 6B, or <c>null</c> (no key at all) when there are none, so a book without
+    /// such a supply emits the bytes it always did.</summary>
+    private static List<Gstr1ZeroRatedDto>? ZeroRatedRows(IReadOnlyList<Reports.Gstr1ZeroRatedRow> rows) =>
+        rows.Count == 0 ? null : rows.Select(z => new Gstr1ZeroRatedDto
+        {
+            Ctin = z.PartyGstin,
+            PartyName = z.PartyName,
+            Inum = z.InvoiceNumber,
+            Idt = $"{z.InvoiceDate:yyyy-MM-dd}",
+            ValPaisa = MoneyCodec.ToPaisa(z.InvoiceValue),
+            Pos = z.PlaceOfSupplyStateCode,
+            WithPayment = z.WithPayment,
+            RateBasisPoints = z.RateBasisPoints,
+            TxvalPaisa = MoneyCodec.ToPaisa(z.TaxableValue),
+            IamtPaisa = MoneyCodec.ToPaisa(z.Igst),
+            CsamtPaisa = MoneyCodec.ToPaisa(z.Cess),
+        }).ToList();
+
     /// <summary>Serialises the <b>GSTR-3B</b> summary return for <c>[from, to]</c> to deterministic offline JSON bytes
     /// (UTF-8, no BOM). Money is integer paisa (ER-10). Every figure is emitted <b>verbatim from the engine</b> — no
     /// arithmetic is invented here, and a negative net head (a carried-forward credit, DP-9) is emitted as it stands
@@ -450,7 +470,7 @@ public static class GstReturnJson
             Tbl3_1aSamtPaisa = MoneyCodec.ToPaisa(r.Filed31aSgst),
             Tbl3_1aIamtPaisa = MoneyCodec.ToPaisa(r.Filed31aIgst),
             Tbl3_1bTxvalPaisa = MoneyCodec.ToPaisa(r.Filed31bTaxableValue),
-            Tbl3_1bIamtPaisa = MoneyCodec.ToPaisa(r.ZeroRatedIgst),
+            Tbl3_1bIamtPaisa = MoneyCodec.ToPaisa(r.Filed31bIgst),   // T2-239: with the export / SEZ advances
             Tbl3_1cNilExemptNonGstPaisa = MoneyCodec.ToPaisa(r.Filed31cValue),
             Tbl3_1dRcmCamtPaisa = MoneyCodec.ToPaisa(r.RcmOutwardCgst),
             Tbl3_1dRcmSamtPaisa = MoneyCodec.ToPaisa(r.RcmOutwardSgst),
@@ -696,6 +716,23 @@ public static class GstReturnJson
         [JsonPropertyName("iamt_paisa")] public long IamtPaisa { get; init; }
     }
 
+    /// <summary>T2-239 (wave 20 qa) — a row of Table 6A / 6B. The key names are ours, as every key here: the department's own
+    /// payload schema for GSTR-1 is not readable without a developer login (tried 2026-12-24).</summary>
+    private sealed record Gstr1ZeroRatedDto
+    {
+        [JsonPropertyName("ctin")] public string? Ctin { get; init; }
+        [JsonPropertyName("party_name")] public required string PartyName { get; init; }
+        [JsonPropertyName("inum")] public required string Inum { get; init; }
+        [JsonPropertyName("idt")] public required string Idt { get; init; }
+        [JsonPropertyName("val_paisa")] public long ValPaisa { get; init; }
+        [JsonPropertyName("pos")] public string? Pos { get; init; }
+        [JsonPropertyName("with_payment")] public bool WithPayment { get; init; }
+        [JsonPropertyName("rt_bp")] public int RateBasisPoints { get; init; }
+        [JsonPropertyName("txval_paisa")] public long TxvalPaisa { get; init; }
+        [JsonPropertyName("iamt_paisa")] public long IamtPaisa { get; init; }
+        [JsonPropertyName("csamt_paisa")] public long CsamtPaisa { get; init; }
+    }
+
     private sealed record Gstr1CdnrDto
     {
         [JsonPropertyName("ntty")] public required string Ntty { get; init; }
@@ -745,6 +782,10 @@ public static class GstReturnJson
         [JsonPropertyName("ret_period")] public required string RetPeriod { get; init; }
         [JsonPropertyName("b2b")] public required IReadOnlyList<Gstr1B2BDto> B2B { get; init; }
         [JsonPropertyName("b2cs")] public required IReadOnlyList<Gstr1B2CsDto> B2Cs { get; init; }
+        [JsonPropertyName("tbl6a_exports"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<Gstr1ZeroRatedDto>? Tbl6A { get; init; }
+        [JsonPropertyName("tbl6b_sez"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public IReadOnlyList<Gstr1ZeroRatedDto>? Tbl6B { get; init; }
         [JsonPropertyName("cdnr")] public required IReadOnlyList<Gstr1CdnrDto> Cdnr { get; init; }
         [JsonPropertyName("at")] public required IReadOnlyList<Gstr1AdvanceDto> At { get; init; }
         [JsonPropertyName("atadj")] public required IReadOnlyList<Gstr1AdvanceDto> Atadj { get; init; }

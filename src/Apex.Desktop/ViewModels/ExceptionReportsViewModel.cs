@@ -16,19 +16,12 @@ namespace Apex.Desktop.ViewModels;
 /// appears"</i>. <c>Ctrl+J</c> was verified unbound in this application before it was taken (zero <c>Key.J</c> arms
 /// in the window's tunnel handler), so the vendor's own chord was free.</para>
 ///
-/// <para><b>🔴 WHAT THIS PANEL DELIBERATELY DOES NOT CARRY.</b> Three things, each named rather than half-built:
-/// <list type="number">
-///   <item><b>The bulk delete.</b> The vendor's pane continues Spacebar-to-select &gt; <c>Alt+D</c> &gt; <c>Y</c>.
-///     Single-master <c>Alt+D</c> already exists on this screen; a bulk delete over a filtered set is its own
-///     slice with its own referential-integrity surface (<c>MasterDeletionRules.GuardedForeignKeyColumns</c>).
-///     <b>In this wave the pane is a VIEW.</b></item>
-///   <item><b>The stock-item arm.</b> "Delete Unused Stock Items at once" is on the same vendor page, but this
-///     application has no stock-item list screen to host it — see the remarks on <see cref="UnusedMasters"/>.</item>
-///   <item><b>A third "Ledgers already used" view.</b> The vendor sentence <i>"If you want to view Ledgers Already
-///     used in transactions, then press Ctrl+J"</i> can be read as a toggle back to the full tree or as a third,
-///     complementary list. The page does not disambiguate it and nothing else retrievable does, so this panel
-///     offers only the two views it can source and does not invent the third.</item>
-/// </list></para>
+/// <para><b>What follows it (wave 20 qd).</b> The vendor's pane goes on Spacebar-to-select &gt; <c>Alt+D</c> &gt;
+/// <c>Y</c>; those keys act on the filtered chart itself, not here. The same panel serves whichever master the chart
+/// lists (F10): ledgers, groups or stock items.</para>
+///
+/// <para><b>🔴 WHAT THIS PANEL DELIBERATELY DOES NOT CARRY.</b> The page also puts <i>E-mail Validations</i> and
+/// <i>Update Party GSTIN</i> under this chord; neither is an unused-master view and neither is built here.</para>
 /// </summary>
 public sealed partial class ExceptionReportsViewModel : ViewModelBase
 {
@@ -40,10 +33,29 @@ public sealed partial class ExceptionReportsViewModel : ViewModelBase
     /// <summary>The screen this panel filters, for the heading line beneath the title.</summary>
     public string ScreenTitle => _chart.Title;
 
-    /// <summary>Radio: show every group and ledger — the screen's normal state.</summary>
+    /// <summary>The "everything" radio's caption, naming the masters the chart lists.</summary>
+    public string AllCaption => _chart.MasterKind switch
+    {
+        ChartMasterKind.StockItems => "All stock groups and items",
+        ChartMasterKind.Groups => "All groups",
+        _ => "All groups and ledgers",
+    };
+
+    /// <summary>What "unused" means for the masters the chart lists.</summary>
+    public string Explanation => _chart.MasterKind switch
+    {
+        ChartMasterKind.StockItems => "An unused stock item is one no entry has ever moved, ordered or counted, with "
+            + "no opening balance, that no other master names. The books are unchanged.",
+        ChartMasterKind.Groups => "An unused group is one nothing is filed under and no other master names. The books "
+            + "are unchanged.",
+        _ => "An unused ledger is one no voucher has ever been posted against and no other master names. The books "
+            + "are unchanged.",
+    };
+
+    /// <summary>Radio: show every master the chart lists — the screen's normal state.</summary>
     [ObservableProperty] private bool _isAllMasters;
 
-    /// <summary>Radio: show only ledgers with no recorded transactions — the vendor's "Show Unused".</summary>
+    /// <summary>Radio: show only the unused masters — the vendor's "Show Unused".</summary>
     [ObservableProperty] private bool _isShowUnused;
 
     /// <summary>A short status line shown after applying (feedback that the tree re-projected).</summary>
@@ -68,6 +80,9 @@ public sealed partial class ExceptionReportsViewModel : ViewModelBase
         if (value) IsShowUnused = false;
     }
 
+    /// <summary>Up / Down — moves to the other of the two views, so the choice needs no pointer and no Tab.</summary>
+    public void Step() => (IsShowUnused, IsAllMasters) = (!IsShowUnused, IsShowUnused);
+
     /// <summary>
     /// Applies the chosen view to the live Chart of Accounts and re-projects it. Nothing is stored and no master is
     /// edited — "unused" is derived from the vouchers on every rebuild (see <see cref="UnusedMasters"/>), so this
@@ -78,8 +93,8 @@ public sealed partial class ExceptionReportsViewModel : ViewModelBase
         _chart.ShowUnusedOnly = IsShowUnused;
 
         Status = IsShowUnused
-            ? $"Showing {_chart.UnusedLedgerCount} unused ledger(s) — no transaction has been posted against them."
-            : "Showing every group and ledger.";
+            ? $"Showing {_chart.UnusedCount} unused {_chart.PluralNoun}."
+            : $"Showing all {_chart.PluralNoun}.";
 
         OnPropertyChanged(nameof(ScreenTitle));
     }

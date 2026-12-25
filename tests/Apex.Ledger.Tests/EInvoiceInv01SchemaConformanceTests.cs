@@ -1425,49 +1425,75 @@ public sealed class EInvoiceInv01SchemaConformanceTests
         Assert.Equal(ItemTaxable, payload.GetProperty("ValDtls").GetProperty("AssVal").GetDecimal());
     }
 
+    // ------------------------------------------------------------ T2-236: the buyer's State (wave 20 qc)
+
     /// <summary>
-    /// <b>PINNED GAP (W0-15 review) — <c>BuyerDtls.Pos</c>/<c>Stcd</c> still come from the RAW s.10(1)(ca) ladder,
-    /// so one voucher can now carry three places of supply.</b>
-    ///
-    /// <para>W0-15 replaced <c>partyGst?.StateCode ?? homeStateCode</c> with the reconciled
-    /// <c>GstReportSupport.IssuedPlaceOfSupply</c> on the print path and in GSTR-1, and deliberately did not touch
-    /// <c>EInvoiceJson.BuyerBlock</c>'s domestic limb. Its stated reason — that reconciling "could emit a triple the
-    /// IRP rejects" — is backwards on this shape: <b>NOT reconciling produces one.</b> Clear an IGST-bearing invoice's
-    /// party State and this payload declares <c>Pos = Stcd = "27"</c>, the SUPPLIER's own State, beside a recipient
-    /// GSTIN beginning "24" — breaching "Validations" rule 17 (<i>"First two digits of the Supplier / Recipient GSTIN
-    /// should match with the state code passed…"</i>) and rule 24 (supplier state == POS decides intra-state, on a
-    /// payload carrying IGST) at once — while the printed invoice states nothing and GSTR-1 files nothing.</para>
-    ///
-    /// <para><b>Why it is pinned rather than fixed.</b> Minting an INV-01 payload is a WRITE path, the same class as
-    /// <c>EWayBillService.PrepareRecord</c>, which W0-15 also flagged and pinned; and the reconciled answer for this
-    /// shape is <c>null</c>, which <c>Pos</c>/<c>Stcd</c> may not be — both are in <c>BuyerDtls</c>'s
-    /// <c>required</c> list. What a statutory payload should emit for an unreconstructable place of supply needs its
-    /// own R7 grounding and its own slice. <b>This test states today's output so it cannot change silently:</b> the day
-    /// the payload starts reconciling, this fails and the gap is closed deliberately.</para>
+    /// <b>T2-236 — a buyer with a GSTIN and no recorded State is stated in its GSTIN's State.</b> Replaces
+    /// <c>PINNED_GAP_the_inv01_buyer_block_still_derives_its_pos_from_the_raw_ladder</c>, which recorded the shipped gap:
+    /// this block stated "27", the SUPPLIER's State, beside a GSTIN beginning "24" on a document bearing IGST. NIC,
+    /// einv-apisandbox.nic.in/version1.03/generate-irn.html, "Validations in e-Invoicing System" (read by content
+    /// 2026-12-24): "First two digits of the Supplier / Recipient GSTIN should match with the state code passed in the
+    /// Supplier / Recipient details" and "if the State code of Supplier and POS is same, then it is intra-state, otherwise
+    /// it is inter-state". The payload's bytes are those of the same invoice with the State recorded.
     /// </summary>
-    [Fact]
-    public void PINNED_GAP_the_inv01_buyer_block_still_derives_its_pos_from_the_raw_ladder()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void The_inv01_buyer_state_is_the_state_of_its_gstin_when_none_is_recorded(string? recorded)
     {
         var f = Build();
+        var stated = EInvoiceJson.BuildInv01(f.Company, f.InterStateSale);
 
-        // Control — undrifted, the payload names the recipient's own State (rule 24's inter-state shape).
-        var before = Inv01(f.Company, f.InterStateSale).GetProperty("BuyerDtls");
-        Assert.Equal("24", before.GetProperty("Pos").GetString());
-        Assert.Equal("24", before.GetProperty("Stcd").GetString());
+        f.Company.Ledgers.Single(l => l.Name == "Gujarat Customer").PartyGst!.StateCode = recorded;
 
-        // The party's State is cleared on the live master — permitted, and the exact W0-15 fixture.
-        var gujarat = f.Company.Ledgers.Single(l => l.Name == "Gujarat Customer");
-        gujarat.PartyGst!.StateCode = null;
+        var buyer = Inv01(f.Company, f.InterStateSale).GetProperty("BuyerDtls");
+        Assert.Equal("24", buyer.GetProperty("Pos").GetString());
+        Assert.Equal("24", buyer.GetProperty("Stcd").GetString());
+        Assert.Equal(GstinGujarat, buyer.GetProperty("Gstin").GetString());
+        Assert.Equal(stated, EInvoiceJson.BuildInv01(f.Company, f.InterStateSale));
+    }
 
-        // The printed document and the filed return both now say NOTHING for this voucher …
-        Assert.Null(GstReportSupport.IssuedPlaceOfSupply(f.Company, f.InterStateSale));
-        Assert.Null(Assert.Single(Gstr1.Build(f.Company, FyStart, SaleDate.AddDays(30)).B2B,
-            r => r.PartyGstin == GstinGujarat).PlaceOfSupplyStateCode);
+    /// <summary>The routing is judged from the registration that issued the document: IGST charged by a Gujarat branch to a
+    /// buyer in the head office's State is right, and must not be refused as a sale within the head office's State.</summary>
+    [Fact]
+    public void An_inv01_issued_by_another_registration_is_judged_from_that_registrations_state()
+    {
+        var f = Build();
+        var branch = new GstRegistration(Guid.NewGuid(), "Gujarat Branch", "24",
+            "24AAPFU0939F1Z" + Gstin.ComputeCheckDigit("24AAPFU0939F1Z0"), GstRegistrationType.Regular, FyStart);
+        f.Company.Gst!.AddRegistration(branch);
+        f.InterStateSale.GstRegistrationId = branch.Id;
+        var party = f.Company.Ledgers.Single(l => l.Name == "Gujarat Customer").PartyGst!;
+        party.Gstin = GstinHome;
+        party.StateCode = null;
 
-        // … and the INV-01 payload says "27", the supplier's own State, beside a recipient GSTIN beginning "24".
-        var after = Inv01(f.Company, f.InterStateSale).GetProperty("BuyerDtls");
-        Assert.Equal("27", after.GetProperty("Pos").GetString());     // ← THE GAP
-        Assert.Equal("27", after.GetProperty("Stcd").GetString());    // ← rule 17: GSTIN prefix "24" vs "27"
-        Assert.Equal(GstinGujarat, after.GetProperty("Gstin").GetString());
+        var root = Inv01(f.Company, f.InterStateSale);
+        Assert.Equal("24", root.GetProperty("SellerDtls").GetProperty("Stcd").GetString());
+        Assert.Equal("27", root.GetProperty("BuyerDtls").GetProperty("Stcd").GetString());
+    }
+
+    /// <summary>
+    /// <b>T2-236 — a document the State contradicts is refused by name, not filed.</b> Row 1: IGST was charged and the
+    /// buyer's GSTIN and State now say the supplier's own State. Row 2: the recorded State is not the State of the GSTIN.
+    /// Row 3: the GSTIN begins with no State code. Before, each was emitted as a payload the portal rejects.
+    /// </summary>
+    [Theory]
+    [InlineData(GstinHome, "27", "IGST was charged", "the same State as the supplier")]
+    [InlineData(GstinHome, null, "IGST was charged", "the same State as the supplier")]
+    [InlineData(GstinGujarat, "29", "Karnataka (29)", "belongs to Gujarat (24)")]
+    [InlineData("00AAPFU0939F1ZV", null, "does not begin with a State code", "Correct the GSTIN")]
+    public void An_inv01_whose_buyer_state_the_document_contradicts_is_refused_by_name(
+        string gstin, string? state, string reason, string more)
+    {
+        var f = Build();
+        var party = f.Company.Ledgers.Single(l => l.Name == "Gujarat Customer").PartyGst!;
+        party.Gstin = gstin;
+        party.StateCode = state;
+
+        var ex = Assert.Throws<InvalidOperationException>(() => EInvoiceJson.BuildInv01(f.Company, f.InterStateSale));
+        Assert.Contains("'Gujarat Customer'", ex.Message);
+        Assert.Contains(f.Company.FormatVoucherNumber(f.InterStateSale), ex.Message);
+        Assert.Contains(reason, ex.Message);
+        Assert.Contains(more, ex.Message);
     }
 }

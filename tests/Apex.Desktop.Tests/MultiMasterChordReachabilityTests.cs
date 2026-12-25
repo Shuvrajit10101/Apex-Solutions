@@ -407,9 +407,12 @@ public sealed class MultiMasterChordReachabilityTests
             // Amount is a read-only computed TextBlock, never a fourth box.
             Assert.Contains(cells.OfType<TextBlock>(), t => t.IsVisible && t.Width == 110d);
 
-            // 🔴 The ledger-only Dr/Cr cell must be present in the template and HIDDEN here.
-            var side = cells.OfType<CheckBox>().Single();
-            Assert.False(side.IsVisible, "a stock item has no opening BALANCE, so Dr/Cr must not be offered.");
+            // 🔴 The ledger-only Dr/Cr cell and the cost-category grid's two flags (wave 20 qd) must be present in the
+            // template and HIDDEN here.
+            var ticks = cells.OfType<CheckBox>().ToList();
+            Assert.Single(ticks, t => Equals(t.Content, "Cr"));
+            Assert.All(ticks, t => Assert.False(t.IsVisible,
+                "a stock item has no opening BALANCE and no allocation flag, so neither may be offered."));
         }
         finally { Close(window, tempDir); }
     }

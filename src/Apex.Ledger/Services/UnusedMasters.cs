@@ -36,22 +36,28 @@ namespace Apex.Ledger.Services;
 /// <para><b>Predefined and reserved ledgers ARE reported unused when nothing names them</b>, even though
 /// <see cref="MasterDeletionRules.EnsureLedgerDeletable"/> refuses them outright. That is not an inconsistency:
 /// this predicate answers "has it been used", not "may it be deleted". Cash is genuinely unused in a book that has
-/// never touched it, and hiding it would misreport the book. The delete verb keeps its own guard; in this wave the
-/// Unused pane is a VIEW and deletes nothing.</para>
+/// never touched it, and hiding it would misreport the book. The delete verb keeps its own guard: the pane's Alt+D
+/// refuses such a master by name (wave 20 qd).</para>
 ///
-/// <para><b>Deliberately NOT here: stock items.</b> The vendor page documents "Delete Unused Stock Items at once"
-/// beside the ledger arm, and the same complement would be trivial to write against
-/// <see cref="MasterDeletionRules.EnsureStockItemDeletable"/>'s counters. It is absent because this application has
-/// <b>no stock-item list screen</b> to host it — <c>ChartOfAccountsViewModel</c> is accounts-only (it walks
-/// <c>Groups</c> and <c>Ledgers</c> and nothing else), and <c>StockItemMasterViewModel</c> is a create/alter form,
-/// not a browsable tree. A predicate with no screen to display it is exactly the dead capability this project has
-/// filed twice already (<c>CostReports.BuildLedgerBreakup</c>, <c>MultiAccountPrintViewModel</c>). The stock-item
-/// arm needs a stock-item list screen FIRST; it is named debt, not an oversight.</para>
+/// <para><b>Stock items and groups (wave 20 qd).</b> The same vendor page opens the section with <i>"identify the
+/// masters, such as ledgers, groups, and stock items, that are no longer in use, and delete them"</i>, and
+/// <c>/stock-items-faq/</c> gives the stock-item route: <i>"Open Chart of Accounts &gt; Stock Items. Press Ctrl+J
+/// (Exceptions Report), and select Show Unused. Press F2 (Period) to set the period for which you want to view the
+/// unused stock items."</i> (both read by content 2026-12-24). Each predicate is the exact complement of the counters
+/// its own delete guard uses. The period narrows only the DATED entries of the LIST; the delete guard takes no
+/// period, so an item with entries outside it is still refused by name (docs/invented-vs-cloned.md IV-650).</para>
 /// </summary>
 public static class UnusedMasters
 {
     /// <summary>The heading the filtered pane carries — the vendor's own caption, verbatim.</summary>
     public const string UnusedLedgersCaption = "List of Ledgers (Unused)";
+
+    /// <summary>The stock-item pane's heading. OURS, in the shape of the ledger caption: the vendor names the
+    /// ledger pane and is silent on this one's.</summary>
+    public const string UnusedStockItemsCaption = "List of Stock Items (Unused)";
+
+    /// <summary>The group pane's heading. OURS, for the same reason.</summary>
+    public const string UnusedGroupsCaption = "List of Groups (Unused)";
 
     /// <summary>
     /// True when nothing in <paramref name="company"/> names <paramref name="ledger"/>: no voucher has been posted
@@ -66,4 +72,17 @@ public static class UnusedMasters
         return MasterDeletionRules.CountLedgerTransactions(company, ledger) == 0
             && !MasterDeletionRules.IsLedgerNamedByAnotherMaster(company, ledger);
     }
+
+    /// <summary>True when nothing is filed under <paramref name="group"/> and no other master names it.</summary>
+    public static bool IsGroupUnused(Company company, Group group) => !MasterDeletionRules.IsGroupInUse(company, group);
+
+    /// <summary>
+    /// True when no entry and no other master names <paramref name="item"/>. With a period, entries dated outside
+    /// [<paramref name="from"/>, <paramref name="to"/>] are ignored; opening balances and other masters are undated
+    /// and always count.
+    /// </summary>
+    public static bool IsStockItemUnused(
+        Company company, StockItem item, DateOnly? from = null, DateOnly? to = null) =>
+        !MasterDeletionRules.IsStockItemInUse(
+            company, item, d => (from is not { } f || d >= f) && (to is not { } t || d <= t));
 }

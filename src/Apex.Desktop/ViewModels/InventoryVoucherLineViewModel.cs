@@ -53,6 +53,10 @@ public sealed record TrackingNumberChoice(string Label, string? Number)
     /// <summary>True for the vendor's <b>New Number</b> entry, which clears the box for the operator to
     /// type rather than writing a number of its own.</summary>
     public bool IsNewNumber => Number is null;
+
+    /// <summary>The painted label, which is what typing in the picker searches (T2-241's class: a record's own
+    /// <c>ToString</c> starts with the type name).</summary>
+    public override string ToString() => Label;
 }
 
 /// <summary>

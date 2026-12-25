@@ -2085,7 +2085,7 @@ vendor's **SIX** families"* — has **no source behind the number six**. A regis
 | **What the families actually are, each on its own page** | **Ledgers**, **Groups**, **Stock Items**, **Employees** (Chart of Accounts page) · **Godowns** (`inventory-storage-using-godowns-locations-tally/`) · **Cost Centres** *and* **Cost Categories** (`cost-centre-or-profit-centre-tally/`) · **Stock Items** again, by screen name (`stock-items-faq/`). That is **at least seven named across pages, plus "and so on"** — not six. |
 | **How it got in** | Row 2.12's evidence sentence has been corrected once already (§1.3 item 19 struck a `Multi Ledger`/`MultiLedger` grep that targeted a Tally.ERP 9 name). The "six" appears to have been written in the same pass and was never sourced. It is the same shape as row **2.5**, where the census measured us against `{Automatic, Manual, None}` while the vendor's set was four — *"the TARGET LIST was wrong, so the gap could not have been closed by building to it."* |
 | **What was built instead** | Five families — Ledger, Group, **Stock Item**, **Godown**, **Cost Centre** — each with its own citation on `MultiMasterKind`, and **no test anywhere pins a family COUNT**. Pinning six would enshrine an uncited number as fidelity, which is precisely what cost row 3.5 its promotion (`IV-74`). |
-| **🔴 Deliberately NOT built, and why** | **Employees** and **Employee Groups** are vendor-attested and are **out of scope by user rulings 29+30** (Area 7, payroll). **Cost Categories** are attested on the cost-centre page and were left for a later slice rather than half-built. **`Delete Multiple Unused Masters`** is a THIRD Multi Masters verb, discovered as a heading on the Chart of Accounts page during this slice — it has **no census row at all** and is owed one. |
+| **🔴 Deliberately NOT built, and why** | **Employees** and **Employee Groups** are vendor-attested and are **out of scope by user rulings 29+30** (Area 7, payroll). **Cost Categories** are attested on the cost-centre page and were left for a later slice rather than half-built (built in wave 20; that page no longer attests them, see `IV-648`, `IV-649`). **`Delete Multiple Unused Masters`** is a THIRD Multi Masters verb, discovered as a heading on the Chart of Accounts page during this slice — it has **no census row at all** and is owed one. |
 | **Fix** | Correct row 2.12's cell to drop "of the vendor's six" and state the attested families with their URLs. **A12's call, not the build track's** — the build track proposes. |
 
 ---
@@ -5766,6 +5766,92 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Nothing for: (4) the **Rule 39** ISD-credit-note row (always nil; nothing records one); (5) Ctrl+J's **stored lists** of vouchers accepted as valid / conflicts ignored, and including or excluding a voucher by hand (needs a stored per-voucher flag; v75 was spent on the party type and import flag); (6) an Alt+J **liability** adjustment. Row 6.12 therefore does not close this wave. |
 | **Tests** | n/a (record). |
 
+## 2BJ. ADDED 2026-12-24 — WAVE 20 TRACK `qa`: A 0% SERVICE ON AN INVOICE WITHOUT STOCK (T2-233), GSTR-1 TABLES 6A AND 6B, THE NIL FIGURE AND ZERO-RATED ADVANCES (T2-239) (census 6.8, 6.9, 6.12, 6.21; IV-618..IV-627)
+
+> **This track's block is IV-618..IV-627; IV-618..IV-625 are used, IV-626 and IV-627 are left free.** No schema change
+> (main stays at v76). Builders propose, A12 grades: no census state token is moved here.
+>
+> **Ground, opened BY CONTENT 2026-12-24.** Official form: FORM GSTR-1 [See rule 59(1)], CBIC *CGST Rules 2017 Part B
+> forms* (`cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-B-Forms.pdf`, pp. 101-108): Table 4 *"Taxable outward supplies
+> made to registered persons (including UIN-holders) other than supplies covered by Table 6"*; Table 6 *"Zero rated supplies
+> and Deemed Exports"*, *"6A. Exports"*, *"6B. Supplies made to SEZ unit or SEZ Developer"*, *"6C. Deemed exports"*, with
+> the columns GSTIN of recipient, invoice no. / date / value, shipping bill no. / date, and rate / taxable value / amount;
+> Instruction 8 *"if the shipping bill details are not available, Table 6 will still accept the information"*; Instruction 10
+> *"In case of export transactions, GSTIN of recipient will not be there. Hence it will remain blank."*; Instruction 11
+> *"Export transactions effected without payment of IGST (under Bond/ Letter of Undertaking (LUT)) needs to be reported under 0
+> tax amount heading in Table 6A and 6B."* FORM GSTR-3B Table 3.1 (same document, p. 146) as quoted in §2BF.
+> Portal manual: `tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm`: tiles *"4A, 4B,
+> 4C, 6B, 6C – B2B Invoices"* and *"6A – Export Invoices"*; the recipient-wise summary covers *"B2B tables 4A, 4B, 6B, 6C &
+> 9B of GSTR-1/IFF"*. Vendor: `help.tallysolutions.com/gstr-1-report-in-tallyprime/` (last updated November 24, 2026):
+> *"Exports Invoices – 6A"* takes *"Exports Taxable, Exports – LUT/Bond, Exports Exempt"*, and its B2B section is titled
+> *"B2B Invoices – 4A, 4B, 4C, 6B, 6C"*. `help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/` (last updated
+> November 22, 2026; checked in the raw page): 3.1(b) lists *"Advance Receipts for Exports/SEZ sales"*, *"Sale against
+> Advance Receipts for Exports/SEZ sales"* and *"Cancellation of Advance Receipts for Exports/SEZ sales"*.
+
+### IV-618 · **A service taxable at 0% on an invoice without stock is a nil-rated supply** (wave 20, track qa; T2-233)
+
+| | |
+|---|---|
+| **Severity** | **HIGH before (a filed figure). Class: cloned (the form's nil-rated box). Area: GST.** |
+| **What we ship** | On the accounting invoice (and a plain sale) with no stock, a leg declared taxable at 0% takes no share of the posted tax and is filed at rate 0 in Table 12, in GSTR-1's nil figure, in GSTR-3B 3.1(c) and so in GSTR-9 Table 5 — beside a taxed leg, beside two taxed rates, or alone. One list feeds both returns: `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` for a document that posted tax, `Gstr3b.UntaxedServiceLegs` (was `ZeroRatedUntaxedServiceLegs`) for one that did not. Keyed on the real window, consulting 1,000.01 at 18% with freight 77.77 at 0%: SAC 996511 reads 77.77 with no tax (was CGST / SGST 6.49 each), 998313 reads 90.00 each (was 83.51), 3.1(c) and the nil figure 77.77 (were 0.00), Table 17 = Tables 4 + 5 = 1,077.78 / 180.00, GSTR-9C 5R 0.00 (was 77.77). A 0%-only invoice of 33.33, in no return before, is in all of them. Beside two taxed rates the 0% leg had no Table 12 row at all. **Same rule, same fix:** a 0% service beside 0% goods on an item invoice that posted no tax; and GSTR-9 Table 18 for a 0% service bought beside a taxed one. |
+| **Tests** | `Gstr1ZeroRatedTablesReloadTests` (`A_zero_percent_service_keyed_on_an_accounting_invoice_is_nil_rated_beside_a_taxed_one_and_alone` by real keys; `Beside_two_taxed_rates_…`, `A_credit_note_nets_the_zero_percent_service_down`, `A_zero_percent_service_beside_zero_percent_goods_is_filed_too`, `A_zero_percent_service_bought_takes_no_tax_in_table_18`). Mutations M1, M2, M3, M6 redden. |
+
+### IV-619 · **Which 0% counts: declared, not "no tax was posted"** (wave 20, track qa; T2-233)
+
+| | |
+|---|---|
+| **Severity** | **Record. Class: ours. Area: GST.** |
+| **What we ship** | (1) The rate walk must answer *taxable at 0%* (`GstReportSupport.IsTaxableAtZero`): the ledger's own rate, or its group's when the ledger's is blank. An 18% ledger posted untaxed on the plain grid is still in no table (as before). (2) A ledger **set** to 0% after it was taxed is not moved: when the legs that are not at 0% leave a gap to the posted taxable value, the 0% legs that make up exactly that gap bore the tax and keep it. (3) A 0% ledger on the side that reduces the document (a debit on a sale) is a deduction: it takes no tax and is added nowhere, as a taxed item invoice already treats one. **Residual:** such a debit on an income ledger still moves the books, so GSTR-9C 5R shows it; and an **exempt** ledger on the reducing side is still read as an addition (T1-79 sweep, unchanged). The opposite edit is not covered either (review, 2026-12-24): a ledger at 0% when posted and **given a rate afterwards** is no longer declared at 0%, so consulting 1,000.01 at 18% with freight 77.77 files the freight with CGST / SGST 6.49 each again, a 0%-only invoice of 33.33 leaves every return, and GSTR-9C 5R reads 111.10. |
+| **Tests** | `An_eighteen_percent_ledger_posted_untaxed_is_not_admitted`, `A_rate_declared_at_zero_by_the_group_counts_as_declared`, `A_ledger_set_to_zero_after_posting_keeps_the_tax_it_bore`, `A_zero_percent_ledger_debited_on_a_sale_is_never_added`. Mutations M4, M5, M22, M23 redden. |
+
+### IV-620 · **GSTR-1 Table 6A (exports) and Table 6B (SEZ)** (wave 20, track qa; T2-239, closes `IV-584` (1))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (an SEZ invoice was filed in B2B and an export on payment in the B2C consolidation). Class: tables cloned from the form; the recipient test is ours (IV-580). Area: GST.** |
+| **What we ship** | `Gstr1.Table6A` / `Table6B`: one row for each rate of each invoice (party, GSTIN — blank on an export —, number, date, invoice value, place of supply, with or without payment, rate, taxable value, IGST, cess), and a row at rate 0 for whatever on it bore no tax (LUT / bond, exempt, nil rated). In the emitted JSON, on the GSTR-1 screen (headed *with payment of tax* / *without payment of tax*) and in the offline preview. `b2b` and the screen's B2B section are now Table 4A (`Gstr1.Table4A`); exports leave `b2cs`. An SEZ sale charged CGST / SGST stays in 4A. **Divergence, ours:** the vendor and the portal tile show 6B inside *B2B Invoices*; we show it apart, as the form does. `Gstr1.B2B` itself still holds the SEZ invoices on payment, because the IFF and Table 9A read it and both cover 6B. **Not built:** 6C (deemed exports, still in 4A); the shipping bill (nothing in the book records one, so none is stated). |
+| **Tests** | `Exports_are_filed_in_6A_and_SEZ_supplies_in_6B_and_the_nil_figure_is_3_1c`, `The_GSTR1_screen_shows_6A_and_6B` (by keys), `An_SEZ_sale_charged_CGST_and_SGST_stays_in_4A`, `Table_6B_and_the_nil_figure_are_scoped_to_the_registration`, `The_offline_preview_states_table_6`; `SezRoutingAndBranchExceptionTests` (its b2b assertion moved to 6B). Mutations M8, M9, M24, M25 redden. |
+
+### IV-621 · **GSTR-1's nil figure equals GSTR-3B 3.1(c); a note under LUT states its value** (wave 20, track qa; T2-239)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the two returns' nil figures differed by every zero-rated supply without payment). Class: cloned; the 9B treatment is ours. Area: GST.** |
+| **What we ship** | `Gstr1.ExemptNilNonGstValue` no longer holds the untaxed value of an export or SEZ supply (it is in Table 6), so it is `Gstr3b.Filed31cValue`. Measured on the test book: 300.03 in both (GSTR-1 read 5,644.47). Because a credit note against such a supply no longer nets the nil figure, its value is stated on its own row of the notes section: a linked note under LUT read 0.00 there, an unlinked one was not listed. So 6A + 6B + those notes = 3.1(b), and the detail sections still sum to the header's IGST. Table 12 is unchanged. |
+| **Tests** | The first test of IV-620; `Gstr3bZeroRatedNotesReviewTests.An_untaxed_linked_credit_note_against_an_SEZ_supply_under_LUT_nets_3_1b_not_3_1c` (the GSTR-1 line it had left out on purpose is asserted now). Mutations M7, M10, M11, M20, M21 redden. |
+
+### IV-622 · **An advance for an export or SEZ supply is in 3.1(b)** (wave 20, track qa; T2-239, closes `IV-584` (5))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the right tax in the wrong row). Class: cloned row; the test is ours. Area: GST.** |
+| **What we ship** | `Gstr3b.ZeroRatedAdvanceValue` / `ZeroRatedAdvanceIgst`, a part of the net advances, move from 3.1(a) to 3.1(b) (value and IGST; new `Filed31bIgst`). The tax Table 3.1 charges in all is unchanged, so GSTR-9 Table 9 still equals the year's GSTR-3B, and Tables 11A / 11B are unchanged. **The test:** the advance is IGST and its place of supply is overseas (96 / 99), or the customer credited on the receipt is an export or SEZ party. A receipt keyed on the plain grid records no party on the voucher, so the customer is read off its credit lines. The adjustment and the refund follow the receipt, so all three net in one box. **Residual:** an SEZ advance credited to a general *advance from customers* ledger names no party anywhere, so it stays in 3.1(a); an advance on which no tax was charged (a supply under LUT) is in neither 11A nor 3.1, as before. |
+| **Tests** | `An_advance_for_an_export_or_SEZ_supply_is_filed_in_3_1b` (five receipts keyed on the real window; JSON month by month; the GSTR-3B screen by keys). Mutations M12..M18, M26 redden. |
+
+### IV-623 · **The new JSON keys are ours** (wave 20, track qa; census 6.10)
+
+| | |
+|---|---|
+| **Severity** | **Record. Class: ours. Area: GST.** |
+| **What we ship** | `tbl6a_exports` and `tbl6b_sez`, absent when empty. The department's own payload schema for GSTR-1 could not be read: `developer.gst.gov.in/apiportal/taxpayer/returns` and `www.gst.gov.in/download/returns` answered *"Request Rejected"* on 2026-12-24, so no portal key is claimed and the file keeps its `schemaStatus` flag. **Bytes:** a book without a 0% service, an export or an SEZ party emits the same GSTR-1, GSTR-3B and GSTR-9 as the base commit `8fe8dc6e` (hashes taken on that commit's `src`). `OneRegistrationFiledOutputTests` holds two exports, so its GSTR-1 hash moved (261511667D8F71B0 → 009935852006515F); the two files were diffed and only the two exports' lines moved. |
+| **Tests** | `A_book_without_the_shapes_emits_the_same_bytes_as_the_base_commit`, `Every_filed_document_of_a_one_registration_book_is_byte_identical_to_the_base_commit`. |
+
+### IV-624 · **The annual computation names a 0% line "Nil rated supplies"** (wave 20, track qa; closes `IV-584` (2))
+
+| | |
+|---|---|
+| **Severity** | **LOW before (the right total under the wrong name). Class: cloned label. Area: GST.** |
+| **What we ship** | `ExemptValuesByCategory` labels the 0% legs of IV-618 and the 0% goods of IV-579 *Nil rated supplies*; they fell to *Other supplies with no tax charged (not declared exempt)*. |
+| **Tests** | The keyed test of IV-618. Mutations M19, M27 redden. |
+
+### IV-625 · **Found by this track and not changed** (wave 20, track qa)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM ((1), (2)) to LOW. Class: known gaps. Area: GST.** |
+| **What we ship** | (1) **INV-01 has the T2-233 defect.** On an accounting invoice, `EInvoiceJson.ServiceLegsByRate` puts a 0% service ledger in the one posted rate group. Measured on consulting 1,000.01 at 18% with freight 77.77 at 0% to a Surat buyer: the payload states 998313 at `AssAmt` 927.85 / IGST 167.01 and 996511 at 72.16, `GstRt` 18, IGST 12.99, and `TotInvVal` 1,180.01 against a posted party debit of 1,257.78. Pre-existing; `EInvoiceJson.cs` is track qc's file this wave. `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` gives the legs to leave out. (2) The IFF lists only invoices that posted tax, so an SEZ supply under LUT, which 6B now carries and the portal's IFF covers, is not on it (`GstQrmp.BuildIff`, track qc's file); Table 9A is short of the same invoices and of every export. (3) 6C is not built and no shipping bill is recorded (IV-620). (4) 3.1(e) non-GST is still inside 3.1(c). |
+| **Tests** | n/a (record). |
+
 ## 2BI. ADDED 2026-12-22 — WAVE 19 TRACK `pd`: RULE 39 ISD CREDIT NOTE, THE STORED Ctrl+J LISTS, THE Alt+J LIABILITY ADJUSTMENT (census 6.12; T2-212 (4)(5)(6); schema v76), T2-230 (2)(4)(6) (IV-608..IV-617)
 
 > **This track's block is IV-608..IV-617.** Schema **v76** (`vouchers.gst_annual_override`). Vendor page for every row
@@ -5897,7 +5983,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM before (a filed omission: a 4,444.44 consulting sale to an SEZ under LUT was in no box, GSTR-9 5B / 5N omitted it and 9C 5R showed it). Class: row cloned; the recipient test is ours. Area: GST.** |
-| **What we ship** | A document is zero-rated when its party's State is overseas (96 / 99) or its party is registered **Regular** and typed **SEZ** — the two tests the annual computation's export and SEZ rows already use. *With payment* = such a document that posted IGST: its taxable value and IGST move from 3.1(a) to 3.1(b). *Without payment* = every untaxed value of such a document (goods under LUT, an exempt or nil line, and now a **taxable service leg that posted no tax**): it moves from 3.1(c) to 3.1(b). The new service leg (`Gstr3b.ZeroRatedUntaxedServiceLegs`, read on the document's natural value side) also reaches GSTR-9 Table 5, 5B (SEZ) or the annual computation's *Exports without payment of tax*, and GSTR-1 Table 12 at rate 0 with its nil figure (exactly as untaxed goods to that party already did), so Table 17 foots. Measured: 3.1(a) 1,000.01 (was 11,000.02), 3.1(b) 20,000.01 / IGST 1,800.00 (new), 3.1(c) 300.03 (was 2,522.26); GSTR-9 Table 5 10,300.03 (was 2,522.26), 5B 6,666.67 (was 2,222.23), 9C 5R 0.00 (was 7,777.77). A supply to a party typed SEZ on which CGST / SGST was charged stays in 3.1(a) (it is B2B in GSTR-1 and the annual computation; IGST Act s.7(5)). **Ours / residual:** GSTR-1 has no Table 6A / 6B here, so a zero-rated supply without payment is still in GSTR-1's nil / exempt / non-GST figure while 3B files it in 3.1(b) — on a book with such a supply the two figures differ by it; an export or SEZ **advance** stays in 3.1(a) (the vendor files it in 3.1(b)); Embassy / UN Body is not modelled. |
+| **What we ship** | A document is zero-rated when its party's State is overseas (96 / 99) or its party is registered **Regular** and typed **SEZ** — the two tests the annual computation's export and SEZ rows already use. *With payment* = such a document that posted IGST: its taxable value and IGST move from 3.1(a) to 3.1(b). *Without payment* = every untaxed value of such a document (goods under LUT, an exempt or nil line, and now a **taxable service leg that posted no tax**): it moves from 3.1(c) to 3.1(b). The new service leg (`Gstr3b.ZeroRatedUntaxedServiceLegs`, read on the document's natural value side) also reaches GSTR-9 Table 5, 5B (SEZ) or the annual computation's *Exports without payment of tax*, and GSTR-1 Table 12 at rate 0 with its nil figure (exactly as untaxed goods to that party already did), so Table 17 foots. Measured: 3.1(a) 1,000.01 (was 11,000.02), 3.1(b) 20,000.01 / IGST 1,800.00 (new), 3.1(c) 300.03 (was 2,522.26); GSTR-9 Table 5 10,300.03 (was 2,522.26), 5B 6,666.67 (was 2,222.23), 9C 5R 0.00 (was 7,777.77). A supply to a party typed SEZ on which CGST / SGST was charged stays in 3.1(a) (it is B2B in GSTR-1 and the annual computation; IGST Act s.7(5)). **Ours / residual:** ~~GSTR-1 has no Table 6A / 6B here, so a zero-rated supply without payment is still in GSTR-1's nil / exempt / non-GST figure while 3B files it in 3.1(b) — on a book with such a supply the two figures differ by it; an export or SEZ **advance** stays in 3.1(a) (the vendor files it in 3.1(b));~~ (both built in wave 20: `IV-620`..`IV-622`) Embassy / UN Body is not modelled. |
 | **Tests** | `Every_zero_rated_supply_is_filed_in_3_1b_and_an_SEZ_service_under_LUT_reaches_5B` (JSON bytes, GSTR-9, 9C, and the screen by keys), `An_SEZ_sale_charged_CGST_and_SGST_stays_in_3_1a`. Mutations M3 (service leg not counted), M4 (with-payment move off), M5 (untaxed move off), M8 (GSTR-1 SAC row off), M10 (CGST/SGST SEZ sale moved) redden. |
 
 ### IV-581 · **3.1(a) carries the net advances, so GSTR-9 Table 9 equals the year's GSTR-3B** (wave 19, track pa; T2-224, closes `IV-572`)
@@ -5929,7 +6015,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW to MEDIUM. Class: known gaps. Area: GST.** |
-| **What we ship** | (1) GSTR-1 has no Table 6A / 6B (exports, SEZ), so its nil / exempt / non-GST figure still holds zero-rated supplies without payment (IV-580). (2) The annual computation labels a 0% line beside a taxed one as "Other supplies with no tax charged (not declared exempt)" (IV-579; `GstAnnualComputation.Sections.cs`, track pd). (3) The set-off screens and `GstQrmp` do not include advance tax in the liability (IV-581). (4) 3.1(e) non-GST is not separated from 3.1(c) (pre-existing). (5) An export / SEZ advance is in 3.1(a), not 3.1(b) (IV-580). |
+| **What we ship** | (1) ~~GSTR-1 has no Table 6A / 6B (exports, SEZ), so its nil / exempt / non-GST figure still holds zero-rated supplies without payment (IV-580)~~ — closed, `IV-620` / `IV-621`. (2) ~~The annual computation labels a 0% line beside a taxed one as "Other supplies with no tax charged (not declared exempt)" (IV-579; `GstAnnualComputation.Sections.cs`, track pd)~~ — closed, `IV-624`. (3) The set-off screens and `GstQrmp` do not include advance tax in the liability (IV-581). (4) 3.1(e) non-GST is not separated from 3.1(c) (pre-existing). (5) ~~An export / SEZ advance is in 3.1(a), not 3.1(b) (IV-580)~~ — closed, `IV-622`. |
 | **Tests** | n/a (record). |
 
 ## 2BC. ADDED 2026-12-21 — WAVE 18 TRACK `nb`: A MEMORANDUM IS CONVERTED WITH ANY CHANGE ITS NEW TYPE ALLOWS (census 4.17, T2-215), EFFECTIVE DATE DISCLOSED (census 14.4), F4 AND THE POST-DATED NOTE ON THE OUTSTANDINGS VIEWS (T2-216 (5)(6)), FULL-WIDTH ROWS IN THE PRINT PREVIEW (T2-217 (1)), THE CARET AFTER GO TO (T2-220 (1)) (IV-548..IV-556)
@@ -6349,6 +6435,158 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **LOW-MEDIUM. Class: known gaps ((1) read from source, (2) measured in review). Area: GST.** |
 | **What we ship** | (1) INV-01's `TotInvVal` is the assessable value plus GST and cess (`EInvoiceJson.cs`), so an untaxed charge, TCS or a round-off is in what the buyer owes and not in it; an untaxed charge can now be keyed, not only posted by a class. (2) A class round-off ledger **not** named *Round Off* that has no GST block but sits under a group or company declaring a service SAC is a service leg to `Gstr1.IsNoBlockServiceLedger`; the exclusion there is by name. **Measured in review:** with a round-off upward (0.29 on *Paise Off* under Indirect Expenses declaring 998599), the posted taxable value no longer adds up, so Table 12 loses the freight row (37.05, SAC 996511) and files its tax on the goods' HSN (CGST 93.34 on 999.99); GSTR-3B 3.1(a) is right. Pre-existing on the return side; the fix belongs to `ItemInvoiceTaxSplit`. |
 | **Tests** | n/a (record). |
+
+## 2BL. ADDED 2026-12-24 — WAVE 20 TRACK `qc`: ONE OUTPUT-TAX LIABILITY ON GSTR-3B, THE SET-OFF SCREENS AND QRMP (census 6.9, T2-237), THE INV-01 BUYER'S STATE FROM ITS GSTIN (census 6.14, T2-236) (IV-638..IV-641)
+
+> **This track's block is IV-638..IV-647; IV-642..IV-647 are unused.** No schema change.
+>
+> **Grounds**, opened by content 2026-12-24 (texts saved under `Apex-Review-Artifacts/w20/qc/src/`):
+> - CBIC **Circular No. 26/26/2017-GST**, 29-12-2017, para 4 (`gstcouncil.gov.in/sites/default/files/2024-06/circularno-26-cgst.pdf`):
+>   *"there can be no negative entries in the FORM GSTR-3B. The amount remaining for adjustment, if any, may be adjusted
+>   in the return(s) in FORM GSTR-3B of subsequent month(s) and, in cases where such adjustment is not feasible, refund
+>   may be claimed."*
+> - **Notification No. 12/2024-Central Tax**, 10-07-2024, para 32 (`www.gstcouncil.gov.in/sites/default/files/2024-09/central-tax-12-2024-11072024.pdf`):
+>   *"with effect from date to be notified, in FORM GSTR-3B"* Table 6.1 is substituted; column 3 *"Adjustment of negative
+>   liability of previous tax period"*, column 4 *"Net Tax Payable (2-3)"*, one row per head. No commencement
+>   notification was found, but the portal applies it:
+> - GSTN, **"Create and Submit GSTR3B"** user guide (`tutorial.gst.gov.in/userguide/returns/Create_and_Submit_GSTR3B.htm`, added
+>   by the review): *"Due to the allowing negative values in Table 3.1 and Table 3.1.1 of Form GSTR-3B from September, 2024"*;
+>   *"If any negative liability balance is available in negative liability statement from previous tax periods, then the same
+>   can be utilized towards the payment of the positive liability of current return period"*; *"The Tax Payable will first be
+>   adjusted with the accumulated negative liability balance from the negative liability statement."* **So the circular's "no
+>   negative entries" no longer holds for Table 3.1; its carry-forward does.**
+> - NIC, **"Validations in e-Invoicing System"** and the request schema (`einv-apisandbox.nic.in/version1.03/generate-irn.html`):
+>   *"First two digits of the Supplier / Recipient GSTIN should match with the state code passed in the Supplier / Recipient
+>   details accordingly except if supply type is exports wherein Recipient state code will be 96."*; *"if the State code of
+>   Supplier and POS is same, then it is intra-state, otherwise it is inter-state"*; `Pos` and `Stcd` are both in
+>   `BuyerDtls.required`.
+> - Vendor (`help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/`, last updated November 22, 2026) says of
+>   Table 6.1 *"This section will be left blank."*, so a set-off on the computed liability has no vendor screen to match.
+
+### IV-638 · **The set-off screens and QRMP read the tax GSTR-3B files, net advances included** (wave 20, track qc; T2-237, closes `IV-584` (3))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (tax payable understated; the advance tax stayed on the Output ledgers after a set-off). Class: figure from the form, screen ours. Area: GST.** |
+| **What we ship** | `GstOutputLiability` = tax of GSTR-3B 3.1(a) + 3.1(b) per head (Table 3.1's whole tax less 3.1(d)). ITC Set-Off, Run Set-Off and the QRMP self-assessment all read it. Reverse charge stays outside it, cash only. On the test book April (advance 10,000.01) goes from no liability to 900.00 / 900.00; after set-off and cash the Output ledgers stand at 0.00 in every month that has tax to pay. A book without advances or notes is unchanged (rows hashed on the base commit). |
+| **Tests** | `AdvanceTaxSetOffLiabilityReloadTests`, `SetOffWithoutAdvancesUnchangedTests`, `GstOutputLiabilityTests.Reverse_charge_is_left_out_of_the_liability`. Mutations M1, M2, M3, M8 redden. |
+
+### IV-639 · **A head below zero is not payable and is carried to the next period on the same head** (wave 20, track qc; T2-237)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (Run Set-Off failed to open on a month a credit note took below zero). Class: rule from the circular; months, quarters and wording ours. Area: GST.** |
+| **What we ship** | Payable = filed − brought forward + carried forward, per head; IGST below zero never reduces CGST or SGST. The page says what was brought in and what is carried on; the yearly report adds those rows only when there are any. **Ours:** a year is the sum of its months, so a March refund does not undo February's tax; Run Set-Off nets month by month even for a quarterly filer, because it discharges the ledgers month by month; QRMP nets earlier periods by whole quarters, a quarterly filer's tax period. So on a quarterly book the two can differ after a quarter that holds both a positive and a later negative month. The rule also covers a book with credit notes and no advances: a later month is now reduced by an earlier negative one. The refund route the circular also allows is not offered. |
+| **Tests** | `Run_set_off_discharges_the_filed_liability_and_clears_the_output_ledgers_to_the_paisa`, `The_yearly_itc_set_off_report_states_the_sum_of_the_months`, `The_qrmp_self_assessment_deposits_the_filed_liability`, `A_month_a_credit_note_takes_below_zero_is_carried_to_the_next_month`, `GstOutputLiabilityTests`. Mutations M4-M7, M9-M13, M15, M21 redden. |
+
+### IV-640 · **INV-01 states the buyer's own State, or refuses the document by name** (wave 20, track qc; T2-236)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the supplier's State was filed beside another State's GSTIN). Class: NIC's rules; refusing before upload is ours. Area: e-Invoice.** |
+| **What we ship** | `Pos` = `Stcd` = the State recorded on the party, else the first two digits of its GSTIN. Refused, naming the party and the document, when the GSTIN begins with no State code, when the recorded State is not the GSTIN's, or when the tax posted says the other routing (IGST within one State, CGST / SGST across two). A refusal leaves no e-invoice record. (Vendor, `help.tallysolutions.com/gstin-state-code-mismatch-error/`: the portal's *"Recipient GSTIN state code does not match with the state code passed in recipient details"* is resolved by correcting the State on the ledger and generating again, which is what the message asks.) No GSTIN and no State (outward reverse charge to an unregistered person) keeps the supplier's State. |
+| **Tests** | `EInvoiceInv01SchemaConformanceTests.The_inv01_buyer_state_is_the_state_of_its_gstin_when_none_is_recorded` (replaces the `PINNED_GAP` test) and `An_inv01_whose_buyer_state_the_document_contradicts_is_refused_by_name`; `EInvoiceBuyerStateReloadTests` (Ctrl+A, file on disk). Mutations M16-M20 redden. |
+
+### IV-641 · **Found by this track and not changed** (wave 20, track qc)
+
+| | |
+|---|---|
+| **Severity** | **(1) MEDIUM, a filed field; the rest LOW. Area: GST.** |
+| **What we ship** | (1) **SEZ buyers:** INV-01 files `Pos` = `Stcd` = 96 beside the SEZ unit's real GSTIN. The NIC page as read on 2026-12-24 excepts **exports only** from the GSTIN / State match and no longer carries the "Bill to State code should be 96" rule for SEZ that `EInvoiceJson.BuyerBlock` quotes. (2) For a party with a GSTIN and no State, GSTR-1 and the printed invoice still state no place of supply on an IGST invoice, and voucher entry charges CGST / SGST as a sale within the supplier's State. (3) Run Set-Off on a period already run, whose liability has since fallen to nothing, says there is nothing to set off and leaves the earlier journal in place. (4) ~~GSTR-3B still shows a negative 3.1(a), which the circular says the form cannot hold.~~ **Struck by the review: not a defect.** The portal has accepted negative values in Table 3.1 since September 2024 (grounds above), so the negative figure is what is filed and must not be floored at zero in `Gstr3b.cs`. |
+| **Tests** | n/a (record). |
+
+## 2BM. ADDED 2026-12-24 — WAVE 20 TRACK `qd`: UNUSED STOCK ITEMS AND GROUPS, SPACEBAR SELECT AND BULK DELETE ON THE CHART OF ACCOUNTS, MULTI COST CATEGORY, PRICE LEVEL ALTERATION'S LABEL, TYPING IN OPTION PICKERS (T2-241) (census 2.12, 2.13, 3.10; IV-648..IV-656)
+
+> **This track's block is IV-648..IV-657**; IV-657 is unused. No schema change.
+>
+> **Ground, opened BY CONTENT 2026-12-24** (the page text itself, not a summary of it).
+> `help.tallysolutions.com/tally-prime/charts-of-accounts-tally/` (last updated November 19, 2026): "identify the
+> masters, such as ledgers, groups, and stock items, that are no longer in use, and delete them", "press **Ctrl+J**
+> (Exception Reports) > **Show Unused** and press **Enter**", "select one or more ledgers using **Spacebar** and press
+> **Alt+D** (Delete). Press **Y** to accept deletion.", "press **F10** (Other Master)", "press **F5** (Ledger View)";
+> a ledger cannot be deleted if it is predefined, has transactions, or "is used in another master or feature".
+> `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026, read whole): "Press **F5** (Stock Item View)
+> to view the additional details about the stock items such as group, units, opening quantity, rate, opening balance, and
+> so on.", "Press **F2** (Period) to set the period for which you want to view the unused stock items.", "Select the
+> required stock items using Spacebar > press **Alt+D**". `help.tallysolutions.com/cost-categories/` (last updated
+> October 30, 2026): Name, Allocate Revenue Items, Allocate Non-Revenue Items.
+
+### IV-648 · **Multi Cost Category is a multi-master family of ours** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours, vendor list open. Area: MST.** |
+| **What TallyPrime documents** | The multi-master list ends "stock items, groups, employees, and so on". No page read names Cost Categories as one of its members. The single Cost Category screen carries Name and the two allocation flags (above). |
+| **What we ship** | **Multi Cost Category Creation / Alteration** (Alt+H on the Chart of Accounts, and Masters > Create), beside the five earlier families, only while F11 Cost Centres is on. Columns: Name of Cost Category, Allocate Revenue Items, Allocate Non-Revenue Items; Spacebar turns a flag. A cost category sits under nothing, so the grid has no **Under** field and no parent column. A row with both flags off is refused by row, and the whole batch with it. The grid does not show the alias, so altering keeps it: `CostMasterService.AlterCostCategory` took `alias` as an optional parameter and wrote it unconditionally, the T2-77 trap on this master, and the parameter is now required. This closes the "Cost Categories" half of `IV-85`; Employees stay out (ruling 30). |
+| **Tests** | `MultiMasterReloadedBookKeysTests` (keyed, reloaded book); `UnusedStockItemsAndGroupsTests.The_master_snapshot_restores_cost_categories`. Mutations M4, M5, M15, M16, M19 redden. |
+
+### IV-649 · **The vendor sentence behind Multi Cost Centre is no longer on its page** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: stale citation. Area: record.** |
+| **What the vendor page says now** | `MultiMasterKind` and `IV-85` cite `help.tallysolutions.com/cost-centre-or-profit-centre-tally/` for "You can create and alter multiple Cost or Profit Centres from one screen". The page, last updated November 19, 2026 and read 2026-12-24, does not contain it, nor any other mention of multi-masters. |
+| **What we ship** | Unchanged. The live ground for both cost families is the Chart of Accounts page's "and so on". The code comment says so. |
+| **Tests** | n/a (record). |
+
+### IV-650 · **The F2 period narrows the unused stock-item list, never the delete** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (the vendor is silent on what the period does). Class: ours. Area: INV.** |
+| **What we ship** | F2 on **List of Stock Items (Unused)** opens From / To, seeded with the whole book; Enter or Ctrl+A applies, two blank boxes restore the whole book. An item is listed when no entry **dated in the period** names it. An opening balance and another master (a batch, a bill of materials, a price list, a reorder level) carry no date and always count, so the whole-book list is the same with and without a period that covers the book. **Alt+D asks the whole book**: an item used outside the period is on the list and is still refused by name. The ledger and group lists take no period: the page documents F2 for stock items only. The headings "List of Stock Items (Unused)" and "List of Groups (Unused)" are ours, in the shape of the ledger pane's. |
+| **Tests** | `ChartUnusedMastersDeleteTests.F2_sets_the_period_of_the_unused_list_and_the_delete_still_asks_the_whole_book`; `UnusedStockItemsAndGroupsTests`. Mutations M8, M12 redden. |
+
+### IV-651 · **A bulk delete is all or nothing, and only of what is on screen** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW-MEDIUM. Class: ours, vendor silent. Area: MST / INV.** |
+| **What TallyPrime documents** | Select, Alt+D, Y. It does not say what happens when one of the selected masters cannot be deleted. |
+| **What we ship** | Every selected master is put to its own delete guard before the question goes up. If any is refused nothing is deleted, and the notice names each one: with its reason when up to three are refused, by name alone (ten, then a count) beyond that. The question names the masters, "Y" re-asks every guard and deletes exactly the list the question froze, and "N" keeps the ticks. A ticked master that a filter, a view or another list takes off the screen is unticked. With nothing ticked Alt+D is the highlighted row, as before. Spacebar on a head (a group on the ledger chart) is refused by name. |
+| **Tests** | `ChartUnusedMastersDeleteTests` (keyed; masters re-read from SQLite). Mutations M6, M7, M10, M14 redden. |
+
+### IV-652 · **F10, F5 and the button bar on the Chart of Accounts** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: partly cloned. Area: NAV.** |
+| **What we ship** | On the Chart of Accounts only, **F10** is the vendor's Other Master (it was, and elsewhere still is, our Other Vouchers menu) and **F5** switches Group View and Ledger View, or Stock Item View (it opened a Payment). F10 offers **Ledgers, Groups, Stock Items**, the three masters the page says can be identified as unused; the vendor's chart covers every master. Ledgers opens as the group-and-ledger tree it always was. The stock item view's Rate is the opening value over the opening quantity, rounded to the paisa. A stock group row opens for alteration but is deleted from the Stock Group master. The badges F10, Alt+H, Space and Alt+D are on the bar only on this screen. **Fixed on the way:** the chart did not scroll to its highlight, so below the first screenful the arrows, and now Spacebar, acted on a row off the pane. |
+| **Not built** | Ctrl+H as a second route to the views; F12 Display name; Ctrl+B altered / non-altered ledgers; E-mail Validations and Update Party GSTIN under Ctrl+J. |
+| **Tests** | `ChartUnusedMastersDeleteTests`. Mutations M9, M11, M13, M17, M18 redden. |
+
+### IV-653 · **The unused lists show predefined masters that cannot be deleted** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours, vendor silent. Area: MST.** |
+| **What we ship** | Cash is unused in a book that never touched it and is listed as such; Alt+D refuses it as predefined. The same holds for the seeded groups. The page says a predefined master cannot be deleted and does not say whether it is listed. **The single Y prompt is the vendor's:** the page now reads "Press **Y** to accept deletion", so the one-prompt choice recorded as a divergence in `MainWindowViewModel.RequestDeleteHighlighted` (ruling of 2026-08-18, against the old book) is what the live page documents for these masters. |
+| **Tests** | `ChartUnusedMastersDeleteTests.A_predefined_or_used_ledger_in_the_selection_is_refused_by_name_and_nothing_is_deleted`. |
+
+### IV-654 · **Option pickers are found by typing the label they show** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed; T2-241). Class: keyboard contract. Area: NAV.** |
+| **What we ship** | `PickerDisplayTextConverter` reads a ledger, then `Name`, then **`Display`**, then `ToString()`. 88 option classes carry only `Display`, so typing in their pickers searched the class name. One converter, so all of them move together. `Name` still wins where a class has both. Two classes painted by another property (the tracking number and the security level) search by it through their own `ToString`. **Three masters have neither property** and were missed by the review's sweep of option classes: a unit and a payroll unit (searched by symbol) and a currency (by formal name). The base unit picker of the Stock Item master, and the unit picker on a voucher line, had been searching by the type name. **Left as it was:** the TDS section picker on voucher entry paints "code — name" and searches by the name, because `Name` wins. |
+| **Tests** | `PickerDisplayFallbackTests` (typed on the parent group and the parent stock group pickers, saved, re-read). Mutation M3 reddens both. `QdReorderDeleteAndUnitPickerTests` (typed on the base unit picker, saved, re-read). |
+
+### IV-655 · **Found by this track and not changed** (wave 20, track qd)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: known gaps. Area: MST / INV.** |
+| **What we ship** | (1) The **Stock Category** and **Unit** masters still head their alteration screen "Stock Category Creation" / "Unit of Measure Creation": the axaml literal, where `Caption` exists and is unread. The button is right on both. Same shape as the one closed here for Price Level (census 3.2, 3.5). (2) `stock-items-faq/` documents **Alt+B (Zero Opening Balance)** on Multi Stock Item Alteration too ("The opening balances of all Stock Items will get removed"); ours is on the ledger grid only (`IV-88`). |
+| **Tests** | n/a (record). |
+
+### IV-656 · **What keeps a stock item off the unused list, against the vendor's own list** (wave 20, track qd, from the review)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: divergence, vendor speaks. Area: INV.** |
+| **What TallyPrime documents** | `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026): the general rule is "You can delete a master only when it is not used in another master or transactions." For a stock item it then names three reasons: it cannot be deleted when it is used in transactions, "configured as **component** in BOM", or set in a voucher class; and, under deleting several at once, "If the stock items are used as BOM then **first delete the main item** then try to delete its components." So the finished item of a bill of materials can be deleted there while the bill exists. |
+| **What we ship** | The finished item is refused ("1 bill of materials") and is not listed as unused until its bill of materials is deleted (Alt+D on the Bill of Materials master); then the item and its components both go. Batches and price lists refuse in the same way, and so does a reorder level. The page names none of the three; refusing them is our reading of its general rule. **Fixed in the review:** a stock item, stock group or stock category with a **reorder level** used to be deletable. The orphaned reorder level was then exported, and importing that file was refused whole ("Stock item reference … could not be resolved"). It is now refused with "a reorder level is set for it. Delete the reorder level first." |
+| **Tests** | `UnusedStockItemsAndGroupsTests.A_master_with_a_reorder_level_is_in_use_until_the_level_is_deleted`; by keys, `QdReorderDeleteAndUnitPickerTests.A_reordered_item_is_refused_until_its_level_is_deleted_and_the_book_still_imports`. |
 
 ## 3. Grouped by area
 

@@ -3479,6 +3479,88 @@ classes not searchable by typing); `T2-242` LOW (test gaps); `T2-243` LOW (other
 `T2-233` regrades 6.12; `T2-241` is a one-place fix. **v77 is the next free migration.** Evidence:
 `Apex-Review-Artifacts/w19land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
 
+## 2026-12-24 — WAVE 20 TRACK `qa` BUILT (T2-233, T2-239; branch `claude/apex-qa-zero-rate-service-6ab`)
+
+**T2-233 (HIGH, a filed figure):** a service ledger declared taxable at 0% on an invoice with no stock takes no share of
+another ledger's tax. It is filed at rate 0 in Table 12, in GSTR-1's nil figure, in GSTR-3B 3.1(c) and GSTR-9 Table 5, beside
+a taxed ledger or alone; 9C 5R 0.00 on the reported book. Declared 0% only: an 18% ledger posted untaxed is still in no
+table, and a ledger set to 0% after posting keeps the tax it bore (`ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock`,
+`Gstr3b.UntaxedServiceLegs`; IV-618, IV-619). GSTR-9 Table 18 had the same defect on the inward side and is fixed with it.
+**T2-239:** GSTR-1 files exports in Table 6A and SEZ supplies in 6B (JSON, screen, preview; form read by content on
+cbic-gst.gov.in), the nil figure is 3.1(c), a note under LUT states its value, and an advance for an export or SEZ supply is
+in 3.1(b) (vendor: "Advance Receipts for Exports/SEZ sales"). IV-620..IV-624. The two JSON keys are ours: no official payload
+schema was readable. Books without the shapes emit the base commit's bytes. **Found, not changed (IV-625):** INV-01 gives a
+0% service ledger on an accounting invoice a share of the tax and understates `TotInvVal` (`EInvoiceJson.cs`, track qc); the
+IFF and Table 9A omit SEZ invoices under LUT. Tests: `Gstr1ZeroRatedTablesReloadTests`; mutations M1-M27
+(`Apex-Review-Artifacts/w20/qa/mutations.log`). Report: `Apex-Review-Artifacts/w20-build-qa.json`. Census untouched.
+
+## 2026-12-24 — WAVE 20 TRACK `qc` BUILT (not merged): T2-237 AND T2-236
+
+Branch `claude/apex-qc-advance-setoff-pos`, base `8fe8dc6e`, no schema change, block IV-638..IV-641 (§2BL). **T2-237:** new
+`GstOutputLiability` (GSTR-3B 3.1(a) + 3.1(b) tax per head, net advances in, reverse charge out) feeds ITC Set-Off, Run
+Set-Off and the QRMP self-assessment. A head below zero is not payable and is carried forward on the same head (CBIC Circular
+26/26/2017 para 4). **T2-236:** the INV-01 buyer State is the recorded one, else the GSTIN's first two digits; a document
+whose GSTIN, State and posted tax disagree is refused by name. The `PINNED_GAP` test is replaced. 21 mutations, each red
+(`Apex-Review-Artifacts/w20/qc/mutations.log`). **Found, not changed (IV-641):** INV-01 files State 96 for an SEZ buyer,
+which the NIC page as read today no longer excepts. Report: `Apex-Review-Artifacts/w20-build-qc.json`. Census untouched.
+
+## 2026-12-24 — WAVE 20 TRACK `qd` (builder): rows 3.10, 2.12, 2.13 and T2-241 (branch `claude/apex-qd-masters-close-rows`, no schema)
+
+**3.10:** the Price Level screen's button and heading are bound (`CommitLabel`, `Caption`), so an alteration says "Save
+(Ctrl+A)" / "Price Level Alteration". **2.12:** Multi Alter, the families and Alt+H were already on main; each is now
+proved by keys on a reloaded book for all six families, and **Multi Cost Category** is added (`IV-648`). T2-77's trap also
+sat on `AlterCostCategory` (optional alias, written unconditionally) and is closed; T2-80 is met. **2.13:** (a) the Chart of
+Accounts lists Groups and Stock Items too (F10), with F5 Ledger / Stock Item View and F2 period on unused stock items; (b)
+Spacebar selects, Alt+D then Y deletes the selection, predefined and used masters refused by name, all or nothing
+(`IV-650`..`IV-653`). The chart now scrolls to its highlight. **T2-241:** `Display` fallback in the one picker converter
+(`IV-654`). Rows 3.10, 2.12, 2.13 are PROPOSED complete; A12 grades. Found, not changed: `IV-655`.
+Report: `Apex-Review-Artifacts/w20-build-qd.json`; mutations `Apex-Review-Artifacts/w20/mutations-qd.log`.
+
+## 2026-12-25 — WAVE 20 LANDED AND GRADED (A12): THREE OF FOUR MERGED, **#252 (`qb`) WITHHELD**, 2.12 AND 3.10 PROMOTED, 3.2 DEMOTED, `C=91`
+
+**▶ LAND.** Three wave-20 PRs are merged into `main`: `qa` #251 (merge `04f926d9`), `qc` #253 (`be0526e3`), `qd` #254
+(`62a95498`). The first land run died on 12-24 at 22:34 waiting for a macOS runner; the second merged all three on 12-25.
+macOS legs were cancelled for want of a runner and passed on a later attempt each time (a rerun, never a test result).
+**No migration: schema stays v76.** Gate on the merged tree, local and on ubuntu / windows / macOS, 0 failed, 0 skipped:
+**Io 913 / Ledger 3319 / Sqlite 517 / Desktop 6103**. Land records: `Apex-Review-Artifacts/w20land/land-*.md`.
+
+**▶ 🔴 PR #252 (`qb`, `T2-234` and `T2-238`) IS WITHHELD. IT IS OPEN, NOT MERGED, AND NOTHING WAS GRADED FROM IT.** Its
+review and verifier said READY at `ae62ecf4`; the independent check before landing said NOT READY
+(`Apex-Review-Artifacts/w20land/check-qb.json`). **F1, silent TCS under-collection:** `TcsLegs` keeps only the first
+non-collected detail, and nil-rounded details now count. FY 2024-25, sale S-1 = 1 Bolt at 30 (6CE, nil) then 500 Nuts at
+7,777.77 (6CR, s.206C(1H)): only "6CE 35.4 = 0" is stored and the 43,55,551.20 receipt is lost, so S-2 of 17,42,220.48
+collects 0 where 1,098 is due. `main` refuses S-1 loudly. **F2, an unalterable sale:** `RemoveAll(value <= 0)` also drops
+zero-value assessments, so a sale stamped "6CL 0 = 0" (a free-goods line on a type that allows zero value) is refused on
+alteration as if a master had changed. Both came in with the verifier's own last commit, which no one else had read. A fix
+was tried in the check and not committed (take the detail whose collection applies; `value < 0m`). Filed as `T2-245` and
+`T2-246`. `T2-234` and `T2-238` are unchanged on `main`. The `apexqb` tree and the PR were not touched.
+
+**▶ CENSUS (`docs/full-clone-census.md`, wave-20 block).** `awk` before `TOTAL rows=219 C=90 P=124 A=5 U=0 sum=219`,
+after `TOTAL rows=219 C=91 P=123 A=5 U=0 sum=219`. **2.12 PARTIAL -> COMPLETE**: Multi Alter, the five named families and
+Alt+H are on `main` and proved by keys on a reloaded book. The promotion rests on one scope reading: the vendor's list also
+names employees, and ruling 30(2) keeps payroll out of the filing core (row 5.11 was promoted the same way). **3.10 PARTIAL
+-> COMPLETE**: the Price Level heading and button are bound. **3.2 COMPLETE -> PARTIAL**: its Alteration screen is headed
+by the literal "Stock Category Creation" (`MainWindow.axaml`), the standard that demoted 3.10; pre-existing, not caused by
+this wave. **2.13 HELD PARTIAL against the proposal:** both named gaps are built, but the vendor lets the finished item of
+a bill of materials be deleted first and ours refuses it (`IV-656`, `T2-251`). **Held PARTIAL as before:** 6.8 (Tables 5,
+6C, 7, 8, 13, e-Commerce), 6.9 (3.1(e), 3.1.1, 3.2, 4(D)(2), Tables 5 and 5.1), 6.12 (`T2-235`), 6.14 (no live IRP), 6.21
+(LUT/bond master, shipping bill, 6C). Notes only on 3.3, 3.5 and 6.5.
+
+**▶ T2 REGISTER.** **Closed:** `T2-77`, `T2-80`, `T2-233`, `T2-236`, `T2-237`, `T2-239`, `T2-241`. **Filed:** `T2-244`
+**HIGH, pre-existing, filed document** (INV-01 gives a 0% service ledger on an accounting invoice `GstRt` 18 and a share of
+the tax; `TotInvVal` 1,180.01 against a posted 1,257.78); `T2-245` HIGH on the `qb` branch only (F1 above); `T2-246` MEDIUM
+on the branch (F2 above); `T2-247` MEDIUM, pre-existing (INV-01 State 96 beside an SEZ buyer's GSTIN, to settle from the
+schema first); `T2-248` MEDIUM (a 0% ledger given a rate after posting is misfiled again); `T2-249` MEDIUM, pre-existing,
+not yet reproduced (a party with a GSTIN and no State: no place of supply in GSTR-1 or print, CGST / SGST at entry; would
+regrade 6.5 if confirmed); `T2-250` MEDIUM, pre-existing (IFF and Table 9A omit SEZ under LUT, 9A omits exports, 6C not
+built); `T2-251` MEDIUM (BoM finished item, holds 2.13); `T2-252` LOW (Stock Category and Unit alteration headings, holds
+3.2); `T2-253` LOW (Alt+B on Multi Stock Item Alteration, row 3.3); `T2-254` LOW (GSTR-1 / 3B residuals); `T2-255` LOW
+(set-off residuals); `T2-256` LOW (chart and picker residuals).
+
+**▶ NEXT.** Wave 21: fix `T2-245` and `T2-246` on the `qb` branch, have someone else read the fix, then land #252;
+`T2-244` (HIGH, filed) with `T2-247`; `T2-251` regrades 2.13 and `T2-252` regrades 3.2, both small. **v77 is still the next
+free migration.** Evidence: `Apex-Review-Artifacts/w20land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
 ## 2026-12-24 — WAVE 20 TRACK `qb` (builder): SINGLE ENTRY KEEPS ITS SIDES, AND THE CHARGES ON A SALES ITEM INVOICE — T2-234, T2-238 (branch `claude/apex-qb-single-entry-item-ledgers`, no schema)
 
 **▶ T2-234 (5.12).** The vendor's payment, receipt and contra pages describe both modes and are silent on switching a voucher

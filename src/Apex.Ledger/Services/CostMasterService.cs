@@ -64,12 +64,16 @@ public sealed class CostMasterService
     /// <para><b>The predefined Primary category is renameable.</b> <see cref="CostCategory.IsPredefined"/> blocks
     /// DELETION (it is the fallback every centre is filed under) but says nothing about its name, and a book that
     /// calls its default axis something else is ordinary.</para>
+    ///
+    /// <para>🔴 <paramref name="alias"/> is REQUIRED, not optional (wave 20 qd). It is written unconditionally, so a
+    /// default of <c>null</c> would let a caller that does not show the alias (the Multi Cost Category Alteration
+    /// grid) erase it by omission: the T2-77 defect on this master's sibling.</para>
     /// </summary>
     /// <exception cref="InvalidOperationException">The category does not exist, the name is empty or clashes with
     /// another category, or neither allocation flag is set.</exception>
     public CostCategory AlterCostCategory(
         Guid categoryId, string name, bool allocateRevenueItems, bool allocateNonRevenueItems,
-        string? alias = null)
+        string? alias)
     {
         var category = _company.FindCostCategory(categoryId)
             ?? throw new InvalidOperationException($"Cost category {categoryId} not found.");
