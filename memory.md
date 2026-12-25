@@ -3560,3 +3560,46 @@ built); `T2-251` MEDIUM (BoM finished item, holds 2.13); `T2-252` LOW (Stock Cat
 **▶ NEXT.** Wave 21: fix `T2-245` and `T2-246` on the `qb` branch, have someone else read the fix, then land #252;
 `T2-244` (HIGH, filed) with `T2-247`; `T2-251` regrades 2.13 and `T2-252` regrades 3.2, both small. **v77 is still the next
 free migration.** Evidence: `Apex-Review-Artifacts/w20land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-25 — WAVE 21 TRACK `rc` BUILT (not merged): T2-248 AND T2-250 (1)(2) (branch `claude/apex-rc-zero-rate-posted-iff-9a`, no schema)
+
+Builder, worktree `apexrc`, base `12ac94f0`. Rows 6.8, 6.9, 6.12, 6.21; **no row is proposed for promotion** (each keeps
+other gaps). Register: `docs/invented-vs-cloned.md` section 2BO, `IV-678`..`IV-683` (`IV-684`..`IV-687` free).
+
+**▶ T2-248 (a 0% ledger given a rate after posting).** Two rules, both in `ItemInvoiceTaxSplit`, both ours (no source
+speaks). (1) Beside a taxed ledger the posted rows decide: when the posted taxable value is short of the service ledgers
+rated today, the legs that make up exactly the shortfall bore no tax (`ZeroRatedLegsWithoutStock`, signature unchanged, so
+INV-01 takes it too). (2) A document that posted no tax at all has no tax row to read; the fact that speaks is the
+accounting-invoice flag (v49), because that screen prices every rated ledger (`BoreNoTaxWhenPosted`, read by
+`Gstr3b.UntaxedServiceLegs`). Keyed on the real window, consulting 1,000.01 at 18% + freight 77.77 at 0% and a 33.33
+invoice of the freight alone, the freight ledger then given 18%: Table 12, the nil figure, 3.1(c), GSTR-9 Tables 17 / 4 / 5
+and GSTR-9C 5R (0.00) are unchanged and no byte of the four emitted files moves. 🔴 **The limit:** a 0%-only sale keyed
+on the plain grid records nothing, so today's master still decides there; closing it needs a stored fact (a migration; v77
+was not granted to this track). Both rules name only a ledger that resolves a rate above 0% today: the first gate failed
+an existing ER-5 control (a ledger with no rate anywhere on a flagged invoice) and the rules were narrowed.
+
+**▶ T2-250 (1) the IFF.** `GstQrmp.BuildIff` read the invoices that posted tax. The window is now the month's GSTR-1
+Table 4A and Table 6B as filed (new `GstIffWindow.Sez`, `GstQrmpQuarter.QuarterlyResidualSez`); exports stay off (rule
+59(5): supplies to registered persons; the vendor's IFF list names 4A, 4B, 4C, 6B, 6C and no 6A). April of the test book
+reads 3 invoices / 6,955.62 on the QRMP / IFF screen (2 / 2,500.07 before), May 1 / 333.33 (none before).
+**▶ T2-250 (2) Table 9A.** `Gstr1Amendments.BuildTable9A` now compares the invoices of Tables 4A, 6B and 6A: an SEZ or
+export invoice is its Table 6 rows summed; 4A and 6B are B2BA, 6A is EXPA (keyed on the recipient's name, ours). 🔴 **A
+reachability defect found on the way:** the GST Amendments screen offered only the first financial year and the two
+before it, and no voucher can be dated before that year, so Table 9A could show no row on any book. It now also offers
+the later years that hold a voucher (`IV-682`).
+
+**▶ GROUNDING, by content 2026-12-25** (notes in `Apex-Review-Artifacts/w21/rc/vendor/`): CGST Rules rule 59(5)
+(taxinformation.cbic.gov.in); FORM GSTR-1 Table 9 / 9A (cbic-gst.gov.in Part B forms PDF, pp. 103-104, read with
+pdftotext); help.tallysolutions.com IFF page and GSTR-1 page (both last updated November 24, 2026); the portal's GSTR-1
+manual. There is no IFF JSON in the product (the screen is a window view, census 6.19), so the IFF is asserted on the
+engine rows against the month's emitted GSTR-1 and on the screen by keys.
+
+**▶ TESTS AND MUTATIONS.** `Gstr1PostedZeroRateIffAmendmentReloadTests` (Desktop, 11 tests, reloaded books; two keyed
+on the real window, two screens reached by Alt+G). 24 mutations, each reddens a named test
+(`Apex-Review-Artifacts/w21/rc/mutations.log`).
+
+**▶ NOT DONE / FOUND.** (1) The plain-grid limit above. (2) 🔴 **The same edit on an ITEM invoice is still misfiled**
+(measured: Pump 1,000.01 at 18% + Salt 77.77 at 0%, Salt then given 18%: Salt files CGST / SGST 6.49 each); pre-existing,
+outside T2-248's wording, the same shortfall rule would decide it. (3) The IFF window lists no note and no amended
+section; 4B, 4C and 6C rows are not built. (4) B2CLA, Table 6C and the shipping bill are not built (T2-250 (3) stays).
+(5) No IFF upload file. Gate and counts: `Apex-Review-Artifacts/w21-build-rc.json`.
