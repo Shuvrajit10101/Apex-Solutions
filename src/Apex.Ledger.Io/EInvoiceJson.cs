@@ -65,7 +65,8 @@ namespace Apex.Ledger.Io;
 /// falls back to a 32-char lowercase GUID, over <c>maxLength: 16</c>). Guarding it would change the "paper == IRP ==
 /// e-Way == GSTR-1 == Day Book, one identical string" contract, which is a user decision, not this writer's;</item>
 /// <item>a zero-rated (LUT/bond) export posts no tax line, so it projects <b>no item lines at all</b>, against
-/// "Validations on Items" rule 11 ("a minimum of 1 item").</item>
+/// "Validations on Items" rule 11 ("a minimum of 1 item"). T2-244: except a service ledger declared taxable at 0%,
+/// which is a line at rate 0 whether or not the voucher posted tax.</item>
 /// </list>
 /// </para>
 /// </summary>
