@@ -3560,3 +3560,27 @@ built); `T2-251` MEDIUM (BoM finished item, holds 2.13); `T2-252` LOW (Stock Cat
 **▶ NEXT.** Wave 21: fix `T2-245` and `T2-246` on the `qb` branch, have someone else read the fix, then land #252;
 `T2-244` (HIGH, filed) with `T2-247`; `T2-251` regrades 2.13 and `T2-252` regrades 3.2, both small. **v77 is still the next
 free migration.** Evidence: `Apex-Review-Artifacts/w20land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-25 — WAVE 21 TRACK `rb` BUILT (not merged): T2-244 AND T2-247, INV-01 ONLY
+
+Branch `claude/apex-rb-inv01-zero-rate-sez-pos`, base `12ac94f0`, no schema change, block IV-668..IV-670 (§2BN; IV-671..677
+unused). One `src` file changed: `src/Apex.Ledger.Io/EInvoiceJson.cs`. **T2-244:** on an accounting invoice the writer now
+calls `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` (not edited: it is track rc's) and writes each ledger it returns as
+a line at `GstRt` 0 with no tax. Consulting 1,000.01 at 18% with freight 77.77 at 0%, Surat buyer: before 927.85 / IGST
+167.01 and 72.16 at rate 18 / IGST 12.99, `TotInvVal` 1,180.01; now 1,000.01 / 180.00 and 77.77 at rate 0, `TotInvVal`
+1,257.78, the party's debit, and the lines are GSTR-1 Table 12. Two more shapes moved with it: with two posted rates the
+0% ledger used to be absent from the file, and a 0% service billed alone to an overseas or SEZ buyer used to write an empty
+`ItemList`. **T2-247:** the NIC API page (`einv-apisandbox.nic.in/version1.03/generate-irn.html`, read by content
+2026-12-25, 84,418 bytes) excepts exports only from the GSTIN / State match and says an SEZ supply is always inter-State;
+the vendor's field table (`help.tallysolutions.com/e-invoice-faq/`) gives the buyer's own State. So an SEZ buyer's `Pos`
+and `Stcd` are the State of its GSTIN, not 96, and one recorded in another State is refused by name. The rule-16 sentence
+the code used to quote is not on the API page; the schema workbook it came from was not read again. Not confirmed against
+the live IRP. **Tests:** `Inv01ZeroRatedLegAndSezStateReloadTests` (13 cases; files written by Ctrl+A on a reloaded book;
+ten other documents hashed on the base commit). Six mutations, each red (`Apex-Review-Artifacts/w21/rb/mutations.log`).
+**Gate** on `5f6604d6`: Io 913, Ledger 3319, Sqlite 517, Desktop 6116, none failed or skipped (the log entry and the
+report were added after it; they change no code). **Found, not changed (IV-670):** an 18% ledger posted untaxed beside a
+taxed one still shares its tax on INV-01 (`TotInvVal` 1,180.01 against 1,680.06); with two posted rates a ledger re-rated
+after posting is written with a blank `HsnCd`; an SEZ or export sale of a rated service under LUT is refused; the NIC page
+now lists `SEZWPA` / `SEZWPNA`. The printed invoice was measured and is right; `VoucherPrintProjector` untouched. Census
+untouched; rows 6.14 and 6.21 stay PARTIAL (no live IRP; LUT master, shipping bill, 6C). Report:
+`Apex-Review-Artifacts/w21-build-rb.json`.
