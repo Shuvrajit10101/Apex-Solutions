@@ -424,8 +424,13 @@ public sealed partial class GstOfflineReturnsViewModel : ViewModelBase
     private void ProjectGstr1(DateOnly from, DateOnly to)
     {
         var r = Gstr1.Build(_company, from, to, ScopedRegistrationId);
-        AddCount("B2B invoices", r.B2B.Count);
-        Add("B2B taxable value", new Money(r.B2B.Sum(b => b.TaxableValue.Amount)));
+        AddCount("B2B invoices", r.Table4A.Count);
+        Add("B2B taxable value", new Money(r.Table4A.Sum(b => b.TaxableValue.Amount)));
+        // Wave 20 qa (T2-239): Table 6, as the emitted file carries it.
+        Add("Exports (6A) taxable value", new Money(r.Table6A.Sum(z => z.TaxableValue.Amount)));
+        Add("Exports (6A) IGST", new Money(r.Table6A.Sum(z => z.Igst.Amount)));
+        Add("SEZ supplies (6B) taxable value", new Money(r.Table6B.Sum(z => z.TaxableValue.Amount)));
+        Add("SEZ supplies (6B) IGST", new Money(r.Table6B.Sum(z => z.Igst.Amount)));
         AddCount("B2C rate rows", r.B2C.Count);
         Add("B2C taxable value", new Money(r.B2C.Sum(b => b.TaxableValue.Amount)));
         AddCount("Credit / debit notes (9B)", r.Table9B.Count);
@@ -437,7 +442,7 @@ public sealed partial class GstOfflineReturnsViewModel : ViewModelBase
         Add("Total SGST", r.TotalSgst);
         Add("Total IGST", r.TotalIgst);
         Add("Total tax", r.TotalTax);
-        StatusText = $"GSTR-1 ready — {r.B2B.Count} B2B invoice(s), total tax ₹{IndianFormat.AmountAlways(r.TotalTax)}.";
+        StatusText = $"GSTR-1 ready — {r.Table4A.Count} B2B invoice(s), total tax ₹{IndianFormat.AmountAlways(r.TotalTax)}.";
     }
 
     private void ProjectGstr3b(DateOnly from, DateOnly to)
@@ -449,7 +454,7 @@ public sealed partial class GstOfflineReturnsViewModel : ViewModelBase
         Add("3.1(a) SGST", r.Filed31aSgst);
         Add("3.1(a) IGST", r.Filed31aIgst);
         Add("3.1(b) Zero-rated taxable value", r.Filed31bTaxableValue);
-        Add("3.1(b) IGST", r.ZeroRatedIgst);
+        Add("3.1(b) IGST", r.Filed31bIgst);
         Add("3.1(c) Nil / exempt / non-GST", r.Filed31cValue);
         Add("3.1(d) Reverse-charge CGST", r.RcmOutwardCgst);
         Add("3.1(d) Reverse-charge SGST", r.RcmOutwardSgst);

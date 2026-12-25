@@ -3478,3 +3478,18 @@ classes not searchable by typing); `T2-242` LOW (test gaps); `T2-243` LOW (other
 **▶ NEXT.** Wave 20: `T2-233` first (HIGH, filed), then `T2-234` (read the vendor first), `T2-236`, `T2-237`. `T2-235` with
 `T2-233` regrades 6.12; `T2-241` is a one-place fix. **v77 is the next free migration.** Evidence:
 `Apex-Review-Artifacts/w19land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-24 — WAVE 20 TRACK `qa` BUILT (T2-233, T2-239; branch `claude/apex-qa-zero-rate-service-6ab`)
+
+**T2-233 (HIGH, a filed figure):** a service ledger declared taxable at 0% on an invoice with no stock takes no share of
+another ledger's tax. It is filed at rate 0 in Table 12, in GSTR-1's nil figure, in GSTR-3B 3.1(c) and GSTR-9 Table 5, beside
+a taxed ledger or alone; 9C 5R 0.00 on the reported book. Declared 0% only: an 18% ledger posted untaxed is still in no
+table, and a ledger set to 0% after posting keeps the tax it bore (`ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock`,
+`Gstr3b.UntaxedServiceLegs`; IV-618, IV-619). GSTR-9 Table 18 had the same defect on the inward side and is fixed with it.
+**T2-239:** GSTR-1 files exports in Table 6A and SEZ supplies in 6B (JSON, screen, preview; form read by content on
+cbic-gst.gov.in), the nil figure is 3.1(c), a note under LUT states its value, and an advance for an export or SEZ supply is
+in 3.1(b) (vendor: "Advance Receipts for Exports/SEZ sales"). IV-620..IV-624. The two JSON keys are ours: no official payload
+schema was readable. Books without the shapes emit the base commit's bytes. **Found, not changed (IV-625):** INV-01 gives a
+0% service ledger on an accounting invoice a share of the tax and understates `TotInvVal` (`EInvoiceJson.cs`, track qc); the
+IFF and Table 9A omit SEZ invoices under LUT. Tests: `Gstr1ZeroRatedTablesReloadTests`; mutations M1-M27
+(`Apex-Review-Artifacts/w20/qa/mutations.log`). Report: `Apex-Review-Artifacts/w20-build-qa.json`. Census untouched.
