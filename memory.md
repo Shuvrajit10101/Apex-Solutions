@@ -3603,3 +3603,12 @@ on the real window, two screens reached by Alt+G). 24 mutations, each reddens a 
 outside T2-248's wording, the same shortfall rule would decide it. (3) The IFF window lists no note and no amended
 section; 4B, 4C and 6C rows are not built. (4) B2CLA, Table 6C and the shipping bill are not built (T2-250 (3) stays).
 (5) No IFF upload file. Gate and counts: `Apex-Review-Artifacts/w21-build-rc.json`.
+
+**▶ REVIEW OF TRACK `rc` (2026-12-25, adversarial reviewer; `Apex-Review-Artifacts/w21-review-rc.json`).** Two reviewer
+commits on the branch, neither pushed. `6201e45a` (register and a doc comment). `a7ad70f1` **a fix**: the no-tax rule
+(`BoreNoTaxWhenPosted`) guarded "posted before GST" on `GstConfig.ApplicableFrom`, which only an imported book records
+(the GST screen has no field for it), so a company that keyed accounting invoices with GST off had each filed as a
+nil-rated supply once GST was on and the ledger rated (4,321.09 by keys). Where no start is recorded the rule now starts
+at the earliest document that posted a forward tax row. New tests `Gstr1NoTaxRuleGstStartReloadTests` (2, keyed, reloaded);
+mutations FA..FD redden by name. Still open under T2-248: a 0%-only sale on the plain grid, every no-tax credit / debit
+note (a note cannot carry the flag), the item invoice. The reviewer's fix needs an independent verifier before landing.
