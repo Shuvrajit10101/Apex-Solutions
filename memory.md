@@ -3612,3 +3612,14 @@ nil-rated supply once GST was on and the ledger rated (4,321.09 by keys). Where 
 at the earliest document that posted a forward tax row. New tests `Gstr1NoTaxRuleGstStartReloadTests` (2, keyed, reloaded);
 mutations FA..FD redden by name. Still open under T2-248: a 0%-only sale on the plain grid, every no-tax credit / debit
 note (a note cannot carry the flag), the item invoice. The reviewer's fix needs an independent verifier before landing.
+
+**▶ VERIFICATION OF THE REVIEWER'S COMMITS ON `rc` (2026-12-25; `Apex-Review-Artifacts/w21-verify-rc.json`, probe and logs
+in `w21/ver-rc/`).** The fix `a7ad70f1` holds as a NARROWING of the builder's rule: FA, FB, FC, FD each redden the test
+the reviewer named (re-run). It is not a cure, because it reads a document's date and not when it was keyed. Measured on
+keyed, reloaded books with no start recorded: the invoice keyed before GST is still filed as nil rated when the first
+taxed invoice bears the same or an earlier date (4,321.09); a Regular book made Composition and Regular again files the
+Composition invoice as nil rated (5,000.05); deleting the book's first taxed invoice takes a later 0%-only invoice out of
+the returns; and the book is walked once per flagged untaxed leg (4,000 such invoices: GSTR-1 770 ms against 27 ms).
+All recorded in IV-679. One verifier commit of code: `a2d05df8`, a test that the proof is a FORWARD row
+(`A_reverse_charge_pair_is_no_proof_that_the_invoice_screen_was_pricing`); mutation VE (any GST row) had left every test
+green and reddens it. T2-248 stays open; no census token touched.
