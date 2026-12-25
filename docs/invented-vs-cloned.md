@@ -5766,6 +5766,92 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | Nothing for: (4) the **Rule 39** ISD-credit-note row (always nil; nothing records one); (5) Ctrl+J's **stored lists** of vouchers accepted as valid / conflicts ignored, and including or excluding a voucher by hand (needs a stored per-voucher flag; v75 was spent on the party type and import flag); (6) an Alt+J **liability** adjustment. Row 6.12 therefore does not close this wave. |
 | **Tests** | n/a (record). |
 
+## 2BJ. ADDED 2026-12-24 — WAVE 20 TRACK `qa`: A 0% SERVICE ON AN INVOICE WITHOUT STOCK (T2-233), GSTR-1 TABLES 6A AND 6B, THE NIL FIGURE AND ZERO-RATED ADVANCES (T2-239) (census 6.8, 6.9, 6.12, 6.21; IV-618..IV-627)
+
+> **This track's block is IV-618..IV-627; IV-618..IV-625 are used, IV-626 and IV-627 are left free.** No schema change
+> (main stays at v76). Builders propose, A12 grades: no census state token is moved here.
+>
+> **Ground, opened BY CONTENT 2026-12-24.** Official form: FORM GSTR-1 [See rule 59(1)], CBIC *CGST Rules 2017 Part B
+> forms* (`cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-B-Forms.pdf`, pp. 101-108): Table 4 *"Taxable outward supplies
+> made to registered persons (including UIN-holders) other than supplies covered by Table 6"*; Table 6 *"Zero rated supplies
+> and Deemed Exports"*, *"6A. Exports"*, *"6B. Supplies made to SEZ unit or SEZ Developer"*, *"6C. Deemed exports"*, with
+> the columns GSTIN of recipient, invoice no. / date / value, shipping bill no. / date, and rate / taxable value / amount;
+> Instruction 8 *"if the shipping bill details are not available, Table 6 will still accept the information"*; Instruction 10
+> *"In case of export transactions, GSTIN of recipient will not be there. Hence it will remain blank."*; Instruction 11
+> *"Export transactions effected without payment of IGST (under Bond/ Letter of Undertaking (LUT)) needs to be reported under 0
+> tax amount heading in Table 6A and 6B."* FORM GSTR-3B Table 3.1 (same document, p. 146) as quoted in §2BF.
+> Portal manual: `tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm`: tiles *"4A, 4B,
+> 4C, 6B, 6C – B2B Invoices"* and *"6A – Export Invoices"*; the recipient-wise summary covers *"B2B tables 4A, 4B, 6B, 6C &
+> 9B of GSTR-1/IFF"*. Vendor: `help.tallysolutions.com/gstr-1-report-in-tallyprime/` (last updated November 24, 2026):
+> *"Exports Invoices – 6A"* takes *"Exports Taxable, Exports – LUT/Bond, Exports Exempt"*, and its B2B section is titled
+> *"B2B Invoices – 4A, 4B, 4C, 6B, 6C"*. `help.tallysolutions.com/tally-prime/india-gst/gstr-3b-report-tally/` (last updated
+> November 22, 2026; checked in the raw page): 3.1(b) lists *"Advance Receipts for Exports/SEZ sales"*, *"Sale against
+> Advance Receipts for Exports/SEZ sales"* and *"Cancellation of Advance Receipts for Exports/SEZ sales"*.
+
+### IV-618 · **A service taxable at 0% on an invoice without stock is a nil-rated supply** (wave 20, track qa; T2-233)
+
+| | |
+|---|---|
+| **Severity** | **HIGH before (a filed figure). Class: cloned (the form's nil-rated box). Area: GST.** |
+| **What we ship** | On the accounting invoice (and a plain sale) with no stock, a leg declared taxable at 0% takes no share of the posted tax and is filed at rate 0 in Table 12, in GSTR-1's nil figure, in GSTR-3B 3.1(c) and so in GSTR-9 Table 5 — beside a taxed leg, beside two taxed rates, or alone. One list feeds both returns: `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` for a document that posted tax, `Gstr3b.UntaxedServiceLegs` (was `ZeroRatedUntaxedServiceLegs`) for one that did not. Keyed on the real window, consulting 1,000.01 at 18% with freight 77.77 at 0%: SAC 996511 reads 77.77 with no tax (was CGST / SGST 6.49 each), 998313 reads 90.00 each (was 83.51), 3.1(c) and the nil figure 77.77 (were 0.00), Table 17 = Tables 4 + 5 = 1,077.78 / 180.00, GSTR-9C 5R 0.00 (was 77.77). A 0%-only invoice of 33.33, in no return before, is in all of them. Beside two taxed rates the 0% leg had no Table 12 row at all. **Same rule, same fix:** a 0% service beside 0% goods on an item invoice that posted no tax; and GSTR-9 Table 18 for a 0% service bought beside a taxed one. |
+| **Tests** | `Gstr1ZeroRatedTablesReloadTests` (`A_zero_percent_service_keyed_on_an_accounting_invoice_is_nil_rated_beside_a_taxed_one_and_alone` by real keys; `Beside_two_taxed_rates_…`, `A_credit_note_nets_the_zero_percent_service_down`, `A_zero_percent_service_beside_zero_percent_goods_is_filed_too`, `A_zero_percent_service_bought_takes_no_tax_in_table_18`). Mutations M1, M2, M3, M6 redden. |
+
+### IV-619 · **Which 0% counts: declared, not "no tax was posted"** (wave 20, track qa; T2-233)
+
+| | |
+|---|---|
+| **Severity** | **Record. Class: ours. Area: GST.** |
+| **What we ship** | (1) The rate walk must answer *taxable at 0%* (`GstReportSupport.IsTaxableAtZero`): the ledger's own rate, or its group's when the ledger's is blank. An 18% ledger posted untaxed on the plain grid is still in no table (as before). (2) A ledger **set** to 0% after it was taxed is not moved: when the legs that are not at 0% leave a gap to the posted taxable value, the 0% legs that make up exactly that gap bore the tax and keep it. (3) A 0% ledger on the side that reduces the document (a debit on a sale) is a deduction: it takes no tax and is added nowhere, as a taxed item invoice already treats one. **Residual:** such a debit on an income ledger still moves the books, so GSTR-9C 5R shows it; and an **exempt** ledger on the reducing side is still read as an addition (T1-79 sweep, unchanged). The opposite edit is not covered either (review, 2026-12-24): a ledger at 0% when posted and **given a rate afterwards** is no longer declared at 0%, so consulting 1,000.01 at 18% with freight 77.77 files the freight with CGST / SGST 6.49 each again, a 0%-only invoice of 33.33 leaves every return, and GSTR-9C 5R reads 111.10. |
+| **Tests** | `An_eighteen_percent_ledger_posted_untaxed_is_not_admitted`, `A_rate_declared_at_zero_by_the_group_counts_as_declared`, `A_ledger_set_to_zero_after_posting_keeps_the_tax_it_bore`, `A_zero_percent_ledger_debited_on_a_sale_is_never_added`. Mutations M4, M5, M22, M23 redden. |
+
+### IV-620 · **GSTR-1 Table 6A (exports) and Table 6B (SEZ)** (wave 20, track qa; T2-239, closes `IV-584` (1))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (an SEZ invoice was filed in B2B and an export on payment in the B2C consolidation). Class: tables cloned from the form; the recipient test is ours (IV-580). Area: GST.** |
+| **What we ship** | `Gstr1.Table6A` / `Table6B`: one row for each rate of each invoice (party, GSTIN — blank on an export —, number, date, invoice value, place of supply, with or without payment, rate, taxable value, IGST, cess), and a row at rate 0 for whatever on it bore no tax (LUT / bond, exempt, nil rated). In the emitted JSON, on the GSTR-1 screen (headed *with payment of tax* / *without payment of tax*) and in the offline preview. `b2b` and the screen's B2B section are now Table 4A (`Gstr1.Table4A`); exports leave `b2cs`. An SEZ sale charged CGST / SGST stays in 4A. **Divergence, ours:** the vendor and the portal tile show 6B inside *B2B Invoices*; we show it apart, as the form does. `Gstr1.B2B` itself still holds the SEZ invoices on payment, because the IFF and Table 9A read it and both cover 6B. **Not built:** 6C (deemed exports, still in 4A); the shipping bill (nothing in the book records one, so none is stated). |
+| **Tests** | `Exports_are_filed_in_6A_and_SEZ_supplies_in_6B_and_the_nil_figure_is_3_1c`, `The_GSTR1_screen_shows_6A_and_6B` (by keys), `An_SEZ_sale_charged_CGST_and_SGST_stays_in_4A`, `Table_6B_and_the_nil_figure_are_scoped_to_the_registration`, `The_offline_preview_states_table_6`; `SezRoutingAndBranchExceptionTests` (its b2b assertion moved to 6B). Mutations M8, M9, M24, M25 redden. |
+
+### IV-621 · **GSTR-1's nil figure equals GSTR-3B 3.1(c); a note under LUT states its value** (wave 20, track qa; T2-239)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the two returns' nil figures differed by every zero-rated supply without payment). Class: cloned; the 9B treatment is ours. Area: GST.** |
+| **What we ship** | `Gstr1.ExemptNilNonGstValue` no longer holds the untaxed value of an export or SEZ supply (it is in Table 6), so it is `Gstr3b.Filed31cValue`. Measured on the test book: 300.03 in both (GSTR-1 read 5,644.47). Because a credit note against such a supply no longer nets the nil figure, its value is stated on its own row of the notes section: a linked note under LUT read 0.00 there, an unlinked one was not listed. So 6A + 6B + those notes = 3.1(b), and the detail sections still sum to the header's IGST. Table 12 is unchanged. |
+| **Tests** | The first test of IV-620; `Gstr3bZeroRatedNotesReviewTests.An_untaxed_linked_credit_note_against_an_SEZ_supply_under_LUT_nets_3_1b_not_3_1c` (the GSTR-1 line it had left out on purpose is asserted now). Mutations M7, M10, M11, M20, M21 redden. |
+
+### IV-622 · **An advance for an export or SEZ supply is in 3.1(b)** (wave 20, track qa; T2-239, closes `IV-584` (5))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (the right tax in the wrong row). Class: cloned row; the test is ours. Area: GST.** |
+| **What we ship** | `Gstr3b.ZeroRatedAdvanceValue` / `ZeroRatedAdvanceIgst`, a part of the net advances, move from 3.1(a) to 3.1(b) (value and IGST; new `Filed31bIgst`). The tax Table 3.1 charges in all is unchanged, so GSTR-9 Table 9 still equals the year's GSTR-3B, and Tables 11A / 11B are unchanged. **The test:** the advance is IGST and its place of supply is overseas (96 / 99), or the customer credited on the receipt is an export or SEZ party. A receipt keyed on the plain grid records no party on the voucher, so the customer is read off its credit lines. The adjustment and the refund follow the receipt, so all three net in one box. **Residual:** an SEZ advance credited to a general *advance from customers* ledger names no party anywhere, so it stays in 3.1(a); an advance on which no tax was charged (a supply under LUT) is in neither 11A nor 3.1, as before. |
+| **Tests** | `An_advance_for_an_export_or_SEZ_supply_is_filed_in_3_1b` (five receipts keyed on the real window; JSON month by month; the GSTR-3B screen by keys). Mutations M12..M18, M26 redden. |
+
+### IV-623 · **The new JSON keys are ours** (wave 20, track qa; census 6.10)
+
+| | |
+|---|---|
+| **Severity** | **Record. Class: ours. Area: GST.** |
+| **What we ship** | `tbl6a_exports` and `tbl6b_sez`, absent when empty. The department's own payload schema for GSTR-1 could not be read: `developer.gst.gov.in/apiportal/taxpayer/returns` and `www.gst.gov.in/download/returns` answered *"Request Rejected"* on 2026-12-24, so no portal key is claimed and the file keeps its `schemaStatus` flag. **Bytes:** a book without a 0% service, an export or an SEZ party emits the same GSTR-1, GSTR-3B and GSTR-9 as the base commit `8fe8dc6e` (hashes taken on that commit's `src`). `OneRegistrationFiledOutputTests` holds two exports, so its GSTR-1 hash moved (261511667D8F71B0 → 009935852006515F); the two files were diffed and only the two exports' lines moved. |
+| **Tests** | `A_book_without_the_shapes_emits_the_same_bytes_as_the_base_commit`, `Every_filed_document_of_a_one_registration_book_is_byte_identical_to_the_base_commit`. |
+
+### IV-624 · **The annual computation names a 0% line "Nil rated supplies"** (wave 20, track qa; closes `IV-584` (2))
+
+| | |
+|---|---|
+| **Severity** | **LOW before (the right total under the wrong name). Class: cloned label. Area: GST.** |
+| **What we ship** | `ExemptValuesByCategory` labels the 0% legs of IV-618 and the 0% goods of IV-579 *Nil rated supplies*; they fell to *Other supplies with no tax charged (not declared exempt)*. |
+| **Tests** | The keyed test of IV-618. Mutations M19, M27 redden. |
+
+### IV-625 · **Found by this track and not changed** (wave 20, track qa)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM ((1), (2)) to LOW. Class: known gaps. Area: GST.** |
+| **What we ship** | (1) **INV-01 has the T2-233 defect.** On an accounting invoice, `EInvoiceJson.ServiceLegsByRate` puts a 0% service ledger in the one posted rate group. Measured on consulting 1,000.01 at 18% with freight 77.77 at 0% to a Surat buyer: the payload states 998313 at `AssAmt` 927.85 / IGST 167.01 and 996511 at 72.16, `GstRt` 18, IGST 12.99, and `TotInvVal` 1,180.01 against a posted party debit of 1,257.78. Pre-existing; `EInvoiceJson.cs` is track qc's file this wave. `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` gives the legs to leave out. (2) The IFF lists only invoices that posted tax, so an SEZ supply under LUT, which 6B now carries and the portal's IFF covers, is not on it (`GstQrmp.BuildIff`, track qc's file); Table 9A is short of the same invoices and of every export. (3) 6C is not built and no shipping bill is recorded (IV-620). (4) 3.1(e) non-GST is still inside 3.1(c). |
+| **Tests** | n/a (record). |
+
 ## 2BI. ADDED 2026-12-22 — WAVE 19 TRACK `pd`: RULE 39 ISD CREDIT NOTE, THE STORED Ctrl+J LISTS, THE Alt+J LIABILITY ADJUSTMENT (census 6.12; T2-212 (4)(5)(6); schema v76), T2-230 (2)(4)(6) (IV-608..IV-617)
 
 > **This track's block is IV-608..IV-617.** Schema **v76** (`vouchers.gst_annual_override`). Vendor page for every row
@@ -5897,7 +5983,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **MEDIUM before (a filed omission: a 4,444.44 consulting sale to an SEZ under LUT was in no box, GSTR-9 5B / 5N omitted it and 9C 5R showed it). Class: row cloned; the recipient test is ours. Area: GST.** |
-| **What we ship** | A document is zero-rated when its party's State is overseas (96 / 99) or its party is registered **Regular** and typed **SEZ** — the two tests the annual computation's export and SEZ rows already use. *With payment* = such a document that posted IGST: its taxable value and IGST move from 3.1(a) to 3.1(b). *Without payment* = every untaxed value of such a document (goods under LUT, an exempt or nil line, and now a **taxable service leg that posted no tax**): it moves from 3.1(c) to 3.1(b). The new service leg (`Gstr3b.ZeroRatedUntaxedServiceLegs`, read on the document's natural value side) also reaches GSTR-9 Table 5, 5B (SEZ) or the annual computation's *Exports without payment of tax*, and GSTR-1 Table 12 at rate 0 with its nil figure (exactly as untaxed goods to that party already did), so Table 17 foots. Measured: 3.1(a) 1,000.01 (was 11,000.02), 3.1(b) 20,000.01 / IGST 1,800.00 (new), 3.1(c) 300.03 (was 2,522.26); GSTR-9 Table 5 10,300.03 (was 2,522.26), 5B 6,666.67 (was 2,222.23), 9C 5R 0.00 (was 7,777.77). A supply to a party typed SEZ on which CGST / SGST was charged stays in 3.1(a) (it is B2B in GSTR-1 and the annual computation; IGST Act s.7(5)). **Ours / residual:** GSTR-1 has no Table 6A / 6B here, so a zero-rated supply without payment is still in GSTR-1's nil / exempt / non-GST figure while 3B files it in 3.1(b) — on a book with such a supply the two figures differ by it; an export or SEZ **advance** stays in 3.1(a) (the vendor files it in 3.1(b)); Embassy / UN Body is not modelled. |
+| **What we ship** | A document is zero-rated when its party's State is overseas (96 / 99) or its party is registered **Regular** and typed **SEZ** — the two tests the annual computation's export and SEZ rows already use. *With payment* = such a document that posted IGST: its taxable value and IGST move from 3.1(a) to 3.1(b). *Without payment* = every untaxed value of such a document (goods under LUT, an exempt or nil line, and now a **taxable service leg that posted no tax**): it moves from 3.1(c) to 3.1(b). The new service leg (`Gstr3b.ZeroRatedUntaxedServiceLegs`, read on the document's natural value side) also reaches GSTR-9 Table 5, 5B (SEZ) or the annual computation's *Exports without payment of tax*, and GSTR-1 Table 12 at rate 0 with its nil figure (exactly as untaxed goods to that party already did), so Table 17 foots. Measured: 3.1(a) 1,000.01 (was 11,000.02), 3.1(b) 20,000.01 / IGST 1,800.00 (new), 3.1(c) 300.03 (was 2,522.26); GSTR-9 Table 5 10,300.03 (was 2,522.26), 5B 6,666.67 (was 2,222.23), 9C 5R 0.00 (was 7,777.77). A supply to a party typed SEZ on which CGST / SGST was charged stays in 3.1(a) (it is B2B in GSTR-1 and the annual computation; IGST Act s.7(5)). **Ours / residual:** ~~GSTR-1 has no Table 6A / 6B here, so a zero-rated supply without payment is still in GSTR-1's nil / exempt / non-GST figure while 3B files it in 3.1(b) — on a book with such a supply the two figures differ by it; an export or SEZ **advance** stays in 3.1(a) (the vendor files it in 3.1(b));~~ (both built in wave 20: `IV-620`..`IV-622`) Embassy / UN Body is not modelled. |
 | **Tests** | `Every_zero_rated_supply_is_filed_in_3_1b_and_an_SEZ_service_under_LUT_reaches_5B` (JSON bytes, GSTR-9, 9C, and the screen by keys), `An_SEZ_sale_charged_CGST_and_SGST_stays_in_3_1a`. Mutations M3 (service leg not counted), M4 (with-payment move off), M5 (untaxed move off), M8 (GSTR-1 SAC row off), M10 (CGST/SGST SEZ sale moved) redden. |
 
 ### IV-581 · **3.1(a) carries the net advances, so GSTR-9 Table 9 equals the year's GSTR-3B** (wave 19, track pa; T2-224, closes `IV-572`)
@@ -5929,7 +6015,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW to MEDIUM. Class: known gaps. Area: GST.** |
-| **What we ship** | (1) GSTR-1 has no Table 6A / 6B (exports, SEZ), so its nil / exempt / non-GST figure still holds zero-rated supplies without payment (IV-580). (2) The annual computation labels a 0% line beside a taxed one as "Other supplies with no tax charged (not declared exempt)" (IV-579; `GstAnnualComputation.Sections.cs`, track pd). (3) The set-off screens and `GstQrmp` do not include advance tax in the liability (IV-581). (4) 3.1(e) non-GST is not separated from 3.1(c) (pre-existing). (5) An export / SEZ advance is in 3.1(a), not 3.1(b) (IV-580). |
+| **What we ship** | (1) ~~GSTR-1 has no Table 6A / 6B (exports, SEZ), so its nil / exempt / non-GST figure still holds zero-rated supplies without payment (IV-580)~~ — closed, `IV-620` / `IV-621`. (2) ~~The annual computation labels a 0% line beside a taxed one as "Other supplies with no tax charged (not declared exempt)" (IV-579; `GstAnnualComputation.Sections.cs`, track pd)~~ — closed, `IV-624`. (3) The set-off screens and `GstQrmp` do not include advance tax in the liability (IV-581). (4) 3.1(e) non-GST is not separated from 3.1(c) (pre-existing). (5) ~~An export / SEZ advance is in 3.1(a), not 3.1(b) (IV-580)~~ — closed, `IV-622`. |
 | **Tests** | n/a (record). |
 
 ## 2BC. ADDED 2026-12-21 — WAVE 18 TRACK `nb`: A MEMORANDUM IS CONVERTED WITH ANY CHANGE ITS NEW TYPE ALLOWS (census 4.17, T2-215), EFFECTIVE DATE DISCLOSED (census 14.4), F4 AND THE POST-DATED NOTE ON THE OUTSTANDINGS VIEWS (T2-216 (5)(6)), FULL-WIDTH ROWS IN THE PRINT PREVIEW (T2-217 (1)), THE CARET AFTER GO TO (T2-220 (1)) (IV-548..IV-556)
