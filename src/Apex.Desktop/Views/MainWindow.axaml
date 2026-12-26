@@ -8595,13 +8595,21 @@
 
                                 <!-- Census 5.5 / 5.3: the vendor's "Numbering behaviour on the insertion/deletion",
                                      offered under Automatic and Multi-user Auto only. Caption and both options
-                                     verbatim from help.tallysolutions.com/use-voucher-numbering-methods/. -->
-                                <Grid ColumnDefinitions="300,*" IsVisible="{Binding ShowsInsertionBehaviour}">
-                                  <TextBlock Grid.Column="0" Text="Numbering behaviour on the insertion/deletion"
-                                             FontWeight="SemiBold" VerticalAlignment="Center"
+                                     verbatim from help.tallysolutions.com/use-voucher-numbering-methods/.
+                                     STACKED, caption over picker (wave 21 review, F6). Side by side they do not
+                                     fit this form: the caption is 45 characters and this window's font is
+                                     Consolas at 14 (0.5498 em a character), so it needs 346.4, and the picker
+                                     needs about 252 for "Retain Original Voucher No.", against a form that is
+                                     592 wide at 1440 x 900. In the 300-wide track it first shipped in, the
+                                     caption was drawn as "Numbering behaviour on the insertion/..." with the
+                                     word "deletion" cut off. -->
+                                <StackPanel Spacing="4" IsVisible="{Binding ShowsInsertionBehaviour}">
+                                  <TextBlock Name="VtInsertionBehaviourCaption"
+                                             Text="Numbering behaviour on the insertion/deletion"
+                                             FontWeight="SemiBold"
                                              TextTrimming="CharacterEllipsis"
                                              Foreground="{StaticResource BrandNavy}"/>
-                                  <ComboBox Grid.Column="1" Name="VtInsertionBehaviourPicker"
+                                  <ComboBox Name="VtInsertionBehaviourPicker"
                                             HorizontalAlignment="Stretch"
                                             ItemsSource="{Binding InsertionBehaviours}"
                                             SelectedItem="{Binding SelectedInsertionBehaviour, Mode=TwoWay}">
@@ -8611,7 +8619,7 @@
                                       </DataTemplate>
                                     </ComboBox.ItemTemplate>
                                   </ComboBox>
-                                </Grid>
+                                </StackPanel>
 
                                 <TextBlock IsVisible="{Binding !CanChooseBaseType}"
                                            Text="The type of voucher cannot be changed on an existing voucher type — every voucher already posted under it was booked with that behaviour."
