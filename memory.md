@@ -3637,3 +3637,20 @@ Vouchers*, so the sentence now says what holds: nothing about either under renum
 only: the insert duplicate (the review's finding (a)) also strands an e-invoice, because the voucher that takes the
 duplicated number is refused by the same reuse check. Artefacts: `Apex-Review-Artifacts/w21/ver-rd/`; report
 `Apex-Review-Artifacts/w21-verify-rd.json`.
+
+**▶ A MEASURING TRAP FOUND WHILE VERIFYING `4286890e` (same verifier, same day), and what it does and does not show.**
+The headless test font advances **1 em a glyph** (12.5 at size 12.5; Consolas is 0.5498 em), so headless text is about
+1.8 times as wide as the real thing. Widths were already known to be unreadable in headless (the review's caption test
+computes the Consolas width instead). **Heights are unreadable too wherever a TextBlock wraps:** on the Voucher Type
+form seven wrap-enabled labels take 3 lines in headless and 2 in Consolas, so four label rows are 46 high in headless
+and about 33 in the real font, and the headless form is about 52 taller than the real one. Read raw, headless says the
+stacked caption pushes the form's *Accept (Ctrl+A)* button wholly out of view at the default 1440 x 900 window (873 to
+903 against a clip at 867; reviewed head 853 to 883; the row hidden, which is `origin/main`'s geometry, 811 to 841).
+Corrected for the wrapping, the real button sits at about 820 to 850 and is visible, with about 15 to spare where
+`origin/main` had about 75. **So `4286890e` stands, and no layout was changed.** A two-line caption beside the picker
+was tried and withdrawn: headless wraps it into three lines and cannot show its geometry at all.
+
+**Not this branch's, for A12 to file (estimated from the same figures, not seen in the running app):** the Voucher
+Type form has no vertical scroller. At 1366 x 768 and 1280 x 720 the form is clipped at 735 and 687, so its Accept
+button and its last rows (default bank and jurisdiction, declaration, terms) are out of view on `origin/main` already;
+Ctrl+A still accepts. Every row added to that form, this track's included, costs room it does not have.
