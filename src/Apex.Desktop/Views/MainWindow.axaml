@@ -8458,6 +8458,8 @@
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:StockCategoryMasterViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="6">
+                            <!-- T2-252: BOUND, was the literal "Stock Category Creation" in both modes, so the
+                                 Alteration screen was headed Creation. -->
                             <TextBlock Grid.Row="0" Name="StockCategoryMasterCaption" Text="{Binding Caption}"
                                        FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
                                        HorizontalAlignment="Center" Margin="0,8,0,10"/>
@@ -8938,6 +8940,8 @@
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:UnitMasterViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="6">
+                            <!-- T2-252: BOUND, was the literal "Unit of Measure Creation" in both modes. The
+                                 vendor names the two screens Unit Creation and Unit Alteration. -->
                             <TextBlock Grid.Row="0" Name="UnitMasterCaption" Text="{Binding Caption}"
                                        FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
                                        HorizontalAlignment="Center" Margin="0,8,0,10"/>

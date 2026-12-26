@@ -31,14 +31,21 @@ namespace Apex.Desktop.Tests;
 /// model's <c>Caption</c> is not asserted on its own anywhere here: it said <i>Alteration</i> all along while
 /// the screen said <i>Creation</i>.</para>
 ///
-/// <para><b>The third test is the whole of row 3.2 again</b>: name, alias and parent entered into the realised
-/// controls, then create, alter and delete by Ctrl+A, Ctrl+Enter and Alt+D then Y, each read off the book
-/// reloaded through a fresh <see cref="CompanyStorage"/>.</para>
+/// <para><b>The third test is the whole of row 3.2 again</b>: name and alias typed into the realised boxes, the
+/// parent chosen in the realised <i>Under</i> picker by Tab, Enter, arrows and Enter, then create, alter and
+/// delete by Ctrl+A, Ctrl+Enter and Alt+D then Y, each read off the book reloaded through a fresh
+/// <see cref="CompanyStorage"/>.</para>
 ///
-/// <para><b>Fidelity (R7, ruling 14).</b> <c>help.tallysolutions.com/manage-stock-item-tally/</c>, section
-/// <i>Alter Units for Stock Items</i>: <i>"In the Unit Alteration screen, make the necessary changes"</i> — the
-/// vendor's alteration screen carries its own name. The create heading of the unit master therefore reads
-/// <i>Unit Creation</i>, which is also what the cascade column title beside it has always read.</para>
+/// <para><b>Fidelity (R7, ruling 14), both pages opened by content on 2026-12-26.</b>
+/// <c>help.tallysolutions.com/units-of-measurement/</c> (last updated 2026-11-22): section <i>Create Compound
+/// Unit</i> says <i>"In the Unit Creation screen:"</i> and section <i>Alter Unit</i> says <i>"In the Unit
+/// Alteration screen, make the necessary changes, as per your requirement."</i> So the vendor's two unit screens
+/// are named <i>Unit Creation</i> and <i>Unit Alteration</i>, and the old literal <i>Unit of Measure Creation</i>
+/// was neither. <c>help.tallysolutions.com/stock-group-category/</c> (last updated 2026-10-14), section
+/// <i>Create Stock Categories</i>: <i>"Name: Specify the name of the stock category."</i> and <i>"Under: Select
+/// Primary or an existing Stock Category."</i>; its screenshot is captioned <i>Stock Category Creation</i>. That
+/// page has no alteration section, so the words <i>Stock Category Alteration</i> follow the vendor's pattern for
+/// its other masters and are not quoted from it (<c>IV-688</c>).</para>
 /// </summary>
 public sealed class RdMasterPaneHeadingTests
 {
@@ -186,6 +193,50 @@ public sealed class RdMasterPaneHeadingTests
         Assert.Fail("Tab never left the text boxes.");
     }
 
+    /// <summary>The row of <paramref name="picker"/>'s open dropdown that holds keyboard focus, or -1.</summary>
+    private static int HighlightedRow(MainWindow window, ComboBox picker)
+    {
+        var focused = TopLevel.GetTopLevel(window)?.FocusManager?.GetFocusedElement();
+        return focused is ComboBoxItem item ? picker.IndexFromContainer(item) : -1;
+    }
+
+    /// <summary>
+    /// Chooses a parent in the <i>Under</i> picker with the keys an operator has: Tab until the picker holds the
+    /// caret, Enter to open it, Up/Down to move the highlight, Enter to commit. Every loop is bounded.
+    /// </summary>
+    private static void PickUnderByKeys(MainWindow w, Func<ParentStockCategoryOption, bool> want)
+    {
+        ComboBox? picker = null;
+        for (var i = 0; i < 8 && picker is null; i++)
+        {
+            if (w.FocusManager?.GetFocusedElement() is ComboBox { DataContext: StockCategoryMasterViewModel } c)
+                picker = c;
+            else
+                Key(w, PhysicalKey.Tab);
+        }
+        Assert.NotNull(picker);
+        Assert.False(picker!.IsDropDownOpen);
+
+        Key(w, PhysicalKey.Enter);
+        Assert.True(picker.IsDropDownOpen);
+
+        var rows = picker.ItemCount;
+        for (var i = 0; i < rows; i++) Key(w, PhysicalKey.ArrowUp);
+        for (var i = 0; i <= rows; i++)
+        {
+            var at = HighlightedRow(w, picker);
+            if (at >= 0 && picker.Items[at] is ParentStockCategoryOption o && want(o))
+            {
+                Key(w, PhysicalKey.Enter);
+                Assert.False(picker.IsDropDownOpen);
+                Assert.True(picker.SelectedItem is ParentStockCategoryOption chosen && want(chosen));
+                return;
+            }
+            Key(w, PhysicalKey.ArrowDown);
+        }
+        Assert.Fail("The wanted parent was not reachable by arrow keys inside the Under picker.");
+    }
+
     // ======================================================================= T2-252 — STOCK CATEGORY
 
     /// <summary>
@@ -255,7 +306,8 @@ public sealed class RdMasterPaneHeadingTests
     // ======================================================================= census 3.2 — the whole row
 
     /// <summary>
-    /// Row 3.2 end to end. Name, alias and parent are entered into the realised controls; create is Ctrl+A,
+    /// Row 3.2 end to end. Name and alias are typed into the realised boxes and the parent is chosen in the
+    /// realised picker by keys; create is Ctrl+A,
     /// alter is Ctrl+Enter then Ctrl+A, delete is Alt+D then Y. After each verb the book is reloaded through a
     /// fresh <see cref="CompanyStorage"/> and the stored category is read.
     /// </summary>
@@ -276,10 +328,7 @@ public sealed class RdMasterPaneHeadingTests
             boxes = Boxes<StockCategoryMasterViewModel>(window);
             TypeInto(window, boxes[0], "Premium");
             TypeInto(window, boxes[1], "PRM");
-            var under = Descendants(window).OfType<ComboBox>()
-                .Single(c => c.IsEffectivelyVisible && c.DataContext is StockCategoryMasterViewModel);
-            under.SelectedItem = vm.StockCategoryMaster!.ParentOptions.Single(o => o.Category?.Name == "Brands");
-            Pump(window);
+            PickUnderByKeys(window, o => o.Category?.Name == "Brands");
             Key(window, PhysicalKey.A, RawInputModifiers.Control);
 
             var afterCreate = LoadBack(dir, company);
@@ -302,11 +351,10 @@ public sealed class RdMasterPaneHeadingTests
             Assert.Equal("PRM", boxes[1].Text);
             TypeInto(window, boxes[0], "Premium Grade");
             TypeInto(window, boxes[1], "PG");
-            under = Descendants(window).OfType<ComboBox>()
+            var under = Descendants(window).OfType<ComboBox>()
                 .Single(c => c.IsEffectivelyVisible && c.DataContext is StockCategoryMasterViewModel);
             Assert.Equal("Brands", (under.SelectedItem as ParentStockCategoryOption)?.Category?.Name);
-            under.SelectedItem = vm.StockCategoryMaster!.ParentOptions.Single(o => o.IsPrimary);
-            Pump(window);
+            PickUnderByKeys(window, o => o.IsPrimary);
             Key(window, PhysicalKey.A, RawInputModifiers.Control);
 
             var afterAlter = LoadBack(dir, company);
