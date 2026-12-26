@@ -341,6 +341,29 @@ public sealed class RdVoucherDeletionNumberingTests
                 var offered = option.Value is NumberingMethod.Automatic or NumberingMethod.MultiUserAuto;
                 Assert.Equal(offered, Picker().IsEffectivelyVisible);
             }
+
+            // A NEW type takes the election too: created with the second option, it reloads with it; created
+            // under a method the picker is not offered for, it reloads with the default whatever was selected.
+            vm.ShowGateway();
+            Pump(window);
+            ArrowToAndEnter(window, vm, "Create");
+            ArrowToAndEnter(window, vm, "Voucher Type");
+            var create = vm.VoucherTypeMaster!;
+            Assert.False(create.IsAltering);
+            Assert.Equal("Renumber Vouchers", create.SelectedInsertionBehaviour?.Display);
+            create.Name = "Export Receipt";
+            create.SelectedInsertionBehaviour = create.InsertionBehaviours.Single(o => o.Retain);
+            Key(window, PhysicalKey.A, RawInputModifiers.Control);
+            Assert.Equal("Renumber Vouchers", create.SelectedInsertionBehaviour?.Display);   // reset for the next type
+
+            create.Name = "Manual Receipt";
+            create.SelectedNumbering = create.NumberingMethods.Single(o => o.Value == NumberingMethod.Manual);
+            create.SelectedInsertionBehaviour = create.InsertionBehaviours.Single(o => o.Retain);
+            Key(window, PhysicalKey.A, RawInputModifiers.Control);
+
+            var reloaded = LoadBack(dir, company);
+            Assert.True(reloaded.FindVoucherTypeByName("Export Receipt")!.RetainOriginalVoucherNo);
+            Assert.False(reloaded.FindVoucherTypeByName("Manual Receipt")!.RetainOriginalVoucherNo);
         }
         finally { Cleanup(window, dir); }
     }
