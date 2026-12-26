@@ -3646,11 +3646,12 @@ form seven wrap-enabled labels take 3 lines in headless and 2 in Consolas, so fo
 and about 33 in the real font, and the headless form is about 52 taller than the real one. Read raw, headless says the
 stacked caption pushes the form's *Accept (Ctrl+A)* button wholly out of view at the default 1440 x 900 window (873 to
 903 against a clip at 867; reviewed head 853 to 883; the row hidden, which is `origin/main`'s geometry, 811 to 841).
-Corrected for the wrapping, the real button sits at about 820 to 850 and is visible, with about 15 to spare where
-`origin/main` had about 75. **So `4286890e` stands, and no layout was changed.** A two-line caption beside the picker
+Corrected for the label wrapping alone, the real button sits at about 820 to 850 and is visible, with at least about
+15 to spare where `origin/main` had about 75 (the first row of check boxes also wraps onto fewer lines in Consolas,
+which only adds room). **So `4286890e` stands, and no layout was changed.** A two-line caption beside the picker
 was tried and withdrawn: headless wraps it into three lines and cannot show its geometry at all.
 
 **Not this branch's, for A12 to file (estimated from the same figures, not seen in the running app):** the Voucher
 Type form has no vertical scroller. At 1366 x 768 and 1280 x 720 the form is clipped at 735 and 687, so its Accept
-button and its last rows (default bank and jurisdiction, declaration, terms) are out of view on `origin/main` already;
+button and its last rows (declaration, terms and conditions) are out of view on `origin/main` already;
 Ctrl+A still accepts. Every row added to that form, this track's included, costs room it does not have.
