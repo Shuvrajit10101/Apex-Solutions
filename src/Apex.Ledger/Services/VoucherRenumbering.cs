@@ -17,9 +17,13 @@ namespace Apex.Ledger.Services;
 /// Ours: the vendor's pages say nothing about a note's reference under renumbering
 /// (<c>docs/invented-vs-cloned.md</c> IV-692).</para>
 ///
-/// <para><b>What it does not carry.</b> A staged or rejected e-invoice or e-Way Bill record (one that never
-/// received a portal number) keeps the document number it was staged with. A record that did receive one freezes
-/// its voucher, so neither verb reaches it.</para>
+/// <para><b>What it does not carry, and why it never has to.</b> An e-invoice or e-Way Bill record stores the
+/// document number it was staged under and this writer does not rewrite it. Both planners refuse before they
+/// reach here: a record that received a portal number freezes its voucher
+/// (<see cref="MasterDeletionRules.IsFiledStatutoryDocument"/>), and so does one that was only staged or was
+/// rejected (<see cref="MasterDeletionRules.HoldsStagedPortalRequest"/>, wave 21 review). Without the second
+/// freeze the stale record made <c>EInvoiceService.PrepareRecord</c> refuse the voucher that inherited the
+/// number.</para>
 /// </summary>
 internal static class VoucherRenumbering
 {

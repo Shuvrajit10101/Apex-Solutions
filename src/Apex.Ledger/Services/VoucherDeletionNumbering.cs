@@ -56,7 +56,10 @@ public sealed record VoucherDeletionPlan(
 /// e-Way Bill number was issued against it), so the deletion is refused with
 /// <see cref="FiledDocumentRefusal"/>. The predicate is
 /// <see cref="MasterDeletionRules.IsFiledStatutoryDocument"/>, the one <see cref="VoucherInsertion.Plan"/>
-/// uses, so insertion and deletion freeze the same documents.</item>
+/// uses, so insertion and deletion freeze the same documents. A voucher that carries a STAGED request (one
+/// that never received a portal number) is frozen too, with <see cref="StagedDocumentRefusal"/>: its record
+/// stores the number it was staged under, and a renumbering would leave that record naming another voucher's
+/// number (<see cref="MasterDeletionRules.HoldsStagedPortalRequest"/>).</item>
 /// <item><b>The next number after the HIGHEST voucher is deleted.</b> The page does not state it. Under
 /// <i>Renumber Vouchers</i> the series is contiguous again and the next post takes <c>max + 1</c>, which is the
 /// deleted voucher's number. Under <i>Retain Original Voucher No.</i> the next post also takes
@@ -80,6 +83,18 @@ public static class VoucherDeletionNumbering
         "deleting it would renumber a later voucher that has already been filed (a generated IRN or e-Way Bill), "
         + "changing a document number that has been reported. Cancel it instead (Alt+X): a cancelled voucher "
         + "keeps its number, so no other number moves.";
+
+    /// <summary>
+    /// The sentence shown when a voucher that would be renumbered carries an e-invoice or e-Way Bill request that
+    /// was staged (or rejected) and never received a portal number. Ours (wave 21 review, finding F1): the
+    /// staged record stores the document number it was staged under and nothing rewrites it, so after a
+    /// renumbering it would name a number that belongs to another voucher, and that other voucher could never be
+    /// e-invoiced (<see cref="MasterDeletionRules.HoldsStagedPortalRequest"/>).
+    /// </summary>
+    public const string StagedDocumentRefusal =
+        "deleting it would renumber a later voucher that has an e-invoice or e-Way Bill request staged under its "
+        + "present number, and the staged request would go on naming that number. Cancel it instead (Alt+X): a "
+        + "cancelled voucher keeps its number, so no other number moves.";
 
     /// <summary>The plan for deleting the accounting voucher <paramref name="deleting"/>. Mutates nothing.</summary>
     public static VoucherDeletionPlan Plan(Company company, Voucher deleting)
@@ -142,6 +157,12 @@ public static class VoucherDeletionNumbering
         foreach (var v in movers)
             if (MasterDeletionRules.IsFiledStatutoryDocument(company, v.Id))
                 return new VoucherDeletionPlan(FiledDocumentRefusal, none, method);
+
+        // A staged (never filed) e-invoice or e-Way Bill request among the movers. Asked after the filed check
+        // over ALL movers, so a filed document anywhere in the range is the diagnosis the operator reads first.
+        foreach (var v in movers)
+            if (MasterDeletionRules.HoldsStagedPortalRequest(company, v.Id))
+                return new VoucherDeletionPlan(StagedDocumentRefusal, none, method);
 
         var renumbers = movers.Select(v => new VoucherRenumber(v.Id, v.Number, v.Number - 1)).ToList();
         return new VoucherDeletionPlan(null, renumbers, method);

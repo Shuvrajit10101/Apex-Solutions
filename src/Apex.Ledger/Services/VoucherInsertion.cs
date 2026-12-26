@@ -172,6 +172,19 @@ public static class VoucherInsertion
         + "Voucher (Alt+A), which numbers the new entry without touching any existing one.";
 
     /// <summary>
+    /// The sentence the shell shows when a voucher in the shift range carries an e-invoice or e-Way Bill request
+    /// that was staged (or rejected) and never received a portal number. Ours (wave 21 review, finding F1): the
+    /// staged record stores the document number it was staged under and nothing rewrites it
+    /// (<see cref="MasterDeletionRules.HoldsStagedPortalRequest"/>). The same rule as
+    /// <see cref="VoucherDeletionNumbering.StagedDocumentRefusal"/>, so the two verbs still freeze the same
+    /// documents.
+    /// </summary>
+    public const string StagedDocumentRefusal =
+        "Insert would renumber a voucher that has an e-invoice or e-Way Bill request staged under its present "
+        + "number, and the staged request would go on naming that number. Insert it after that document, or use "
+        + "Add Voucher (Alt+A), which numbers the new entry without touching any existing one.";
+
+    /// <summary>
     /// Computes what inserting a voucher of <paramref name="type"/> immediately ABOVE <paramref name="anchor"/>
     /// would do to <paramref name="type"/>'s number series. Mutates nothing.
     ///
@@ -259,6 +272,12 @@ public static class VoucherInsertion
         foreach (var v in successors)
             if (MasterDeletionRules.IsFiledStatutoryDocument(company, v.Id))
                 return new VoucherInsertionPlan(FiledDocumentRefusal, 0, none, type.Numbering);
+
+        // A staged (never filed) e-invoice or e-Way Bill request in the shift range: the same second freeze
+        // VoucherDeletionNumbering applies, asked after the filed check over every successor.
+        foreach (var v in successors)
+            if (MasterDeletionRules.HoldsStagedPortalRequest(company, v.Id))
+                return new VoucherInsertionPlan(StagedDocumentRefusal, 0, none, type.Numbering);
 
         // The newcomer takes the first successor's number; every successor shifts up by one.
         // Ordered ascending by the number being vacated, which is also the order Apply must NOT rely on —

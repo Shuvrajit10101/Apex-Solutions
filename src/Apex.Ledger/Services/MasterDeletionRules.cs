@@ -313,6 +313,36 @@ public static class MasterDeletionRules
         return false;
     }
 
+    /// <summary>
+    /// True when the voucher carries an e-invoice or e-Way Bill record that is NOT a filed document
+    /// (<see cref="IsFiledStatutoryDocument"/> is false for it): a request that was staged, or one the portal
+    /// rejected. Such a record stores the document number it was staged under
+    /// (<c>EInvoiceRecord.DocumentNumberUpper</c>, <c>EWayBillRecord.DocumentNumberUpper</c>) and nothing rewrites
+    /// it.
+    ///
+    /// <para><b>Why renumbering must not reach such a voucher</b> (wave 21 review, finding F1). Renumbering the
+    /// voucher leaves the record naming the number the voucher used to have. That number then belongs to another
+    /// voucher, and <c>EInvoiceService.PrepareRecord</c> refuses that other voucher with <i>"Document number ... is
+    /// already used by an e-invoice record"</i>, because <c>Company.HasEInvoiceDocumentNumber</c> counts every
+    /// record at any status. No screen can clear the stale record, so a covered invoice could never be
+    /// e-invoiced. Measured: Sales 1, 2, 3 (staged), 4; delete 2; the invoice that was 4 is now 3 and is refused.
+    /// The staged INV-01 or EWB-01 file may also already have been uploaded under the old number.</para>
+    ///
+    /// <para>This is NOT a reason to refuse deleting the voucher itself as a filed document (a staged request
+    /// burned no number, see <see cref="IsFiledStatutoryDocument"/>); it is only read by the two renumbering
+    /// planners, <see cref="VoucherDeletionNumbering"/> and <see cref="VoucherInsertion"/>, over the vouchers
+    /// that would MOVE. Ours: the vendor's pages say nothing about a staged request under renumbering.</para>
+    /// </summary>
+    public static bool HoldsStagedPortalRequest(Company company, Guid voucherId)
+    {
+        ArgumentNullException.ThrowIfNull(company);
+
+        if (IsFiledStatutoryDocument(company, voucherId)) return false;
+
+        return company.EInvoiceRecords.Any(r => r.SourceVoucherId == voucherId)
+            || company.EWayBillRecords.Any(r => r.SourceVoucherId == voucherId);
+    }
+
     // ==================================================================== voucher: the referential guard
 
     /// <summary>
