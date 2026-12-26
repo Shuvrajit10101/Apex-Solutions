@@ -247,7 +247,7 @@ public sealed class RdVoucherDeletionNumberingTests
             Key(window, PhysicalKey.D, RawInputModifiers.Alt);
 
             Assert.True(vm.IsAcceptPromptOpen);
-            Assert.Contains("Delete Receipt No. 2?", vm.AcceptPromptText);
+            Assert.Contains("Delete Receipt No. 2 dated ", vm.AcceptPromptText);
             Assert.Contains("renumbered to close the gap: No. 3 becomes No. 2.", vm.AcceptPromptText);
             // Nothing has happened yet.
             Assert.Equal(new[] { "100=1", "200=2", "300=3" }, ReloadedDayBook(dir, company, "Receipt"));
@@ -258,7 +258,8 @@ public sealed class RdVoucherDeletionNumberingTests
             Assert.Equal(
                 new[] { "100.00: Receipt No. 1", "300.00: Receipt No. 2" },
                 OnScreenDayBook(vm));
-            Assert.Contains("Receipt No. 2 deleted.", vm.Notice);
+            Assert.StartsWith("Receipt No. 2 dated ", vm.Notice);
+            Assert.Contains(" deleted.", vm.Notice);
             Assert.Contains("No. 3 became No. 2.", vm.Notice);
         }
         finally { Cleanup(window, dir); }
@@ -289,7 +290,7 @@ public sealed class RdVoucherDeletionNumberingTests
             Key(window, PhysicalKey.D, RawInputModifiers.Alt);
 
             Assert.True(vm.IsAcceptPromptOpen);
-            Assert.Contains("Delete Receipt No. 2?", vm.AcceptPromptText);
+            Assert.Contains("Delete Receipt No. 2 dated ", vm.AcceptPromptText);
             Assert.DoesNotContain("renumber", vm.AcceptPromptText, StringComparison.OrdinalIgnoreCase);
 
             Key(window, PhysicalKey.Y);

@@ -151,7 +151,8 @@ public static class VoucherDeletionNumbering
     /// Applies <paramref name="plan"/>'s renumbering. A no-op for a plan that rewrites nothing; throws for a
     /// refused plan. Every target and value is read from the plan, never re-derived, so each voucher is written
     /// once and the order of application cannot matter (the same reason as <see cref="VoucherInsertion.Apply"/>).
-    /// Call it AFTER the voucher has been removed.
+    /// A credit or debit note that names a renumbered invoice as its original moves with it
+    /// (<see cref="VoucherRenumbering"/>). Call it AFTER the voucher has been removed.
     /// </summary>
     public static void Apply(Company company, VoucherDeletionPlan plan)
     {
@@ -160,10 +161,6 @@ public static class VoucherDeletionNumbering
         if (!plan.IsAllowed)
             throw new InvalidOperationException("Refused deletion plan applied: " + plan.Refusal);
 
-        foreach (var r in plan.Renumbers)
-        {
-            if (company.FindVoucher(r.VoucherId) is { } v) v.Number = r.To;
-            else if (company.FindInventoryVoucher(r.VoucherId) is { } s) s.Number = r.To;
-        }
+        VoucherRenumbering.Write(company, plan.Renumbers);
     }
 }

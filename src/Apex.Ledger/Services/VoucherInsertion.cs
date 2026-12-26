@@ -141,7 +141,12 @@ public sealed record VoucherInsertionPlan(
 /// the vendor's own description of the option: <i>"Set this option, if you do not want to change the existing
 /// voucher numbers on insertion of new vouchers or deletion of existing vouchers."</i></para>
 ///
-/// <para>⚠️ <b>WHAT IS STILL OURS AND IS NOT CLAIMED CLONED: THE DELETION HALF.</b> The vendor's sentence names
+/// <para>🟢 <b>THE PARAGRAPH BELOW IS SUPERSEDED, 2026-12-26 (wave 21): THE DELETION HALF IS BUILT.</b>
+/// <c>LedgerService.Delete</c> and <c>InventoryPostingService.Delete</c> now read the same flag through
+/// <see cref="VoucherDeletionNumbering"/>, behind the same freeze. The paragraph is kept so a reader can see
+/// what the limitation was.</para>
+///
+/// <para>⚠️ <b>WHAT WAS OURS UNTIL WAVE 21: THE DELETION HALF.</b> The vendor's sentence names
 /// <i>insertion</i> AND <i>deletion</i> — <i>"when you <b>insert or delete</b> a voucher, the existing voucher
 /// numbers are adjusted automatically"</i> — and 🔴 <b>the page's worked example for EACH option is a DELETION,
 /// not an insertion</b> (<i>Renumber</i>: <i>"If the sequence is 1, 2, 3 and voucher 2 is deleted, the remaining
@@ -286,9 +291,10 @@ public static class VoucherInsertion
             throw new InvalidOperationException(
                 "Refused insertion plan applied: " + plan.Refusal);
 
-        foreach (var r in plan.Renumbers)
-            if (company.FindVoucher(r.VoucherId) is { } v)
-                v.Number = r.To;
+        // Wave 21: through the shared writer, so a credit or debit note that names a renumbered invoice as its
+        // original keeps naming THAT invoice (GSTR-1 Table 9B reports the stored text). Before, the note went on
+        // carrying the number the invoice used to have, which after an insertion belongs to another invoice.
+        VoucherRenumbering.Write(company, plan.Renumbers);
     }
 
     /// <summary>Day Book order — <c>(Date, then position in the book)</c> — as a list of voucher ids, so a rank

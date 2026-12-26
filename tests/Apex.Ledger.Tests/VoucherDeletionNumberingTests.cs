@@ -480,4 +480,79 @@ public sealed class VoucherDeletionNumberingTests
 
         Assert.Equal(new[] { "A=1", "C=3" }, DayBookOf(c, type));
     }
+
+    // ============================================================ ours: a note's original-invoice reference (IV-692)
+
+    /// <summary>A note voucher of another type, linked to <paramref name="original"/> by id and by its number as text.</summary>
+    private static GstCreditDebitNoteLink LinkNoteTo(Company c, Voucher original, string storedNumber)
+    {
+        var receipt = c.FindVoucherTypeByName("Receipt")!;
+        var cash = c.FindLedgerByName("Cash")!;
+        var party = Ledger(c, "Acme Traders", "Sundry Debtors", debit: true);
+        var note = new Voucher(Guid.NewGuid(), receipt.Id, original.Date.AddDays(20), new[]
+        {
+            new EntryLine(cash.Id, Money.FromRupees(10m), DrCr.Debit),
+            new EntryLine(party.Id, Money.FromRupees(10m), DrCr.Credit),
+        }, narration: "note");
+        new LedgerService(c).Post(note);
+        var link = new GstCreditDebitNoteLink(
+            Guid.NewGuid(), note.Id, CdnType.Credit, original.Id, storedNumber, original.Date, "01");
+        c.AddCreditDebitNoteLink(link);
+        return link;
+    }
+
+    /// <summary>
+    /// OURS. A credit note stores the number of its original invoice as text, and GSTR-1 Table 9B reports that
+    /// text (<c>Gstr1</c> copies <c>GstCreditDebitNoteLink.OriginalInvoiceNumber</c> onto the row). When a
+    /// deletion renumbers the original from 3 to 2, the stored text becomes 2: the note still names its own
+    /// original. A text the operator typed
+    /// that is not the invoice's number is left exactly as typed.
+    /// </summary>
+    [Fact]
+    public void A_deletion_that_renumbers_an_invoice_carries_the_notes_that_name_it()
+    {
+        var c = Seed();
+        var type = JournalWith(c, NumberingMethod.Automatic);
+        Post(c, type, FyStart.AddDays(1), "A");
+        var b = Post(c, type, FyStart.AddDays(2), "B");
+        var original = Post(c, type, FyStart.AddDays(3), "C");
+        var byNumber = LinkNoteTo(c, original, c.FormatVoucherNumber(original));
+        var typed = LinkNoteTo(c, original, "EXT-9");
+        Assert.Equal("3", byNumber.OriginalInvoiceNumber);
+        var order = c.CreditDebitNoteLinks.Select(l => l.Id).ToArray();
+
+        new LedgerService(c).Delete(b.Id);
+
+        Assert.Equal(2, original.Number);
+        var carried = c.CreditDebitNoteLinks.Single(l => l.Id == byNumber.Id);
+        Assert.Equal("2", carried.OriginalInvoiceNumber);
+        Assert.Equal(c.FormatVoucherNumber(original), carried.OriginalInvoiceNumber);
+        Assert.Equal(original.Id, carried.OriginalInvoiceVoucherId);
+        Assert.Equal(byNumber.CdnVoucherId, carried.CdnVoucherId);
+        Assert.Equal(byNumber.OriginalInvoiceDate, carried.OriginalInvoiceDate);
+        Assert.Equal("EXT-9", c.CreditDebitNoteLinks.Single(l => l.Id == typed.Id).OriginalInvoiceNumber);
+        Assert.Equal(order, c.CreditDebitNoteLinks.Select(l => l.Id).ToArray());
+    }
+
+    /// <summary>
+    /// The same carry on the INSERT path, which shares the writer. Before wave 21 an insertion above an invoice
+    /// moved it from 3 to 4 and left its credit note naming 3, the number the invoice below it had just taken.
+    /// </summary>
+    [Fact]
+    public void An_insertion_that_renumbers_an_invoice_carries_the_notes_that_name_it()
+    {
+        var c = Seed();
+        var type = JournalWith(c, NumberingMethod.Automatic);
+        Post(c, type, FyStart.AddDays(1), "A");
+        var b = Post(c, type, FyStart.AddDays(2), "B");
+        var original = Post(c, type, FyStart.AddDays(3), "C");
+        var link = LinkNoteTo(c, original, c.FormatVoucherNumber(original));
+
+        var plan = VoucherInsertion.Plan(c, type, anchor: b);
+        Assert.True(plan.IsAllowed);
+        VoucherInsertion.Apply(c, plan);
+
+        Assert.Equal(4, original.Number);
+        Assert.Equal("4", c.CreditDebitNoteLinks.Single(l => l.Id == link.Id).OriginalInvoiceNumber);
+    }
 }
