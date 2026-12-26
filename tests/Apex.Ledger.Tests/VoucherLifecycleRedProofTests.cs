@@ -66,9 +66,15 @@ public class VoucherLifecycleRedProofTests
 
         var bTenth = b.Company.Vouchers.Single(v => v.Id == b.TenthId);
 
-        // 1 — the number is REUSED from the top of the sequence, not retained.
+        // 1 — the number is not retained. This read 12 until wave 21: Delete now honours the type's "Renumber
+        // Vouchers" behaviour (census 5.3 / 5.5), so withdrawing invoice 10 moves invoice 11 down to 10 and the
+        // re-post takes 11. The corrected invoice therefore carries ANOTHER document's old number, and that
+        // document carries the corrected invoice's: the identity harm is the same harm, one number lower.
         Assert.Equal(10, bTenth.Number);
-        Assert.Equal(12, rePosted.Number);
+        Assert.Equal(11, rePosted.Number);
+        Assert.NotEqual(
+            rePosted.Id,
+            a.Company.Vouchers.Single(v => v.TypeId == rePosted.TypeId && v.Number == 10).Id);
 
         // 2 — the corrected voucher lands LAST, not 10th.
         Assert.Equal(9, b.Company.Vouchers.ToList().FindIndex(v => v.Id == b.TenthId));

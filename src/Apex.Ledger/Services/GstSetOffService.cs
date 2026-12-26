@@ -316,7 +316,7 @@ public sealed class GstSetOffService
         // re-run is a confirmed replace, never an additive second voucher.
         var priorLines = _company.GstSetoffLines.Where(l => l.Period == period).ToList();
         foreach (var voucherId in priorLines.Select(l => l.VoucherId).Distinct().ToList())
-            if (_company.FindVoucher(voucherId) is not null) ledgerService.Delete(voucherId);
+            if (_company.FindVoucher(voucherId) is not null) ledgerService.DeleteForReplacement(voucherId);
         foreach (var line in priorLines) _company.RemoveGstSetoffLine(line);
 
         if (allocation.Lines.Count == 0) return null; // all-cash period — nothing to set off

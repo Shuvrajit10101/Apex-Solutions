@@ -19,6 +19,8 @@ using MasterDeletionRules = Apex.Ledger.Services.MasterDeletionRules;
 // Census row 5.5 — Insert Voucher's number-series planner. Aliased for the reason above, not imported.
 using VoucherInsertion = Apex.Ledger.Services.VoucherInsertion;
 using VoucherInsertionPlan = Apex.Ledger.Services.VoucherInsertionPlan;
+using VoucherDeletionNumbering = Apex.Ledger.Services.VoucherDeletionNumbering;
+using VoucherDeletionPlan = Apex.Ledger.Services.VoucherDeletionPlan;
 
 namespace Apex.Desktop.ViewModels;
 
@@ -11428,9 +11430,35 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         if (!GuardsAllowDeletion(() => MasterDeletionRules.EnsureVoucherDeletable(Company, voucher),
                                  CancelRoutingFor(voucher))) return false;
 
+        // Census 5.3 / 5.5: under the type's "Renumber Vouchers" behaviour the deletion moves every higher number
+        // of the type down by one. The question says so BEFORE the operator answers it.
+        var renumbering = RenumberClause(VoucherDeletionNumbering.Plan(Company, voucher), done: false);
+
         return Arm(DeletionTarget.Voucher, id,
             $"Delete {VoucherLabel(voucher)}? The entry and every line on it are removed from the books "
-            + "permanently, and there is no undo. (Y/N)");
+            + $"permanently, and there is no undo.{renumbering} (Y/N)");
+    }
+
+    /// <summary>
+    /// The sentence a deletion prompt (<paramref name="done"/> false) or its outcome notice (true) adds when the
+    /// deletion renumbers later vouchers of the type, or an empty string when nothing moves. Census 5.3 / 5.5:
+    /// the vendor's <i>Renumber Vouchers</i> behaviour rewrites document numbers the operator did not touch, so
+    /// both the question and the answer name the range.
+    /// </summary>
+    private static string RenumberClause(VoucherDeletionPlan plan, bool done)
+    {
+        if (!plan.IsAllowed || !plan.RewritesExistingNumbers) return string.Empty;
+
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var first = plan.Renumbers[0];
+        var last = plan.Renumbers[^1];
+        var range = plan.Renumbers.Count == 1
+            ? $"No. {first.From.ToString(inv)} {(done ? "became" : "becomes")} No. {first.To.ToString(inv)}"
+            : $"Nos. {first.From.ToString(inv)} to {last.From.ToString(inv)} {(done ? "became" : "become")} "
+              + $"{first.To.ToString(inv)} to {last.To.ToString(inv)}";
+        return done
+            ? $" The later vouchers of this type were renumbered to close the gap: {range}."
+            : $" The later vouchers of this type are renumbered to close the gap: {range}.";
     }
 
     /// <summary>
@@ -11477,9 +11505,11 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 () => new Apex.Ledger.Services.InventoryPostingService(Company).EnsureDeletable(id),
                 StockCancelRouting())) return false;
 
+        var renumbering = RenumberClause(VoucherDeletionNumbering.Plan(Company, voucher), done: false);
+
         return Arm(DeletionTarget.InventoryVoucher, id,
             $"Delete {InventoryVoucherLabel(voucher)}? The entry and every stock line on it are removed from "
-            + "the books permanently, the stock it moved is un-moved, and there is no undo. (Y/N)");
+            + $"the books permanently, the stock it moved is un-moved, and there is no undo.{renumbering} (Y/N)");
     }
 
     /// <summary>
@@ -11775,6 +11805,8 @@ public sealed partial class MainWindowViewModel : ViewModelBase
         }
 
         string what;
+        // Census 5.3 / 5.5: what the deletion did to the type's later numbers, said in the outcome notice.
+        var renumbered = string.Empty;
         try
         {
             switch (kind)
@@ -11785,6 +11817,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                     // Re-ask the guards immediately before the irreversible act: the confirmation has been on
                     // screen for an unbounded time and nothing stops another surface changing the book meanwhile.
                     MasterDeletionRules.EnsureVoucherDeletable(Company, voucher);
+                    renumbered = RenumberClause(VoucherDeletionNumbering.Plan(Company, voucher), done: true);
                     new Apex.Ledger.Services.LedgerService(Company).Delete(id);
                     break;
 
@@ -11800,6 +11833,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
                 {
                     if (Company.FindInventoryVoucher(id) is not { } stockVoucher) return;
                     what = InventoryVoucherLabel(stockVoucher);
+                    renumbered = RenumberClause(VoucherDeletionNumbering.Plan(Company, stockVoucher), done: true);
                     new Apex.Ledger.Services.InventoryPostingService(Company).Delete(id);
                     break;
                 }
@@ -11886,7 +11920,7 @@ public sealed partial class MainWindowViewModel : ViewModelBase
             return;
         }
 
-        RaiseLifecycleNotice($"{what} deleted.");
+        RaiseLifecycleNotice($"{what} deleted.{renumbered}");
         RefreshDeletionSurface(kind);
     }
 

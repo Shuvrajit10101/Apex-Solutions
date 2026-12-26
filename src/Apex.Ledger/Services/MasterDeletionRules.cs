@@ -561,6 +561,15 @@ public static class MasterDeletionRules
                 $"Cannot delete {label}: {head} ({string.Join(", ", references)}). "
                 + "No screen can detach them, so cancel the voucher instead (Alt+X).");
         }
+
+        // ---- guard 3: the renumbering freeze (census 5.3 / 5.5). Under the type's "Renumber Vouchers"
+        // behaviour a deletion moves every higher number of the type down by one; if one of those vouchers is a
+        // filed document its reported number would change, so the deletion is refused here, BEFORE the Y/N
+        // question, with the sentence LedgerService.Delete itself would throw. Last, because the two guards
+        // above are about this voucher and are the more specific diagnosis when they apply.
+        var numbering = VoucherDeletionNumbering.Plan(company, voucher);
+        if (!numbering.IsAllowed)
+            throw new InvalidOperationException($"Cannot delete {label}: {numbering.Refusal}");
     }
 
     // ==================================================================== master side
