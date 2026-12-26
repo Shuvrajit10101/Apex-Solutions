@@ -3569,8 +3569,8 @@ bindings and a test file), which was kept, corrected and proved. Not merged; A12
 **▶ T2-252 (rows 3.2, 3.5).** The Stock Category and Unit pane headings are bound to `Caption`. The Unit heading now
 reads *Unit Creation* / *Unit Alteration*, the vendor's names (`units-of-measurement/`). Row 3.2 re-proved whole by
 keys on a reloaded book: name, alias, parent (picker by Tab, Enter, arrows, Enter), create, alter, delete. The rescue
-commit cited the unit quote to `manage-stock-item-tally/`; the quote is on `units-of-measurement/`, and the same wrong
-URL is still in `InventoryMasterPointerAlterTests` on main. 3.5 stays PARTIAL on `IV-74`.
+commit cited the unit quote to `manage-stock-item-tally/`; the quote is on `units-of-measurement/`. The same wrong URL
+was in `InventoryMasterPointerAlterTests` and `IV-74` on main; both are corrected. 3.5 stays PARTIAL on `IV-74`.
 
 **▶ Rows 5.3 and 5.5, the deletion half (`IV-82`).** `VoucherDeletionNumbering` plans what a deletion does to the
 type's numbers; `LedgerService.Delete` and `InventoryPostingService.Delete` apply it. *Renumber Vouchers*: 1, 2, 3
@@ -3580,6 +3580,9 @@ so an operator could never choose *Retain*; the Voucher Type master now has the 
 pre-existing on the insert path:** a credit note kept the old number of a renumbered original invoice (GSTR-1 9B
 reads that text); insert and delete now share one writer that carries it. Two tests that pinned the old gap under the
 default were re-scoped. The GST set-off re-run keeps its old numbering through `DeleteForReplacement`.
+
+Three more tests that pinned the old gap were re-scoped after the first full gate reddened them: the Io import
+gap test and the eight-kind stock neighbour test (now both options per kind).
 
 **▶ T2-253 (row 3.3).** Alt+B and its button on Multi Stock Item Alteration stage the removal of the listed items'
 opening balances; Ctrl+A applies it.

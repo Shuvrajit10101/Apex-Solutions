@@ -57,6 +57,10 @@ public sealed class VoucherNumberDuplicateImportTests
         svc.Post(Journal(jrnlType, 0, exp, cash)); // auto #1
         var v2 = svc.Post(Journal(jrnlType, 0, exp, cash)); // auto #2
         svc.Post(Journal(jrnlType, 0, exp, cash)); // auto #3
+        // Wave 21 (census 5.3 / 5.5): a deletion leaves a gap only under the type's "Retain Original Voucher
+        // No." behaviour; under the default (Renumber Vouchers) it now closes it, as the vendor does. This test
+        // is about the IMPORT keeping a gap, so the source book makes its gap the way a book can.
+        a.VoucherTypes.First(t => t.BaseType == VoucherBaseType.Journal).RetainOriginalVoucherNo = true;
         svc.Delete(v2.Id); // delete #2 ⇒ a gap: {1, 3}
         Assert.Equal(new[] { 1, 3 }, Numbers(a, VoucherBaseType.Journal));
 
