@@ -467,10 +467,18 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
     public bool ShowsOpeningQuantity => Kind == MultiMasterKind.StockItem && !IsAltering;
 
     /// <summary>
-    /// True on the <b>Multi Ledger Alteration</b> screen only — the surface the vendor documents <b>Alt+B (Zero
-    /// Opening Balance)</b> on.
+    /// True on the two screens the vendor documents <b>Alt+B (Zero Opening Balance)</b> on: <b>Multi Ledger
+    /// Alteration</b> and, since wave 21 (T2-253, census 3.3), <b>Multi Stock Item Alteration</b>.
     /// </summary>
-    public bool ShowsZeroOpeningBalance => Kind == MultiMasterKind.Ledger && IsAltering;
+    public bool ShowsZeroOpeningBalance =>
+        IsAltering && Kind is MultiMasterKind.Ledger or MultiMasterKind.StockItem;
+
+    /// <summary>
+    /// T2-253: Alt+B has been pressed on the Multi Stock Item Alteration grid and Ctrl+A has not yet applied or
+    /// a reload discarded it. The stock-item alteration grid shows no opening column (an alteration never
+    /// re-applies an opening quantity), so the staged removal lives here and is announced on the message line.
+    /// </summary>
+    public bool IsStockOpeningRemovalStaged { get; private set; }
 
     /// <summary>The header "Under …" options: the "All Items" sentinel first, then every candidate parent.</summary>
     public ObservableCollection<MultiMasterUnderOption> UnderGroupOptions { get; } = new();
@@ -733,6 +741,9 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
         Rows.Clear();
         MessageIsError = false;
         Message = null;
+        // T2-253: a staged Alt+B belongs to the rows it was pressed over. A reload (another Under, a refusal,
+        // a completed accept) shows a different or re-read set, so the stage does not carry across it.
+        IsStockOpeningRemovalStaged = false;
 
         var filter = SelectedUnderGroup?.Parent;
         var n = 0;
@@ -879,6 +890,7 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
     public bool ZeroOpeningBalances()
     {
         if (!ShowsZeroOpeningBalance) return false;
+        if (Kind == MultiMasterKind.StockItem) return StageStockOpeningRemoval();
 
         var touched = 0;
         foreach (var row in Rows)
@@ -895,6 +907,37 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
             : $"Opening balance cleared on {touched} {(touched == 1 ? "ledger" : "ledgers")} — "
               + "press Ctrl+A to apply.";
         return touched > 0;
+    }
+
+    /// <summary>
+    /// 🔴 <b>Alt+B — Zero Opening Balance</b>, on the Multi Stock Item Alteration screen (T2-253, census 3.3).
+    ///
+    /// <para><b>R7 — ATTESTED.</b> <c>help.tallysolutions.com/stock-items-faq/</c> (last updated 2026-10-23,
+    /// opened by content 2026-12-26), entry <i>"How to remove the opening balances of all stock items?"</i>: the
+    /// Multi Alter screen is opened from the Chart of Accounts with Alt+H, <i>All Items</i> is selected, then
+    /// Alt+B, which the page labels <i>"(Zero Opening Balance)"</i>, then the screen is accepted; <i>"The opening
+    /// balances of all Stock Items will get removed."</i></para>
+    ///
+    /// <para>It STAGES the removal for every stock item listed on the grid (the header's <i>Under</i> choice
+    /// decides which; <i>All Items</i> lists them all). Nothing is written until Ctrl+A, like every other edit
+    /// on this screen, and reloading the grid discards it.</para>
+    /// </summary>
+    private bool StageStockOpeningRemoval()
+    {
+        var carrying = Rows.Count(r => r.IsExisting && _company.OpeningBalancesFor(r.ExistingId).Any());
+
+        MessageIsError = false;
+        if (carrying == 0)
+        {
+            IsStockOpeningRemovalStaged = false;
+            Message = "Every opening balance on this screen is already nil.";
+            return false;
+        }
+
+        IsStockOpeningRemovalStaged = true;
+        Message = $"Opening balance will be removed from {carrying} "
+                  + $"{(carrying == 1 ? "stock item" : "stock items")} — press Ctrl+A to apply.";
+        return true;
     }
 
     /// <summary>
@@ -1199,7 +1242,17 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
                     row.AllocateRevenue, row.AllocateNonRevenue));
         }
 
-        if (pending.Count == 0)
+        // T2-253: the stock items whose opening balance a staged Alt+B removes. Every listed item, not only
+        // the changed rows: the vendor's verb is "of all Stock Items" on the screen.
+        var openingRemovals = IsStockOpeningRemovalStaged && Kind == MultiMasterKind.StockItem
+            ? Rows.Where(r => r.IsExisting).Select(r => r.ExistingId).ToList()
+            : new List<Guid>();
+        var openingsToRemove = openingRemovals
+            .SelectMany(id => _company.OpeningBalancesFor(id))
+            .ToList();
+        var itemsZeroed = openingsToRemove.Select(b => b.StockItemId).Distinct().Count();
+
+        if (pending.Count == 0 && openingsToRemove.Count == 0)
         {
             MessageIsError = false;
             Message = "Nothing changed — edit a row, then press Ctrl+A.";
@@ -1215,6 +1268,9 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
         try
         {
             WriteAlterBatch(pending);
+            // T2-253: inside the same rollback point, so a refused batch puts the opening balances back too
+            // (MasterStateSnapshot captures Company.StockOpeningBalances).
+            foreach (var opening in openingsToRemove) _company.RemoveStockOpeningBalance(opening);
         }
         catch (InvalidOperationException ex)
         {
@@ -1238,7 +1294,12 @@ public sealed partial class MultiMasterCreateViewModel : ViewModelBase
         RefreshParentOptions();
         LoadExistingRows();   // re-read the company so the grid shows what was actually stored
         MessageIsError = false;
-        Message = $"{pending.Count} {noun} altered.";
+        var zeroed = itemsZeroed == 0
+            ? string.Empty
+            : $"Opening balance removed from {itemsZeroed} {(itemsZeroed == 1 ? "stock item" : "stock items")}.";
+        Message = pending.Count == 0
+            ? zeroed
+            : zeroed.Length == 0 ? $"{pending.Count} {noun} altered." : $"{pending.Count} {noun} altered. {zeroed}";
         _onChanged();
         return true;
     }

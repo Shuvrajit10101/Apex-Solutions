@@ -1221,6 +1221,9 @@ public partial class MainWindow : Window
         // Placed FIRST among this file's Alt+B arms deliberately, so the scoping is decided here rather than
         // depending on the arm below returning null — though it does: BrowseRequest() switches on specific
         // screens and MultiMasterCreate is not one of them, so the browse arm was never going to claim this key
+        // T2-253 (wave 21): the same arm now serves the Multi STOCK ITEM Alteration grid, where the vendor
+        // documents the same chord (help.tallysolutions.com/stock-items-faq/, "How to remove the opening balances
+        // of all stock items?": Alt+B, labelled "(Zero Opening Balance)", then accept the screen).
         // here. ZeroOpeningBalances() is itself gated on ShowsZeroOpeningBalance (the ledger grid in ALTER mode
         // only), so the chord is a no-op on the create grid and on the other four families; `e.Handled` follows
         // that gate rather than being set unconditionally, so Alt+B keeps falling through everywhere it used to.
