@@ -3584,3 +3584,22 @@ after posting is written with a blank `HsnCd`; an SEZ or export sale of a rated 
 now lists `SEZWPA` / `SEZWPNA`. The printed invoice was measured and is right; `VoucherPrintProjector` untouched. Census
 untouched; rows 6.14 and 6.21 stay PARTIAL (no live IRP; LUT master, shipping bill, 6C). Report:
 `Apex-Review-Artifacts/w21-build-rb.json`.
+
+## 2026-12-26 — WAVE 21 TRACK `rb` REVIEWED (two readers; not merged)
+
+The first review died on a usage limit on 2026-12-25 with its notes and one commit (`e6a4ba5f`, a doc comment and §2BN
+only) in place; a second reader finished it. **What the review changed in the record.** (1) The builder wrote that NIC's
+schema workbook "was not read again". It was, twice (2026-12-25 and 2026-12-26, 198,376 bytes both times): rules 16 and 17
+of its Validations sheet **still say 96 for an SEZ buyer**, so NIC's workbook and NIC's API page disagree today. The API
+page and the vendor's field table are followed (`IV-669`); only the live IRP can settle it. (2) **`T2-248` reaches INV-01**
+(census 6.14): give the 0% ledger a rate after posting and this branch alone writes the `T2-244` file again. With track
+`rc`'s source laid over this tree the file is right and the 13 tests of this track pass, so **land `rb` before `rc` and
+re-run `Inv01ZeroRatedLegAndSezStateReloadTests` on the merged tree**; no test asserts INV-01 across the master edit yet.
+(3) Found, in `Gstr1` and not in this track's file: with two posted rates, a ledger set to 0% after posting **drops out of
+GSTR-1 Table 12** (4A states 1,333.34 / IGST 220.00, Table 12 lists 1,000.01 / 180.00); `rc` does not change it. (4) A
+registered buyer with no State on record prints a blank State while INV-01 states the State of its GSTIN. All four are in
+`IV-670`. **Looked for the same split elsewhere:** the printed invoice and GSTR-1 Table 12, 6A and 6B agree with INV-01
+line for line on a reloaded book; no e-Way Bill can be prepared for an invoice without stock, and with stock EWB-01 was
+already right and now states the same State as INV-01 for an SEZ buyer (33 and 33; INV-01 said 96 before). Mutations by
+the reviewers, each red by test name, and the probes: `Apex-Review-Artifacts/w21/rev-rb/`. Report, with the four gate
+counts: `Apex-Review-Artifacts/w21-review-rb.json`. Census untouched.
