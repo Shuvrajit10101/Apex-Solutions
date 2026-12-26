@@ -8458,7 +8458,7 @@
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:StockCategoryMasterViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="6">
-                            <TextBlock Grid.Row="0" Text="Stock Category Creation"
+                            <TextBlock Grid.Row="0" Name="StockCategoryMasterCaption" Text="{Binding Caption}"
                                        FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
                                        HorizontalAlignment="Center" Margin="0,8,0,10"/>
 
@@ -8938,7 +8938,7 @@
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:UnitMasterViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="6">
-                            <TextBlock Grid.Row="0" Text="Unit of Measure Creation"
+                            <TextBlock Grid.Row="0" Name="UnitMasterCaption" Text="{Binding Caption}"
                                        FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
                                        HorizontalAlignment="Center" Margin="0,8,0,10"/>
 
