@@ -2023,6 +2023,9 @@ as the vendor's.
 
 ### IV-82 · The vendor's insertion/deletion switch names **deletion** too — we honour it on INSERT only
 
+> 🟢 **CLOSED 2026-12-26 (wave 21, track rd).** Deletion now reads the switch in both engines, behind the same freeze.
+> See `IV-689` to `IV-692` for what is cloned and what stays ours. The table below is the record of the gap as it stood.
+
 | | |
 |---|---|
 | **Severity** | **MEDIUM.** No figure is wrong today, but half an attested setting is unwired, and under the vendor's own default (*Renumber Vouchers*) our deletion behaviour **does not match**: a deletion leaves a gap in a statutory number series where the vendor closes it. |
@@ -6516,6 +6519,84 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime documents** | `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026): the general rule is "You can delete a master only when it is not used in another master or transactions." For a stock item it then names three reasons: it cannot be deleted when it is used in transactions, "configured as **component** in BOM", or set in a voucher class; and, under deleting several at once, "If the stock items are used as BOM then **first delete the main item** then try to delete its components." So the finished item of a bill of materials can be deleted there while the bill exists. |
 | **What we ship** | The finished item is refused ("1 bill of materials") and is not listed as unused until its bill of materials is deleted (Alt+D on the Bill of Materials master); then the item and its components both go. Batches and price lists refuse in the same way, and so does a reorder level. The page names none of the three; refusing them is our reading of its general rule. **Fixed in the review:** a stock item, stock group or stock category with a **reorder level** used to be deletable. The orphaned reorder level was then exported, and importing that file was refused whole ("Stock item reference … could not be resolved"). It is now refused with "a reorder level is set for it. Delete the reorder level first." |
 | **Tests** | `UnusedStockItemsAndGroupsTests.A_master_with_a_reorder_level_is_in_use_until_the_level_is_deleted`; by keys, `QdReorderDeleteAndUnitPickerTests.A_reordered_item_is_refused_until_its_level_is_deleted_and_the_book_still_imports`. |
+
+## 2BP. ADDED 2026-12-26 — WAVE 21 TRACK `rd`: MASTER PANE HEADINGS (T2-252), THE DELETION HALF OF THE INSERTION/DELETION NUMBERING BEHAVIOUR (IV-82), ALT+B ON MULTI STOCK ITEM ALTERATION (T2-253) (census 3.2, 3.3, 3.5, 5.3, 5.5; IV-688..IV-693)
+
+> **This track's block is IV-688..IV-697**; IV-694..IV-697 are unused. No schema change (schema stays 76).
+>
+> **Ground, each page opened BY CONTENT on 2026-12-26.**
+> `help.tallysolutions.com/use-voucher-numbering-methods/` (last updated November 20, 2026). Under *Automatic*: "you
+> can select the **Numbering behaviour on the insertion/deletion** to **Renumber Vouchers** or **Retain Original
+> Voucher No.** as required"; *Renumber Vouchers*: "This setting ensures that when you insert or delete a voucher, the
+> existing voucher numbers are adjusted automatically." and "Example: If the sequence is 1, 2, 3 and voucher 2 is
+> deleted, the remaining vouchers are renumbered as 1, 2."; *Retain Original Voucher No.*: "Set this option, if you do
+> not want to change the existing voucher numbers on insertion of new vouchers or deletion of existing vouchers." and
+> "Deleting voucher 2 from the sequence 1, 2, 3 will result in a sequence of 1, 3." The *Multi-User Auto* section
+> offers the same pair. The *Automatic (Manual Override)*, *Manual* and *None* sections do not mention it. The page's
+> section for release 7.0 and earlier: "When you delete transactions or mark them as optional, then the corresponding
+> voucher numbers remains unused.", offered back through **Ctrl+Alt+U** (Unused Vch No.).
+> `help.tallysolutions.com/units-of-measurement/` (last updated November 22, 2026): "In the **Unit Creation** screen:"
+> and "In the **Unit Alteration** screen, make the necessary changes, as per your requirement."
+> `help.tallysolutions.com/stock-group-category/` (last updated October 14, 2026), *Create Stock Categories*: "Name:
+> Specify the name of the stock category.", "Under: Select Primary or an existing Stock Category."; the screenshot is
+> captioned *Stock Category Creation*. The page has no alteration section and does not mention an alias.
+> `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026), *How to remove the opening balances of
+> all stock items?*: Chart of Accounts, Stock Items, **Alt+H** (Multi-Masters), Multi Alter, *All Items*, **Alt+B**
+> "(Zero Opening Balance)", accept; "The opening balances of all Stock Items will get removed."
+
+### IV-688 · **The Stock Category and Unit alteration screens are headed by their verb** (wave 21, track rd; T2-252)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: fixed, with one labelled wording. Area: INV / MST.** |
+| **What TallyPrime documents** | *Unit Creation* and *Unit Alteration* by name (`units-of-measurement/`). *Stock Category Creation* as a screenshot caption only (`stock-group-category/`); no page read here names the stock category alteration screen. |
+| **What we ship** | Both pane headings were axaml literals, so each Alteration screen was headed *Creation*. They are bound to the view models' `Caption`. The Unit heading now reads *Unit Creation* / *Unit Alteration* (it read *Unit of Measure Creation*, which is not the vendor's name for either screen). **Ours:** the words *Stock Category Alteration* follow the vendor's pattern for its other masters and are not quoted from a page. Row 3.5 keeps its composition lock (`IV-74`, a user decision). |
+| **Tests** | `RdMasterPaneHeadingTests` (three tests; the third is row 3.2 end to end by keys on a reloaded book, the parent picked with Tab, Enter, arrows, Enter). Mutations M1 and M2 (either literal restored) redden them by name. |
+
+### IV-689 · **Deleting a voucher honours the type's insertion/deletion numbering behaviour** (wave 21, track rd; closes `IV-82`)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: cloned, with one labelled selection rule. Area: ENT.** |
+| **What TallyPrime documents** | The two worked examples quoted above: 1, 2, 3 less 2 becomes 1, 2 under *Renumber Vouchers* and 1, 3 under *Retain Original Voucher No.*, offered under *Automatic* and *Multi-User Auto*. |
+| **What we ship** | `VoucherDeletionNumbering.Plan` is read by `LedgerService.Delete`, `InventoryPostingService.Delete`, the shared pre-ask (`MasterDeletionRules.EnsureVoucherDeletable`, `InventoryPostingService.EnsureDeletable`) and the shell, whose Y/N question and outcome notice both name the renumbered range. **The switch was not selectable by an operator before this wave:** the v66 column was read by the insert planner and written by no screen. The Voucher Type master now carries the vendor's picker under the two methods the vendor offers it for. **Ours, where the page is silent:** the vouchers that move are every HIGHER NUMBER of the type, whatever their dates. The page gives a three-voucher example and no rule for a series out of date order; selecting by number is the choice that always closes the gap and never duplicates. If another voucher of the type already holds the deleted number, nothing moves. |
+| **Tests** | Engine: `VoucherDeletionNumberingTests` (the two vendor examples first), `MasterDeletionRulesTests` (two re-scoped). By keys on a reloaded book, both options: `RdVoucherDeletionNumberingTests`. Mutations M3, M4, M5, M9, M10, D1, D2, D3, D8. |
+
+### IV-690 · **A deletion that would renumber a filed document is refused** (wave 21, track rd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: ours, vendor silent. Area: ENT / GST.** |
+| **What TallyPrime documents** | Nothing on the pages read about an IRN or an e-Way Bill under renumbering. |
+| **What we ship** | When a voucher that would move carries a generated or cancelled IRN or e-Way Bill, the deletion is refused before the Y/N question and nothing is removed. The refusal names Cancel (Alt+X), which keeps every number where it is. The predicate is `MasterDeletionRules.IsFiledStatutoryDocument`, the one the insert path uses, so the two verbs freeze the same documents. Under *Retain Original Voucher No.* nothing moves, so nothing is frozen. |
+| **Tests** | `VoucherDeletionNumberingTests.A_deletion_that_would_renumber_a_filed_document_is_refused_and_removes_nothing` and its stock twin; by keys, `RdVoucherDeletionNumberingTests.AltD_that_would_renumber_a_filed_document_is_refused_before_the_question`. Mutations M6, M7. |
+
+### IV-691 · **The next number after the highest voucher is deleted; unused voucher numbers are not built** (wave 21, track rd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: ours under one option, and a known gap. Area: ENT.** |
+| **What TallyPrime documents** | Not the next number. The page's nearest sentence is the one quoted above for release 7.0 and earlier: deleted numbers "remains unused", and *Unused Vch No.* (Ctrl+Alt+U) offers them back under *Retain Original Voucher No.* |
+| **What we ship** | No numbering floor (plan decision D-3, unchanged): the next number is the highest surviving number plus one. Under *Renumber Vouchers* that is the consequence of a series the vendor keeps contiguous. **Under *Retain Original Voucher No.* it is ours and it differs from that sentence:** deleting the highest voucher hands its number to the next entry, where the page says a deleted number stays unused until the operator picks it. **Not built:** the *Show unused voucher nos.* setting and the Ctrl+Alt+U picker. Both need a stored record of unused numbers (a store), and this slice had no schema budget. |
+| **Tests** | `VoucherDeletionNumberingTests.Deleting_the_highest_number_moves_nothing_and_the_renumbered_series_continues_from_it` (the *Renumber Vouchers* case only; the *Retain* case is not pinned by a new test). |
+
+### IV-692 · **What renumbering carries with it, and one verb that does not renumber** (wave 21, track rd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: ours, vendor silent; one pre-existing defect fixed. Area: ENT / GST.** |
+| **What TallyPrime documents** | Nothing on the pages read about a credit note's reference, or a staged portal document, when its invoice is renumbered. |
+| **What we ship** | **Fixed, pre-existing on the insert path:** a credit or debit note stores its original invoice's number as text and GSTR-1 Table 9B reports that text. An insertion that renumbered the invoice left the note naming the old number, which another invoice then held. Insert and delete now write through one `VoucherRenumbering`, which moves the stored text when it is the invoice's own rendered number and leaves a typed reference alone. **Not carried:** a staged or rejected e-invoice or e-Way Bill record keeps the document number it was staged with (one that received a portal number freezes its voucher instead). The renumbering is not written to the voucher edit log, on either verb. **Not renumbering at all:** re-running a GST set-off withdraws the period's journal and posts its successor through `LedgerService.DeleteForReplacement`, which leaves every other number where it was, as before this wave. |
+| **Tests** | `VoucherDeletionNumberingTests.A_deletion_that_renumbers_an_invoice_carries_the_notes_that_name_it`, `…An_insertion_that_renumbers_an_invoice_carries_the_notes_that_name_it` (asserted on the link GSTR-1 reads, not on the 9B export); `RdSetOffReplaceNumberingTests`. Mutations M8, M16b. |
+
+### IV-693 · **Alt+B (Zero Opening Balance) on Multi Stock Item Alteration** (wave 21, track rd; T2-253)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: cloned, with labelled staging. Area: INV.** |
+| **What TallyPrime documents** | The recipe quoted above from `stock-items-faq/`. |
+| **What we ship** | Alt+B on the Multi Stock Item Alteration grid, and the *Zero Opening Balance (Alt+B)* button beside it, stage the removal of every opening allocation of every stock item the grid lists (the header's *Under* decides which; *All Items* lists them all). Ctrl+A applies it inside the batch's rollback point. **Ours:** the stage is announced on the message line because this grid shows no opening column, and reloading the grid (another *Under*, a refusal, a completed accept) discards it. |
+| **Tests** | `RdMultiStockItemZeroOpeningTests` (four tests, by keys from the Chart of Accounts through Alt+H, on a reloaded book). Mutations D4, D5, D6. |
 
 ## 3. Grouped by area
 

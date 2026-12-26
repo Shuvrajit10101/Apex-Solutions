@@ -3560,3 +3560,32 @@ built); `T2-251` MEDIUM (BoM finished item, holds 2.13); `T2-252` LOW (Stock Cat
 **▶ NEXT.** Wave 21: fix `T2-245` and `T2-246` on the `qb` branch, have someone else read the fix, then land #252;
 `T2-244` (HIGH, filed) with `T2-247`; `T2-251` regrades 2.13 and `T2-252` regrades 3.2, both small. **v77 is still the next
 free migration.** Evidence: `Apex-Review-Artifacts/w20land/census.md`. One gate at a time under `.apex-cache/gate.lock`.
+
+## 2026-12-26 — WAVE 21 TRACK `rd` (builder): T2-252, the deletion half of the numbering switch, T2-253 (branch `claude/apex-rd-headings-delete-numbering`, no schema)
+
+Built on `12ac94f0`; the first builder died on a usage limit minutes in and left one rescue commit (the two heading
+bindings and a test file), which was kept, corrected and proved. Not merged; A12 lands and grades. Schema stays 76.
+
+**▶ T2-252 (rows 3.2, 3.5).** The Stock Category and Unit pane headings are bound to `Caption`. The Unit heading now
+reads *Unit Creation* / *Unit Alteration*, the vendor's names (`units-of-measurement/`). Row 3.2 re-proved whole by
+keys on a reloaded book: name, alias, parent (picker by Tab, Enter, arrows, Enter), create, alter, delete. The rescue
+commit cited the unit quote to `manage-stock-item-tally/`; the quote is on `units-of-measurement/`, and the same wrong
+URL is still in `InventoryMasterPointerAlterTests` on main. 3.5 stays PARTIAL on `IV-74`.
+
+**▶ Rows 5.3 and 5.5, the deletion half (`IV-82`).** `VoucherDeletionNumbering` plans what a deletion does to the
+type's numbers; `LedgerService.Delete` and `InventoryPostingService.Delete` apply it. *Renumber Vouchers*: 1, 2, 3
+less 2 becomes 1, 2. *Retain Original Voucher No.*: 1, 3. A deletion that would renumber a filed document is refused
+before the question, by the insert path's predicate. **Found while proving it by keys: no screen wrote the v66 flag**,
+so an operator could never choose *Retain*; the Voucher Type master now has the vendor's picker. **Found and fixed,
+pre-existing on the insert path:** a credit note kept the old number of a renumbered original invoice (GSTR-1 9B
+reads that text); insert and delete now share one writer that carries it. Two tests that pinned the old gap under the
+default were re-scoped. The GST set-off re-run keeps its old numbering through `DeleteForReplacement`.
+
+**▶ T2-253 (row 3.3).** Alt+B and its button on Multi Stock Item Alteration stage the removal of the listed items'
+opening balances; Ctrl+A applies it.
+
+**▶ NOT DONE / OWED.** Under *Retain Original Voucher No.* deleting the highest voucher still hands its number to
+the next entry (no floor, D-3); the vendor's unused-voucher-number picker (Ctrl+Alt+U) is not built and needs a
+store (`IV-691`). A staged e-invoice or e-Way Bill record keeps its staged document number through a renumbering.
+5.5 still owes the U-6 chord ruling. Row 2.13 not taken (`T2-251` is a user decision). Entries `IV-688`..`IV-693`.
+Mutation log and gate logs: `Apex-Review-Artifacts/w21/rd/`; report `Apex-Review-Artifacts/w21-build-rd.json`.
