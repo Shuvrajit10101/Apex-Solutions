@@ -3581,8 +3581,8 @@ pre-existing on the insert path:** a credit note kept the old number of a renumb
 reads that text); insert and delete now share one writer that carries it. Two tests that pinned the old gap under the
 default were re-scoped. The GST set-off re-run keeps its old numbering through `DeleteForReplacement`.
 
-Three more tests that pinned the old gap were re-scoped after the first full gate reddened them: the Io import
-gap test and the eight-kind stock neighbour test (now both options per kind).
+Two more tests (nine cases) that pinned the old gap were re-scoped after the first full gate reddened them: the Io
+import gap test and the eight-kind stock neighbour test (now both options per kind).
 
 **▶ T2-253 (row 3.3).** Alt+B and its button on Multi Stock Item Alteration stage the removal of the listed items'
 opening balances; Ctrl+A applies it.
@@ -3592,3 +3592,28 @@ the next entry (no floor, D-3); the vendor's unused-voucher-number picker (Ctrl+
 store (`IV-691`). A staged e-invoice or e-Way Bill record keeps its staged document number through a renumbering.
 5.5 still owes the U-6 chord ruling. Row 2.13 not taken (`T2-251` is a user decision). Entries `IV-688`..`IV-693`.
 Mutation log and gate logs: `Apex-Review-Artifacts/w21/rd/`; report `Apex-Review-Artifacts/w21-build-rd.json`.
+
+**▶ REVIEW OF TRACK rd (2026-12-26, adversarial reviewer; reviewed head `7fb675e1`).** Two fixes were committed on
+the branch by the reviewer, each with tests that redden when it is reverted; neither is pushed.
+
+- **F1, HIGH (`cbb228cd`, `IV-694`).** Under *Renumber Vouchers* a deletion renumbered a later voucher that carried a
+  STAGED e-invoice record; the record kept the old document number and `EInvoiceService.PrepareRecord` then refused
+  the voucher that inherited that number (*"Document number '3' is already used"*), for ever. Reproduced with an
+  outside fixture before the fix. Both renumbering planners now refuse when a voucher that would move carries a
+  staged e-invoice or e-Way Bill request (`MasterDeletionRules.HoldsStagedPortalRequest`). The insert path had the
+  same result on `main` and takes the same rule.
+- **F6, MEDIUM (`4286890e`).** The Voucher Type caption *"Numbering behaviour on the insertion/deletion"* needs 346.4
+  in Consolas at 14 and sat in a 300-wide track, so the word *deletion* was cut off. The caption now sits above its
+  picker (side by side they do not fit the 592-wide form).
+
+**Found and NOT fixed (each is pre-existing on `main` and outside this track's rows; A12 to file):**
+(a) `VoucherInsertion.Plan` gives two vouchers one number after an ordinary back-dated Add (v1 day 10 no. 1, v2 day
+20 no. 2, v3 day 5 no. 3; insert above v2: the newcomer takes 2, v2 becomes 3, v3 is still 3). It selects the
+successors by Day Book order and shifts them by number. (b) Four more Alteration screens are headed by a literal
+*"... Creation"* while their view model's `Caption` says *Alteration*: Employee Category, Employee Group, Payroll
+Unit, Attendance / Production Type (`MainWindow.axaml`, the same defect as `T2-252`). (c) The canonical
+export/import does not carry `RetainOriginalVoucherNo`, so an exported and re-imported book comes back as *Renumber
+Vouchers*; reachable only since this track made the election selectable. (d) A master deletion that a guard
+refuses AFTER the Y/N question ends its notice with *"Re-open the company before continuing."*, which is only true
+of a failed save. Review report: `Apex-Review-Artifacts/w21-review-rd.json`; probes, mutation log and gate logs:
+`Apex-Review-Artifacts/w21/rev-rd/`.
