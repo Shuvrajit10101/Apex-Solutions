@@ -8291,8 +8291,8 @@
                                            TextWrapping="Wrap"/>
                               </StackPanel>
                               <!-- The vendor's Alt+B, given a pointer affordance as well as the chord. Visible
-                                   only on the Multi Ledger Alteration screen, which is the surface the vendor
-                                   documents it on. -->
+                                   only on the Multi Ledger Alteration and (T2-253) Multi Stock Item Alteration
+                                   screens, the two surfaces the vendor documents it on. -->
                               <Button Grid.Column="1" Name="MultiMasterZeroOpeningButton"
                                       Content="Zero Opening Balance (Alt+B)" Padding="12,6"
                                       Margin="0,0,8,0"
@@ -8587,6 +8587,26 @@
                                             PlaceholderText="method...">
                                     <ComboBox.ItemTemplate>
                                       <DataTemplate x:DataType="vm:NumberingMethodOption">
+                                        <TextBlock Text="{Binding Display}"/>
+                                      </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                  </ComboBox>
+                                </Grid>
+
+                                <!-- Census 5.5 / 5.3: the vendor's "Numbering behaviour on the insertion/deletion",
+                                     offered under Automatic and Multi-user Auto only. Caption and both options
+                                     verbatim from help.tallysolutions.com/use-voucher-numbering-methods/. -->
+                                <Grid ColumnDefinitions="300,*" IsVisible="{Binding ShowsInsertionBehaviour}">
+                                  <TextBlock Grid.Column="0" Text="Numbering behaviour on the insertion/deletion"
+                                             FontWeight="SemiBold" VerticalAlignment="Center"
+                                             TextTrimming="CharacterEllipsis"
+                                             Foreground="{StaticResource BrandNavy}"/>
+                                  <ComboBox Grid.Column="1" Name="VtInsertionBehaviourPicker"
+                                            HorizontalAlignment="Stretch"
+                                            ItemsSource="{Binding InsertionBehaviours}"
+                                            SelectedItem="{Binding SelectedInsertionBehaviour, Mode=TwoWay}">
+                                    <ComboBox.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:InsertionBehaviourOption">
                                         <TextBlock Text="{Binding Display}"/>
                                       </DataTemplate>
                                     </ComboBox.ItemTemplate>
