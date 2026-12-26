@@ -183,9 +183,13 @@ public sealed class RdReviewStagedRequestFreezeTests
 
     /// <summary>
     /// Every e-invoice status on a voucher that would move refuses the deletion. The two that reached the portal
-    /// keep the filed sentence; the two that did not get the staged one.
+    /// keep the filed sentence; the three that did not get the staged one. <c>NotApplicable</c> is one of the
+    /// three (wave 21 verification): the engine never leaves a record there, but a store or an import can carry
+    /// one, and <c>Company.HasEInvoiceDocumentNumber</c> counts it like any other, so a predicate narrowed to
+    /// Pending and Failed would reopen the defect for it.
     /// </summary>
     [Theory]
+    [InlineData(EInvoiceStatus.NotApplicable, false)]
     [InlineData(EInvoiceStatus.Pending, false)]
     [InlineData(EInvoiceStatus.Failed, false)]
     [InlineData(EInvoiceStatus.Generated, true)]
@@ -206,8 +210,12 @@ public sealed class RdReviewStagedRequestFreezeTests
         Assert.Equal(new[] { "A=1", "B=2", "C=3", "D=4" }, DayBookOf(b));
     }
 
-    /// <summary>The same for an e-Way Bill record, whose every status but two is a request with no number.</summary>
+    /// <summary>
+    /// The same for an e-Way Bill record, whose every stored status but two is a request with no number
+    /// (<c>Expired</c> is derived from a Generated bill and is never stored).
+    /// </summary>
     [Theory]
+    [InlineData(EWayStatus.NotApplicable, false)]
     [InlineData(EWayStatus.Pending, false)]
     [InlineData(EWayStatus.Failed, false)]
     [InlineData(EWayStatus.Generated, true)]
