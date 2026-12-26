@@ -3617,3 +3617,23 @@ Vouchers*; reachable only since this track made the election selectable. (d) A m
 refuses AFTER the Y/N question ends its notice with *"Re-open the company before continuing."*, which is only true
 of a failed save. Review report: `Apex-Review-Artifacts/w21-review-rd.json`; probes, mutation log and gate logs:
 `Apex-Review-Artifacts/w21/rev-rd/`.
+
+**▶ VERIFICATION OF THE REVIEWER'S OWN COMMITS ON TRACK rd (2026-12-26, independent verifier; head verified `a3678679`).**
+`cbb228cd` and `4286890e` are correct and their tests redden as claimed, run by name: both staged loops removed, 6 red
+in `RdReviewStagedRequestFreezeTests` and the Alt+D Desktop test red (the question opens); the pre-ask removed, the
+first engine case and the Desktop test red; the e-Way half of the predicate dropped, 3 red; the staged check asked
+before the filed one, 1 red; the caption back in the 300-wide track, *"The caption is 300.0 wide and its 45 characters
+need 346.4"*. The harm was re-measured with an outside probe on the mutated tree (Sales 1 to 5, 3 staged, delete 2:
+the record says 3, the voucher renders 2, and `PrepareRecord` refuses the next invoice with *"Document number '3' is
+already used"*), and the refusal holds on a book saved with the staged record and read back through a fresh store
+handle. WPF text metrics give 346.35 for the caption in Consolas SemiBold at 14; the caption is 592 wide at every
+viewport the suite uses, the 1024 x 560 minimum included.
+
+Two small things added by the verifier, neither a change to shipped code: (1) the review's theories ran four statuses
+and a predicate narrowed to Pending and Failed left all 15 cases green, so a `NotApplicable` row was added for each
+record kind (`26e16ee1`; both red under that mutation); (2) `IV-694` said the vendor page *"does not mention
+e-invoices or e-Way Bills"*; it names the e-Way Bill once, in an example under *Define Multiple Numbering Series for
+Vouchers*, so the sentence now says what holds: nothing about either under renumbering. Left as found and recorded
+only: the insert duplicate (the review's finding (a)) also strands an e-invoice, because the voucher that takes the
+duplicated number is refused by the same reuse check. Artefacts: `Apex-Review-Artifacts/w21/ver-rd/`; report
+`Apex-Review-Artifacts/w21-verify-rd.json`.
