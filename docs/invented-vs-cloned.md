@@ -5947,6 +5947,83 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What we ship** | (1) ~~GSTR-3B 4(B) does not carry a Rule 39 reversal~~ — closed by the reviewer's arm, see `IV-608` (`IV-608`; one arm in `Gstr3b.Table4bBucketOf`, track pa's file). (2) The decrease and advance liability natures and the 6.1 natures (`IV-614`). (3) Accepting a voucher adds no figure (`IV-610`). (4) No Spacebar multi-select on the lists (`IV-611`). (5) T2-230 (1) is track pa's; (3) and (5) were out of this track's scope (plan). Row 6.12 also waits on pa's and pb's filed-figure clauses. |
 | **Tests** | n/a (record). |
 
+## 2BO. ADDED 2026-12-25 — WAVE 21 TRACK `rc`: A 0% LEDGER GIVEN A RATE AFTER POSTING (T2-248), THE IFF AND GSTR-1 TABLE 9A FOR SEZ AND EXPORT INVOICES (T2-250 (1)(2)) (census 6.8, 6.9, 6.12, 6.21; IV-678..IV-687)
+
+> **This track's block is IV-678..IV-687; IV-678..IV-683 are used, IV-684..IV-687 are left free.** No schema change
+> (main stays at v76). Builders propose, A12 grades: no census state token is moved here.
+>
+> **Ground, opened BY CONTENT 2026-12-25** (saved notes: `Apex-Review-Artifacts/w21/rc/vendor/`).
+> CGST Rules rule 59(5) (`taxinformation.cbic.gov.in/content/html/tax_repository/gst/rules/cgst_rules/active/chapter8/rule59_v1.00.html`):
+> the details furnished using the IFF *"shall include the - invoice wise details of inter-State and intra-State supplies
+> made to the registered persons"* and the *"debit and credit notes, if any, issued during the month for such invoices
+> issued previously"*. FORM GSTR-1 [See rule 59(1)], CBIC *CGST Rules 2017 Part B forms*
+> (`cbic-gst.gov.in/pdf/01062021-CGST-Rules-2017-Part-B-Forms.pdf`, pp. 103-104): *"9. Amendments to taxable outward supply
+> details furnished in returns for earlier tax periods in Table 4, 5 and 6 [including debit notes, credit notes, refund
+> vouchers issued during current period and amendments thereof]"*, *"9A. If the invoice/Shipping bill details furnished
+> earlier were incorrect"*; its columns are the original document (GSTIN, invoice number, date), the revised document
+> (GSTIN, invoice, shipping bill, value), rate, taxable value, the four tax amounts and place of supply.
+> Vendor: `help.tallysolutions.com/tally-prime/gstr-1/uploading-to-iff-for-qrmp-dealers-tally/` (last updated November 24,
+> 2026): *"For the first two months of a quarter, export only the following sections:"* *"B2B Invoices (4A, 4B, 4C, 6B,
+> 6C)"*, *"Credit/Debit Notes (Registered) (9B – CDNR)"*, *"Amended B2B Invoices (9A – B2BA)"*, *"Amended Credit/Debit
+> Notes (Registered) (9C – CDNRA)"*. `help.tallysolutions.com/gstr-1-report-in-tallyprime/` (same date): *"Amended B2B
+> Invoices – 9A"*, *"Amended Exports Invoices – 9A"* (*"Displays amendments in your export sales."*). Portal manual
+> (`tutorial.gst.gov.in/userguide/returns/Creation_of_Outward_Supplies_Return_in_GSTR-1.htm`): tiles *"9A - Amended B2B
+> Invoice"*, *"9A - Amended Exports Invoices"*, *"9A - Amended B2C (Large) Invoice"*.
+> **No source speaks to T2-248** (how a return reads a ledger whose rate was edited after posting): IV-678 and IV-679 are ours.
+
+### IV-678 · **Beside a taxed ledger, the posted taxable value names the leg that bore no tax** (wave 21, track rc; T2-248)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed figure, after a master edit). Class: ours. Area: GST.** |
+| **What we ship** | `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` (same signature) no longer rests on today's master alone. When the posted taxable value is short of the service ledgers that are rated today, the rated legs that make up exactly that shortfall bore no tax when the document was posted: they take no share of the tax and are filed at rate 0, as a ledger still declared at 0% is. It is the mirror of the gap rule of IV-619 (2). Keyed on the real window, consulting 1,000.01 at 18% with freight 77.77 at 0%, then the freight ledger given 18%: Table 12 reads 996511 77.77 with no tax and 998313 90.00 each (it read 6.49 each and 83.51 again), and not one byte of GSTR-1, GSTR-3B, GSTR-9 or GSTR-9C moves across the master edit. The same holds inter-State beside two taxed rates, for a credit note (linked under section 34 or not) and on a purchase (GSTR-9 Table 18). Every reader of the function takes it, the INV-01 payload included. **Limits, kept on purpose:** (1) only ledgers on the document's natural side that resolve a rate above 0% today are candidates: a ledger with no rate anywhere is left where it was, because silence is not an exemption (ER-5), so a 0% ledger whose rate was since **blanked** is not recovered; (2) a document that carries a reverse-charge tax row, or a ledger under reverse charge, is left as it was (there the untaxed leg is the reverse-charge supply); (3) where two different sets of ledgers would each make up the shortfall, the set whose rate today is in no posted rate group is taken, and failing that nothing is decided and the masters read as before (consulting 77.77 at 18% beside freight 77.77 given the same 18% shares the tax 3.50 / 3.50 each, as on main); (4) a ledger that was **exempt** when posted and is rated now is named too, and is filed at rate 0 in the same nil / exempt figure, where the annual computation calls it nil rated; (5) one document holding both edits at once (one ledger set to 0%, another given a rate) is not decided; (6) more than twelve candidate legs are not searched. |
+| **Tests** | `Gstr1PostedZeroRateIffAmendmentReloadTests`: `A_zero_percent_ledger_given_a_rate_after_posting_moves_no_byte_of_the_returns` (by real keys), `The_posted_taxable_value_names_the_leg_that_bore_no_tax`, `A_credit_note_still_nets_the_service_that_bore_no_tax`, `A_service_bought_at_zero_percent_and_rated_since_takes_no_tax_in_table_18`, `Where_two_ledgers_could_each_be_the_untaxed_one_the_posted_rate_decides_or_nothing_does`, `The_shortfall_rule_names_no_ledger_on_a_reverse_charge_document_or_the_reducing_side`. Mutations M1, M6..M11, M24 redden. |
+
+### IV-679 · **A document that posted no tax is read by the flag it was posted with** (wave 21, track rc; T2-248)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a 0%-only invoice left every return after the master edit). Class: ours. Area: GST.** |
+| **What we ship** | An invoice of a 0% ledger alone has no tax row to read, so the shortfall rule cannot speak. The one posted fact that does is `Voucher.IsAccountingInvoice` (v49): the Accounting Invoice screen prices every rated ledger and refuses a ledger whose rate cannot be resolved, so a document it posted with no tax held no ledger rated above 0%. `ItemInvoiceTaxSplit.BoreNoTaxWhenPosted` says so, and `Gstr3b.UntaxedServiceLegs` files such a document's taxable service legs as nil rated whatever the master says today. Keyed on the real window, the 33.33 invoice stays in Table 12, the nil figure, 3.1(c) and GSTR-9 Table 5 after its ledger is given 18%, and GSTR-9C 5R reads 0.00 (it read 111.10 with the 77.77 of IV-678). A purchase posted from that screen is read the same way (Table 18). **Not when:** the ledger resolves no rate above 0% today (one with no rate anywhere stays in no table, ER-5: the first gate of this track failed `AsPerGroupTaxabilityServiceLegReloadTests.A_rate_less_taxable_ledger_with_no_rate_anywhere_is_not_an_exemption` on exactly that, and the rule was narrowed), the document is dated before the company's GST start (where one is recorded), carries any GST row (a reverse-charge pair is one), or holds a ledger under reverse charge. |
+| **🔴 The limit: the posted rows cannot decide a voucher keyed on the plain grid** | A sale keyed As Voucher records nothing about how it was priced: a 0% ledger given a rate afterwards and an 18% ledger posted untaxed are the same rows. Today's master still decides there, as IV-619 (1) ruled, so such a 0%-only voucher still leaves the returns when its ledger is given a rate. Closing it needs the rate (or the nil-rated fact) stored on the voucher: **a schema change, not granted to this track (v77)**. Also outside the flag's reach: an accounting invoice posted while GST was off in a company whose GST start date was never recorded, and one later re-keyed by hand without its tax rows. A ledger that was exempt when posted and is rated now is filed in the same nil / exempt figure and labelled nil rated. |
+| **🔴 Wave 21 review (2026-12-25): the rule starts where the book proves GST was being charged; probes in `Apex-Review-Artifacts/w21/rev-rc/`** | **The sentence above, "that screen prices every rated ledger", holds only while GST is on and the dealer is Regular.** The reviewed head guarded the other case on `GstConfig.ApplicableFrom`, a date only an IMPORTED book records: the GST screen has no field for it. Measured by keys on that head: a company with GST off keys an accounting invoice of Advisory Fees 4,321.09, GST is then turned on and the ledger rated 18%, and the invoice was filed as nil rated (Table 12 at rate 0, nil 4,321.09, 3.1(c) 4,321.09, GSTR-9 Table 5) although no master of a GST book was edited. **Fixed by the reviewer (commit `a7ad70f1`, ours):** where no start is recorded, the rule starts at the date of the earliest document in the book that posted a forward CGST / SGST / IGST row (`ItemInvoiceTaxSplit.FirstForwardTaxDate`), a posted fact; a document dated before it, and any document of a book with no such row, is read by the master as before this track. So the invoice keyed before GST is in no table again, and a Composition book made Regular is not read as nil rated either (`GstService.ComputeInvoiceTax` posts no tax line for a Composition company). **What that costs, kept on purpose:** in a book with no recorded start, a 0%-only invoice dated BEFORE the book's first taxed document is not recovered (it reads as it did on main), and a book that never posted a forward tax row gets nothing from this rule. **Limits that stay:** (a) an imported book that records a start and was Composition after it: Audit Fees 5,000.05 at 18% keyed under Composition is filed as nil rated once the registration is Regular (measured; with the rule off it is in no table and GSTR-9C 5R reads 5,000.05). (b) **A credit or debit note cannot carry the flag** (`CanBeAccountingInvoice` is Sales and Purchase only), so a note that posted no tax is always read by today's master: a flagged invoice of 66.66 at 0% with a credit note of 6.06 files nil 60.60; after the ledger is given 18% the invoice stays and the note leaves: nil 66.66, 3.1(c) 66.66, GSTR-9C 5R -6.06 (with the rule off: nil 0.00 and 5R 60.60). Both are part of what stays open under T2-248 and need the same stored fact. **Tests:** `Gstr1NoTaxRuleGstStartReloadTests` (two books keyed on the real window with no start recorded): `An_accounting_invoice_keyed_before_gst_was_turned_on_is_not_a_nil_rated_supply`, `A_zero_percent_invoice_keeps_its_place_in_a_book_whose_gst_start_was_never_recorded`. Mutations FA (no start: fires for every date, the reviewed head), FB (no start: never fires), FC (the start day is before the start), FD (the latest taxed document, not the earliest) each redden one of them by name. |
+| **🔴 Wave 21 verification of the review fix (2026-12-25): what it does not reach, measured; probe in `Apex-Review-Artifacts/w21/ver-rc/`** | **The fix reads the DATE of a document, not when it was keyed, so it is a narrowing and not a cure.** Each figure below is read off the emitted GSTR-1 and GSTR-3B of a book keyed on the real window, reloaded, with no start recorded. **(1) The first taxed invoice bears the same date as the invoice keyed before GST, or an earlier one.** Advisory Fees 4,321.09 keyed on 5 April with GST off, GST turned on, the ledger rated 18%, then an invoice of 1,000.01 dated 5 April (or 2 April): the 4,321.09 is still filed as nil rated (Table 12 998311 5,321.10 with CGST / SGST 90.00 each, nil 4,321.09, 3.1(c) 4,321.09). Dated 20 April it is in no table. **(2) Limit (a) is not only an imported book.** A book that was Regular and posted tax on 5 April, was then Composition (Audit Fees 5,000.05 keyed on 10 May, no tax row) and is Regular again files the 5,000.05 as nil rated with no master edited (Table 12 998221 5,100.05 with CGST / SGST 9.00 each, nil 5,000.05, 3.1(c) 5,000.05). A book that was Composition FIRST is covered: its 5,000.05 of 5 April is in no table after a taxed invoice of 20 April. **(3) The start is read from the whole book on every call.** Deleting the book's first taxed invoice (7 April) takes a 0%-only invoice of 66.66 dated 10 April, whose ledger has been rated since, out of every return (nil 66.66 becomes 0.00); cancelling it does not (a cancelled voucher keeps its rows and still counts). **(4) Cost.** The book is walked once for every flagged, untaxed leg of a ledger rated today: with 4,000 invoices keyed before GST the GSTR-1 file takes 770 ms against 27 ms without the walk and GSTR-9 1,525 ms against 40 ms, and it grows with the square (500: 21 ms; 2,000: 198 ms). No figure changes. (1) to (3) need the same stored fact as the rest of T2-248; (4) needs the date found once per report. **Test added by the verifier:** `Gstr1NoTaxRuleGstStartReloadTests.A_reverse_charge_pair_is_no_proof_that_the_invoice_screen_was_pricing`: a Composition dealer's reverse-charge bill of 10,000.00 on 2 April is not a forward row, so its invoice of 5,000.05 keyed on 5 April is in no table once it is made Regular. Mutation VE (any GST row is the proof) left the fix's two tests green and reddens this one. Still untested: a recorded start winning over an earlier taxed document (mutation VF survives; such a book contradicts itself). |
+| **Tests** | The keyed test and the Table 18 test of IV-678; `A_document_that_posted_no_tax_is_read_by_the_flag_it_was_posted_with`; `Gstr1ZeroRatedTablesReloadTests.An_eighteen_percent_ledger_posted_untaxed_is_not_admitted` (wave 20) and `AsPerGroupTaxabilityServiceLegReloadTests` (wave 12) still hold. Mutations M2..M5, M23 redden. |
+
+### IV-680 · **The IFF lists Table 4A and Table 6B of the month** (wave 21, track rc; T2-250 (1))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed list that was short). Class: cloned list; the window is ours. Area: GST.** |
+| **What TallyPrime does** | Exports, for the first two months of a quarter, *"B2B Invoices (4A, 4B, 4C, 6B, 6C)"* with the registered notes and the amended sections (vendor IFF page, above). Rule 59(5): the invoices of supplies *"made to the registered persons"*. |
+| **What we ship** | `GstQrmp.BuildIff` read `Gstr1.B2B`, which holds only invoices that posted tax, so an SEZ supply under LUT (Table 6B at rate 0 since IV-620) was not on the IFF. `GstIffWindow.B2B` is now `Gstr1.Table4A` and the new `GstIffWindow.Sez` is `Gstr1.Table6B` of the month, both as that month's GSTR-1 files them; the invoice count counts a Table 6B invoice once however many rates it has; the taxable value and the cap test cover both. The third month's residual has the same two halves (`QuarterlyResidualB2B`, new `QuarterlyResidualSez`). An export (6A) is to no registered person and stays off. Measured on a quarterly book: April reads 3 invoices / 6,955.62 on the QRMP / IFF screen (2 / 2,500.07 before) and May 1 / 333.33 (none before). A book with no SEZ supply reads as before. **Not built:** rows for 4B, 4C and 6C; the notes to registered persons (9B) and the amended sections (9A, 9C) the vendor and rule 59(5) also put on the IFF; and an IFF upload file (the screen is a window view, census 6.19). The cap is still measured on taxable value. |
+| **Tests** | `The_IFF_lists_SEZ_invoices_with_and_without_payment_and_foots_with_tables_4A_and_6B` (engine rows against the month's emitted GSTR-1 `b2b` and `tbl6b_sez`; the screen by Alt+G). Mutations M12..M15 redden. |
+
+### IV-681 · **Table 9A amends SEZ and export invoices: B2BA and EXPA** (wave 21, track rc; T2-250 (2))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (a filed list that was short). Class: cloned sections; the detection and the export key are ours. Area: GST.** |
+| **What TallyPrime does** | Shows *"Amended B2B Invoices – 9A"* and *"Amended Exports Invoices – 9A"*; the form's Table 9 amends *"Table 4, 5 and 6"*. |
+| **What we ship** | `Gstr1Amendments.BuildTable9A` compared `Gstr1.B2B` of the earlier periods with the current one, so an SEZ supply under LUT and every export could never be amended. Both sides are now the invoices of Table 4A, Table 6B and Table 6A as one build of the return files them; a Table 6 invoice is its rows summed, so its revised taxable value is its Table 6 total (the part at rate 0 included). A 4A or 6B invoice is `B2BA`; a 6A invoice is `EXPA`. The 3B correction advisory takes the new rows. On the GST Amendments screen an export row shows the recipient's name where a B2BA row shows the GSTIN, the heading reads *Amended B2B and export invoices*, the export sheet marks it `9A (EXPA)` and the status line counts the two apart; a book with no export amendment reads as before. **Ours:** the advisory detection itself (the same number to the same party in an earlier and the current period; no amend-link is stored), unchanged; and the key of an export, the recipient's name with the invoice number, because the form leaves an export's GSTIN blank. **Not built:** B2CLA (Table 5 is not built), Table 6C, the shipping bill, and the form's rate-wise rows (one row per invoice is shown). |
+| **Tests** | `Table_9A_amends_SEZ_and_export_invoices_and_foots_with_tables_6A_and_6B` (five invoices restated a year later; each revised figure against the emitted GSTR-1; the realised grid by Alt+G; the export sheet). Mutations M16..M18, M20..M22 redden. |
+
+### IV-682 · **The GST Amendments screen offers the later financial years** (wave 21, track rc; T2-250 (2))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (Table 9A could show no row on any book). Class: ours. Area: GST.** |
+| **What we ship** | The screen's Financial Year box listed the company's first year and the two before it. An amendment restates an invoice of an earlier period, and no voucher can be dated before the books begin, which is never before that first year, so no Table 9A row could be shown by any book (found while proving IV-681 by keys; pre-existing). The box now also offers each later year that holds a voucher, newest first; it still opens on the same year, and a book whose vouchers all lie in its first year gets the same three entries. |
+| **Tests** | The test of IV-681 (the list of years, the year it opens on, the rows after 2026-27 is chosen). Mutation M19 reddens. |
+
+### IV-683 · **Found by this track and not changed** (wave 21, track rc)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM ((1), (7)) to LOW. Class: known gaps. Area: GST.** |
+| **What we ship** | (1) The limit of IV-679: a 0%-only sale keyed on the plain grid whose ledger is later given a rate. Needs a stored fact (schema). (2) The limits (3) and (5) of IV-678. (3) The IFF window lists no note and no amended section (IV-680). (4) Table 6C is not built and no shipping bill is recorded (IV-620, T2-250 (3)), so neither the IFF nor Table 9A has them. (5) The GST Amendments grid still heads its first column *Party GSTIN*; an export row shows a name under it. (6) The QRMP page view model builds the same first-year-and-two-before list as IV-682; it is shown on the shared report surface, whose own period control is used instead, so it was left. (7) 🔴 **The same edit on an ITEM invoice is still misfiled.** Measured on this branch (probe, `Apex-Review-Artifacts/w21/rc/probe/probe-item.txt`): Pump 1,000.01 at 18% beside Salt 77.77 at 0%, the Salt item then given 18%: Table 12 reads Salt CGST / SGST 6.49 each and Pump 83.51 each (0.00 and 90.00 before the edit), and the nil figure 0.00 (77.77 before). `ItemInvoiceTaxSplit.Of` decides only the opposite edit (an item set to 0% after posting, IV-541). Pre-existing, outside the wording of T2-248 (which names the invoice without stock); the same shortfall rule would decide it, and INV-01 and EWB-01 read the same split. (8) An SEZ invoice mis-posted with CGST / SGST that also holds an untaxed part is in Table 4A and in Table 6B both (IV-620, unchanged), so the IFF counts it twice and Table 9A restates only the larger of its two parts. Not measured on a book; read from the code. |
+| **Tests** | n/a (record). |
+
 ## 2BF. ADDED 2026-12-22 — WAVE 19 TRACK `pa`: THE GSTR-3B FORM'S OWN BOXES — A 0% LINE IN 3.1(c) (T2-222), ZERO-RATED SUPPLIES IN 3.1(b) (T2-225), ADVANCES IN 3.1(a) (T2-224), IMPORT OF GOODS IN 4(A)(1) (T2-230 (1)) (census 6.9, 6.12, 6.21; IV-578..IV-587)
 
 > **This track's block is IV-578..IV-587; IV-578..IV-584 are used, IV-585..IV-587 are left free.** No schema change
@@ -6333,7 +6410,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 |---|---|
 | **Severity** | **HIGH (closed). Class: vendor-attested tax not charged. Area: GST / ENT.** |
 | **What TallyPrime does** | Above: GST is calculated on additional ledgers such as freight, which must be enabled for GST. |
-| **What we ship** | 🔴 **Measured by keys on the base commit `1a866c0e`** (Ctrl+H, the Voucher Class picker by Enter / Down / Enter, Ctrl+A; `Apex-Review-Artifacts/w19/pb/T2-223-keyed-measurement-on-1a866c0e.txt`): 3 Pumps at 411.37 to a Surat buyer under a class whose additional entry posts 3 × 12.35 = 37.05 of Freight (SAC 996511, 18%) **posted the freight with no tax: the party owed 1,493.30 and the IGST was 222.14**; under a class with Packing at 5% and a rupee round-off, the invoice rounded 1,194.26 to 1,194.00. Now every Additional Accounting Entry except the round-off, on a ledger that carries a GST block, is taxed at that ledger's rate (the Accounting Invoice's own rule, `TryAddServiceTaxable`) in the same engine call as the goods: a same-rate charge joins the goods' group, another rate has its own (Freight: IGST 228.81 on 1,271.16, party 1,499.97; Packing: CGST 0.36 / SGST 0.35 beside 90.01 / 90.01). **The round-off is still taken last**, on the invoice with that tax in it (1,194.97 → 1,195.00, 0.03 on Round Off). GSTR-1 Table 12 files the charge under its own SAC with its share of the group's tax, and GSTR-3B 3.1(a) carries its value and tax. **Ours:** a class ledger with **no** GST block is not taxed (the vendor's step is to enable it; nothing tells us what an un-enabled one means), so a book whose class ledgers carry no block posts as before; a GST-enabled class ledger with no rate at any level refuses the invoice by name; a charge's tax is not added to the TCS base; cess is resolved for it as for an accounting-invoice service line. A posted class invoice is still refused alteration at open, by name, as before (measured). |
+| **What we ship** | 🔴 **Measured by keys on the base commit `1a866c0e`** (Ctrl+H, the Voucher Class picker by Enter / Down / Enter, Ctrl+A; `Apex-Review-Artifacts/w19/pb/T2-223-keyed-measurement-on-1a866c0e.txt`): 3 Pumps at 411.37 to a Surat buyer under a class whose additional entry posts 3 × 12.35 = 37.05 of Freight (SAC 996511, 18%) **posted the freight with no tax: the party owed 1,493.30 and the IGST was 222.14**; under a class with Packing at 5% and a rupee round-off, the invoice rounded 1,194.26 to 1,194.00. Now every Additional Accounting Entry except the round-off, on a ledger that carries a GST block, is taxed at that ledger's rate (the Accounting Invoice's own rule, `TryAddServiceTaxable`) in the same engine call as the goods: a same-rate charge joins the goods' group, another rate has its own (Freight: IGST 228.81 on 1,271.16, party 1,499.97; Packing: CGST 0.36 / SGST 0.35 beside 90.01 / 90.01). **The round-off is still taken last**, on the invoice with that tax in it (1,194.97 → 1,195.00, 0.03 on Round Off). GSTR-1 Table 12 files the charge under its own SAC with its share of the group's tax, and GSTR-3B 3.1(a) carries its value and tax. **Ours:** ~~a class ledger with **no** GST block is not taxed (the vendor's step is to enable it; nothing tells us what an un-enabled one means), so a book whose class ledgers carry no block posts as before~~ 🟡 **superseded by `IV-630`** (taxed when its group or the company declares a service SAC); a GST-enabled class ledger with no rate at any level refuses the invoice by name; ~~a charge's tax is not added to the TCS base~~ 🟡 **superseded by `IV-629`**; cess is resolved for it as for an accounting-invoice service line. A posted class invoice is still refused alteration at open, by name, as before (measured). |
 | **Tests** | `VoucherClassLedgerGstTests` (three cases, each keyed on the real window, read off a reloaded book). Mutations M1, M5, M6 (log `Apex-Review-Artifacts/w19/pb/mutations.log`) each redden. |
 
 ### IV-589 · **A service ledger beside the stock prints as a row of the invoice** (wave 19, track pb; T2-223 (3), closes `IV-542` (3))
@@ -6341,7 +6418,7 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW (closed). Class: document refused. Area: PRT.** |
-| **What we ship** | An item invoice carrying a service ledger (the class freight above, or any taxed / exempt service ledger on the value side) used to fall short of the party leg by the charge and was refused the invoice print (`FootingRefusal`), printing as a plain voucher. The item pass now lists each such ledger as a row — its name, its SAC, no quantity, no rate, its value — from the same set GSTR-1 Table 12 and INV-01 read (`ItemInvoiceTaxSplit.ServiceLedgerLegs`); the tax breakup already carried its tax. **Ours:** the row's layout (the vendor page does not show the print); an additional cost of purchase is not listed again (it stays under other charges); a class round-off on a ledger other than *Round Off* still cannot be stated and is still refused. An invoice with no service ledger prints byte-identically. |
+| **What we ship** | An item invoice carrying a service ledger (the class freight above, or any taxed / exempt service ledger on the value side) used to fall short of the party leg by the charge and was refused the invoice print (`FootingRefusal`), printing as a plain voucher. The item pass now lists each such ledger as a row — its name, its SAC, no quantity, no rate, its value — from the same set GSTR-1 Table 12 and INV-01 read (`ItemInvoiceTaxSplit.ServiceLedgerLegs`); the tax breakup already carried its tax. **Ours:** the row's layout (the vendor page does not show the print); an additional cost of purchase is not listed again (it stays under other charges); ~~a class round-off on a ledger other than *Round Off* still cannot be stated and is still refused~~ 🟡 **superseded by `IV-632`**. An invoice with no service ledger prints byte-identically. |
 | **Tests** | `VoucherClassLedgerGstTests` (`Printed`: rows and Grand Total = party leg). Mutation M2 reddens. |
 
 ### IV-590 · **A supply to or by an SEZ unit is inter-State** (wave 19, track pb; T2-226, closes the open clause of `IV-573`)
@@ -6366,8 +6443,141 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | | |
 |---|---|
 | **Severity** | **LOW. Class: known gaps. Area: GST.** |
-| **What we ship** | (1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen. (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
+| **What we ship** | 🟡 **(1) and (2) closed by `IV-629` and `IV-631` (wave 20, track qb).** ~~(1) TCS is not computed on a class charge (the vendor page calculates "GST and TCS" on additional ledgers); the TCS base is the goods' as before. (2) An item invoice's additional ledgers can still only come from a voucher class: there is no free ledger row under the items on the item-invoice screen.~~ (3) GSTR-1 has no Table 6B; an SEZ supply stays in B2B (census 6.8). |
 | **Tests** | n/a (record). |
+
+## 2BK. ADDED 2026-12-24 — WAVE 20 TRACK `qb`: Ctrl+H TO SINGLE ENTRY REVERSES NO SIDE (census 5.12, T2-234), AND THE CHARGES ON A SALES ITEM INVOICE (census 6.5, T2-238) (IV-628..IV-633)
+
+> **This track's block is IV-628..IV-637**; IV-634..IV-637 are unused. No schema change.
+>
+> **Vendor pages opened BY CONTENT on 2026-12-24 (R7, ruling 14; saved as text and searched whole):**
+> - `help.tallysolutions.com/payments-and-receipts-tally/` (last updated November 5, 2026): *"Press Ctrl+H (Change Mode), if
+>   needed, to change the default single entry mode to double entry mode."* Single Entry: *"Select the Cash ledger under
+>   Account"*, *"Select the expense or party ledger under Particulars."* Double Entry: *"Under Particulars, debit the expense
+>   or party ledger."*, *"Credit the Cash, or Petty Cash ledger, as applicable."*
+> - `help.tallysolutions.com/record-receipt-transactions/` (November 5, 2026) and `/record-contra-entry/` (November 6, 2026): the
+>   same two modes on Receipt and Contra. `/keyboard-shortcuts-tally-prime/` (September 24, 2026): *"To change mode – open
+>   vouchers in different modes"*, Ctrl+H. `/tally/release-notes-tally-prime-1/`: Ctrl+H on a payment *"to use the Double
+>   Entry mode or vice versa"*. `/accounting-entry-tally/` (November 23, 2026) does not mention Ctrl+H.
+> - `help.tallysolutions.com/tcs-transactions-tally/` (November 18, 2026): *"Use additional ledgers when you need to record
+>   items such as discounts or freight charges and calculate GST and TCS on them."*; on the ledger, *"Set Is TCS Applicable to
+>   Applicable."* and *"Select the Nature of Goods."*; on the invoice, *"Enter the Stock Item details."*, *"Select the required
+>   income ledgers."*, *"Select the GST and TCS ledgers. The tax values are calculated automatically."* No numeric example.
+> - `help.tallysolutions.com/sales-of-goods-services/` (December 3, 2026), item invoice: *"Select the additional charges ledger
+>   created under Indirect Expenses, if any."*
+
+### IV-628 · **Ctrl+H to Single Entry reverses no side** (wave 20, track qb; T2-234; extends the rule of `IV-599`'s review)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: a wrong posting if the flip was missed. Area: ENT.** |
+| **What TallyPrime does** | It describes the two modes of one payment (above): the cash ledger is the Account and is credited, the expense is a particular and is debited. **No page read says what happens to lines already keyed when the mode is switched**, so the behaviour on the switch is ours. |
+| **What we ship** | Measured before (wave 19 review R3): a fresh Payment keyed Travel Dr / Petty Cash Cr, then Ctrl+H, became Travel Cr / Petty Cash Dr. **Ours:** on every Payment, Receipt and Contra whose Single Entry stamp is live (fresh, duplicated, a memorandum conversion, and a posted Single Entry voucher being altered) the switch orders the lines instead of re-siding them: the one keyed line on the Account's side goes to the top; if no keyed line is on that side, a blank line does and the Account is still to be picked; if more than one is (two cash lines), nothing moves, the screen says why at once, and Ctrl+A is refused by name until Ctrl+H goes back to the grid. An empty grid still takes the polarity. The Account's amount is still derived from the particulars, so an amount that did not balance on the grid is replaced by their sum, as Single Entry always does. A posted voucher keyed on the grid and being altered is unchanged: its Single Entry view never stamps and is refused at accept (finding L1-02). |
+| **Tests** | `SingleEntrySwitchKeepsSidesTests` (Payment, Receipt, Contra by real keys, read off a reloaded book and the Day Book's drill). Mutations MQ1..MQ4. |
+
+### IV-629 · **A charge enabled for TCS is in the collection** (wave 20, track qb; T2-238 (1), closes `IV-592` (1))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed). Class: vendor-attested tax under-collected. Area: TCS (census 6.5).** |
+| **What TallyPrime does** | GST and TCS are calculated on an additional ledger that is enabled for both, with a Nature of Goods (above). It gives no base rule or example. |
+| **What we ship** | Every charge on a Sales item invoice (a voucher class's additional entry, or a ledger keyed under the items) whose ledger is TCS Applicable with a Nature of Goods joins that nature's base, with its own GST where the nature's base includes GST; it collects even when no item carries a nature. 301 Scrap at 41.39 with class freight 3,717.35: base 19,087.37, TCS 191 (before: 147). Under a class that pre-maps the value ledger the nature (and the rate) now come from the class's ledger; before, the hidden picker's ledger was read and a class on a TCS sales ledger collected nothing. A class that splits the value across several ledgers is asked ledger by ledger, each on the leg it posts (review fixes: it collected nothing; then several item lines, their shares rounded apart, could be a paisa off the leg: 5,720.32 at 60% collected TCS 41 where the leg gives 40). A TCS that rounds to nil posts no TCS leg and leaves its nil assessment on the customer's leg, as a below-threshold one does; before, a zero leg refused the invoice, so 24.70 of freight enabled for TCS stopped a sale that posted without this track. **Ours:** a charge whose ledger is **not** enabled for TCS stays out of the base, because the vendor's step is to enable it; the collection is never prompted (no *Use TCS Allocations*). **Wave 21:** a second nature on which nothing is collected keeps its own record (`IV-658`). |
+| **Tests** | `ItemInvoiceAdditionalLedgerTests` (posted legs and Form 27EQ of a reloaded book). Mutations MQ5, MQ6, MR1, MV1..MV3. |
+
+### IV-630 · **A no-block charge ledger takes its group's rate** (wave 20, track qb; T2-238 (3); supersedes that clause of `IV-588`)
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: ours (follows `IV-368`). Area: GST.** |
+| **What we ship** | A charge ledger with no GST block is taxed on the item invoice when it is the ledger `IV-368` files as a service leg (`Gstr1.IsNoBlockServiceLedger`: an income or expense ledger whose group or company declares a chapter-99 SAC), at the rate the Accounting Invoice charges on it. **Ours:** (a) one whose group declares a **rate but no service SAC** stays untaxed on the item invoice, though the Accounting Invoice taxes it: no return would file that leg; (b) one with a service SAC and no rate at any level now refuses the invoice by name, as the Accounting Invoice does, where a class charge used to post untaxed. |
+| **Tests** | `A_no_block_class_ledger_takes_its_groups_rate_as_the_accounting_invoice_does`, `A_ledger_with_a_sac_and_no_rate_at_any_level_is_refused_by_name`; `VoucherClassLedgerGstTests.A_class_ledger_with_no_gst_block_stays_untaxed` still holds. Mutation MQ7. |
+
+### IV-631 · **Additional ledgers under the items of a Sales invoice** (wave 20, track qb; T2-238 (2), closes `IV-592` (2))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM (closed for charges; the discount is open). Class: vendor-attested, was absent. Area: ENT / GST / TCS.** |
+| **What we ship** | Under the item grid of a Sales item invoice, *Additional Ledgers*: rows of a ledger and an amount, taxed by the one rule a class charge follows (GST at the ledger's rate, TCS by its nature), added to what the party owes, ahead of a class's round-off, printed and filed. The invoice re-opens in alteration on the same rows. **Ours:** (a) **a negative amount is refused by name.** The vendor's sentence includes *discounts*; a taxed deduction needs GSTR-1 Table 12 to net a leg on the other side of an item invoice, which it does not, so a discount is entered on the item's Rate or Disc %. (b) Offered on **Sales only**; a Purchase has its Additional Cost panel, and a freight there may bear TDS or reverse charge this screen does not compute. (c) The tax ledgers are derived, never picked by the operator. (d) The list offers income and expense ledgers that are not Sales, Purchase, Stock-in-Hand, tax or round-off ledgers. (e) In alteration, a leg equal to what one of the type's classes would post for the same quantity is refused as a class's, since the voucher does not record which wrote it. |
+| **Tests** | `ItemInvoiceAdditionalLedgerTests` (ledger and amount by real keys; legs, Form 27EQ, Table 12, 3.1(a), print, alteration, off a reloaded book). Mutations MQ8..MQ10. |
+
+### IV-632 · **A class round-off on any ledger, and an untaxed charge, print** (wave 20, track qb; T2-238 (4), closes `IV-589`'s round-off clause)
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: document refused. Area: PRT.** |
+| **What TallyPrime does** | `help.tallysolutions.com/tally-prime/accounting/round-off-invoice-and-ledger-values/` (last updated November 23, 2026, opened by content 2026-12-24): *"Under Additional Accounting Entries, select a ledger created under Indirect Expenses for accounting invoice round-off."* So the operator picks the ledger. The page also has a ledger of type *Invoice Rounding* that the operator selects on the invoice itself; that type is not built here. |
+| **What we ship** | The print's round-off line now reads the ledger a voucher class of the type rounds on, whatever its name, as well as *Round Off* (`VoucherClassPosting.RoundOffLedgerIds`). A charge on a ledger that is no supply for GST (Cartage with no GST block) is stated under other charges in the ledger's own name; before, either one made the Grand Total miss the party leg and the invoice printed as a plain voucher. **Ours:** the class is not recorded on the voucher, so if it is later deleted a round-off on another ledger is again refused (downward) or stated as an other charge (upward). A leg on the reducing side that is not a round-off is still refused. |
+| **Tests** | `A_class_round_off_on_any_ledger_and_an_untaxed_charge_print_on_the_invoice`. Mutations MQ11, MQ12. |
+
+### IV-633 · **Found by this track and not changed** (wave 20, track qb)
+
+| | |
+|---|---|
+| **Severity** | **LOW-MEDIUM. Class: known gaps ((1) read from source, (2) measured in review). Area: GST.** |
+| **What we ship** | (1) INV-01's `TotInvVal` is the assessable value plus GST and cess (`EInvoiceJson.cs`), so an untaxed charge, TCS or a round-off is in what the buyer owes and not in it; an untaxed charge can now be keyed, not only posted by a class. (2) A class round-off ledger **not** named *Round Off* that has no GST block but sits under a group or company declaring a service SAC is a service leg to `Gstr1.IsNoBlockServiceLedger`; the exclusion there is by name. **Measured in review:** with a round-off upward (0.29 on *Paise Off* under Indirect Expenses declaring 998599), the posted taxable value no longer adds up, so Table 12 loses the freight row (37.05, SAC 996511) and files its tax on the goods' HSN (CGST 93.34 on 999.99); GSTR-3B 3.1(a) is right. Pre-existing on the return side; the fix belongs to `ItemInvoiceTaxSplit`. |
+| **Tests** | n/a (record). |
+
+## 2BK-2. ADDED 2026-12-25 — WAVE 21 TRACK `ra` (FINISHES `qb`, PR #252): A TCS RECORD FOR EVERY NATURE ON WHICH NOTHING IS COLLECTED (T2-245), A ZERO-VALUE ASSESSMENT, AND THE WORDS FOR A TAX THAT ROUNDS TO NIL (T2-246) (census 6.5; IV-658..IV-662)
+
+> **This track's block is IV-658..IV-667**; IV-663..IV-667 are unused. No schema change.
+>
+> **Vendor pages opened BY CONTENT on 2026-12-25 (R7, ruling 14; saved as text and searched whole):**
+> - `help.tallysolutions.com/create-tcs-masters/` (last updated November 18, 2026), on the Nature of Goods: *"Set Calculate tax
+>   on value exceeding Exemption Limit to Yes to calculate TCS only on the amount exceeding the threshold limit. If set to No,
+>   TCS is calculated from ₹1."* and *"Enter the applicable Threshold/Exemption Limit."*
+> - `help.tallysolutions.com/tcs-faq-tally/` (December 22, 2026): *"TCS Nature of Goods Threshold limit – Ensure the invoice
+>   value exceeds the defined exemption limit; otherwise, TCS will not apply."* and *"While recording the transaction, once the
+>   amount exceeds the Threshold Limit, TallyPrime automatically takes care of the TCS computation."*
+> - `help.tallysolutions.com/tcs-transactions-tally/` (November 18, 2026): *"If you want to select a specific TCS Nature of
+>   Goods while recording the sales invoice, press F12 (Configure) and set Use TCS Allocations to Yes."*
+> - Also read: `/tcs-tallyprime/`, `/tcs-outstanding-reconcile-challans/` and `/tally/sale-of-goods-without-tcs/` (all
+>   November 18, 2026).
+>
+> **What those pages give:** a threshold on the Nature of Goods, and no TCS until the value exceeds it. **What none of them
+> says:** how a sale below the threshold is recorded, how the earlier sales are counted towards it, what happens to a tax of
+> less than half a rupee, or how one invoice holds more than one nature. Every rule below is therefore **ours**.
+
+### IV-658 · **A sale keeps a TCS record for every nature on which nothing is collected** (wave 21, track ra; T2-245, and T2-246 (2))
+
+| | |
+|---|---|
+| **Severity** | **HIGH on the `qb` branch, MEDIUM on `main` (closed). Class: silent wrong tax. Area: TCS (census 6.5).** |
+| **What TallyPrime does** | A Nature of Goods has a threshold and TCS starts once the value exceeds it (above). No page read says how the sales before that are counted or stored. |
+| **What we ship** | A sale assessed for TCS on which nothing is collected stores a record of nil (nature, assessable value, rate) so that the year's receipts under s.206C(1H) can be added up and *TCS Not Collected* can list it. An entry line holds one such record, and only the first nature's was kept, on the customer's leg. **Measured, FY 2024-25:** S-1 is 1 Bolt at 30 (6CE, 0.35 of TCS, nil to the rupee) and then 500 Nuts at 7,777.77 (6CR). Only *6CE 35.4 = 0* was stored, the 43,55,551.20 receipt was lost, and S-2 of 17,42,220.48 collected nothing where 1,098 was due. On `main` the same loss happens with a below-threshold 6CL line ahead of the Nuts (the recorded S5 carry-forward). **Ours:** one stored record cannot carry two natures, so each nature now keeps its own: the first on the customer's leg as before, each further one on a value (Sales) leg, in the order the natures come on the invoice. They move no amount: the legs are those of the same sale to a customer who is no collectee. Every reader of these records walks all the legs (the year's receipts, *TCS Not Collected*, the Nature Summary, Ledgers without PAN, the nature's in-use check), so nothing else changed; the canonical XML and JSON carry them. The sale re-opens in alteration and re-derives both; at the door a record of nil on any other leg is refused by name as an import. A sale with one such nature, or none, posts the same bytes as before. |
+| **Tests** | `TcsSeveralNaturesNotCollectedTests`: stored rows and the next sale's TCS and Form 27EQ on a reloaded book, both line orders, for the nil-rounded and the below-threshold line; alteration unchanged (byte-identical) and changed; Ctrl+A by real keys; export and import. Mutations M1, M1b, M4, M5. |
+
+### IV-659 · **More such natures than legs is refused by name** (wave 21, track ra; T2-245)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: ours, a limit. Area: TCS.** |
+| **What we ship** | An invoice can record one such nature on the customer's leg and one on each Sales leg: two on an ordinary invoice, more under a voucher class that splits the value across several ledgers. **Ours:** an invoice with more of them (a nil-rounded scrap line, a 6CL line below 10,00,000 and a 6CR line below the year's 50,00,000, on one Sales ledger) is refused at Ctrl+A in words that give the codes and say to raise the others on a separate invoice. A record left out is a receipt a later sale is never tested against, so none is dropped. Lifting the limit needs a store for more than one record a line (a migration). |
+| **Tests** | `More_such_natures_than_legs_are_refused_by_name` (nothing posts; with one line removed it posts). Mutation M3. |
+
+### IV-660 · **A zero-value assessment is stored** (wave 21, track ra; T2-246 (1))
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM on the `qb` branch (closed). Class: a posted voucher that could not be altered. Area: TCS / ENT.** |
+| **What we ship** | A free line (billed quantity 0, on a voucher type that allows zero-valued transactions) whose item has a nature is an assessment of nil, and `main` posts *6CL 0 = 0* for it. Wave 20 dropped natures whose value was zero or less, so that sale, re-opened, no longer gave back what it posted and was refused as if a master had moved. Only a value below zero is dropped now (a one-paisa line under a split class can take a paisa off the last share). **Ours:** a free line of a nature with no threshold (scrap) is recorded the same way, *6CE 0 = 0*; on `main` its zero TCS leg refused the invoice. |
+| **Tests** | `A_zero_value_assessment_is_stored_and_the_sale_alters` (stored row, unchanged accept byte-identical, a narration alters). Mutations M2, MV3. |
+
+### IV-661 · **A tax that rounds to nil is not called below threshold** (wave 21, track ra; T2-246 (3))
+
+| | |
+|---|---|
+| **Severity** | **LOW (closed). Class: wrong words on a report. Area: RPT / TCS.** |
+| **What TallyPrime does** | No page read has a report of sales on which TCS was not collected, or a word on a tax of less than half a rupee. The report and its wording are ours. |
+| **What we ship** | Since wave 20 a TCS that is nil to the rupee posts a record of nil instead of refusing the invoice (`IV-629`). *TCS Not Collected* listed it under *applicable but below threshold* and the Nature of Goods Summary counted it in *Below Threshold*, though scrap has no threshold. **Ours:** *TCS Not Collected* is headed *applicable, nothing collected*; a row whose sale crossed its threshold, or whose nature has none, reads *Rounds to nil* where the shortfall would be; the summary's *Below Threshold* count leaves such rows out and keeps their value in *Assessable*. The test is the one the engine applied when the sale was posted (the receipts in the book before it). The band under the items of the invoice says *below threshold*, *the TCS rounds to nil*, or, with two natures, *below threshold, or a TCS that rounds to nil*. |
+| **Tests** | `The_two_reports_tell_a_tax_that_rounds_to_nil_from_a_sale_below_threshold` (Alt+G, rows and the realised cell), `The_band_says_why_nothing_is_collected`, `The_realised_band_reads_rounds_to_nil`. Mutations MX2 (survived in wave 20, red now), M7, M8, M10. |
+
+### IV-662 · **Found by this track and not changed** (wave 21, track ra)
+
+| | |
+|---|---|
+| **Severity** | **LOW-MEDIUM. Class: known gaps. Area: TCS.** |
+| **What we ship** | (1) **A sale posted before this fix with two such natures still holds one record.** Nothing restores the other: alteration refuses it in words that name the missing record and say to cancel the invoice and raise a fresh one (`A_sale_posted_with_one_record_names_the_missing_one`, mutation M6), because later sales to that customer were assessed without it. No report lists such sales. Money is affected only where the lost record was a 6CR one, that is for sales dated before 1 April 2025. (2) The same sentence is given when an item or a ledger was given a Nature of Goods after the sale was posted and the sale is below that nature's threshold; the two cannot be told apart from the posted voucher. (3) *TDS Not Deducted* keeps the heading *applicable but below threshold*; no TDS nil-rounding case was looked for. (4) The TCS amount is still rounded to the nearest rupee by the engine's own rule; no statutory source for that rounding was read in this track. |
+| **Tests** | n/a (record), except (1). |
 
 ## 2BL. ADDED 2026-12-24 — WAVE 20 TRACK `qc`: ONE OUTPUT-TAX LIABILITY ON GSTR-3B, THE SET-OFF SCREENS AND QRMP (census 6.9, T2-237), THE INV-01 BUYER'S STATE FROM ITS GSTIN (census 6.14, T2-236) (IV-638..IV-641)
 
@@ -6520,6 +6730,73 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **What TallyPrime documents** | `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026): the general rule is "You can delete a master only when it is not used in another master or transactions." For a stock item it then names three reasons: it cannot be deleted when it is used in transactions, "configured as **component** in BOM", or set in a voucher class; and, under deleting several at once, "If the stock items are used as BOM then **first delete the main item** then try to delete its components." So the finished item of a bill of materials can be deleted there while the bill exists. |
 | **What we ship** | The finished item is refused ("1 bill of materials") and is not listed as unused until its bill of materials is deleted (Alt+D on the Bill of Materials master); then the item and its components both go. Batches and price lists refuse in the same way, and so does a reorder level. The page names none of the three; refusing them is our reading of its general rule. **Fixed in the review:** a stock item, stock group or stock category with a **reorder level** used to be deletable. The orphaned reorder level was then exported, and importing that file was refused whole ("Stock item reference … could not be resolved"). It is now refused with "a reorder level is set for it. Delete the reorder level first." |
 | **Tests** | `UnusedStockItemsAndGroupsTests.A_master_with_a_reorder_level_is_in_use_until_the_level_is_deleted`; by keys, `QdReorderDeleteAndUnitPickerTests.A_reordered_item_is_refused_until_its_level_is_deleted_and_the_book_still_imports`. |
+
+## 2BN. ADDED 2026-12-25 — WAVE 21 TRACK `rb`: INV-01 — A 0% SERVICE LEDGER ON AN INVOICE WITHOUT STOCK (T2-244), AN SEZ BUYER'S STATE AND PLACE OF SUPPLY (T2-247) (census 6.14, 6.21; IV-668..IV-670)
+
+> **This track's block is IV-668..IV-677; IV-671..IV-677 are unused.** No schema change. One file of `src` changed:
+> `src/Apex.Ledger.Io/EInvoiceJson.cs`.
+>
+> **Grounds, opened BY CONTENT 2026-12-25** (the page text itself; copies under `Apex-Review-Artifacts/w21/rb/`).
+> - NIC, `einv-apisandbox.nic.in/version1.03/generate-irn.html` (HTTP 200, 84,418 bytes; it was 82,078 bytes when
+>   earlier waves read it, and has changed), **"Validations in e-Invoicing System"**: *"First two digits of the Supplier /
+>   Recipient GSTIN should match with the state code passed in the Supplier / Recipient details accordingly except if
+>   supply type is exports wherein Recipient state code will be 96."*; *"In case of transaction of direct export,
+>   recipient GSTIN has to be URP and state code has to be 96, PIN code should be 999999, POS should be 96."*; *"In case
+>   of Exports and SEZ, the supply is always Interstate"*; *"SEZWP and SEZWOP supply type is allowed only if the taxpayer
+>   type of recipient GSTIN is ‘SEZ Unit’ or ‘SEZ Developer’."* **"Validations on Items"**: *"In case the Recipient is SEZ
+>   unit or SEZ Developer, then IGST tax rate and value has to be passed irrespective of state of the Recipient."*
+>   **"Calculation of Values"**: *"IGST Value of Item = Taxable Value of Item X GST Rate, if inter-state"*; *"Total
+>   Taxable Value = Taxable Value of all Items"*; *"Total Invoice Value = Sum of All Total Value of Items - Invoice
+>   Discount + Invoice Other charges + Round-off amount"*. The request schema on the same page: `Pos`, *"State code of
+>   Place of supply. If POS lies outside the country, the code shall be 96."*; `Stcd`, *"State Code of the buyer. Refer
+>   the master"*; `GstRt`, `"minimum": 0`.
+> - **The sentence `EInvoiceJson.BuyerBlock` quoted for SEZ is not on that page.** The block cited "Validations" rules 16
+>   and 17 (*"In case, Recipient is SEZ unit or SEZ developer, the Bill to State code should be 96 and also POS should be
+>   96"*; *"… except if supply type is SEZ or exports …"*). The file gives the schema workbook
+>   (`einvoice1.gst.gov.in/Documents/EInvoice_Schema.xlsx`, retrieved 2026-08-14) as the source of that sheet. The
+>   builder did not read the workbook again. **Review (wave 21 `rb`): it was read again on 2026-12-25 (HTTP 200,
+>   198,376 bytes, the size of the August retrieval) and STILL carries both sentences**, sheet "Validations": *"16. In
+>   case, Recipient is SEZ unit or SEZ developer, the Bill to State code should be 96 and also POS should be 96."* and
+>   *"17. First two digits of the Supplier / Recipient GSTIN should match with the state code passed in the Supplier /
+>   Recipient details accordingly except if supply type is SEZ or exports wherein Recipient state code will be 96."*
+>   **So NIC's two published sources disagree today.** The API page is followed, with the vendor's field table below: it
+>   is the text NIC still edits (82,078 bytes when earlier waves read it, 84,418 now) and it lists `SupTyp` values the
+>   workbook does not (`SEZWPA`, `SEZWPNA`). Which of the two the portal applies is not known.
+> - Vendor, `help.tallysolutions.com/e-invoice-faq/` (last updated December 23, 2026), the table under *"What are the
+>   validations implemented in e-Invoice and e-Way Bill?"*: `BuyerDtls` `Pos`, *"Code of state selected in Place of
+>   Supply field in the Supplimentary subform"*; `BuyerDtls` `Stcd`, *"Code of the state selected for the buyer"*;
+>   `Gstin`, *"URP in the case of export (the system will derive)"*. It states no SEZ exception. The page does not say
+>   what is sent for an SEZ buyer in so many words.
+> - Vendor, `help.tallysolutions.com/gstin-state-code-mismatch-error/` (last updated April 28, 2026; read by content
+>   2026-12-26 by the second reviewer): for the portal's rejection *"Recipient GSTIN state code does not match with the
+>   state code passed in recipient details"* the remedy the page gives is to select the State on the party ledger from the
+>   List of States and generate the e-invoice again. It excepts no kind of party. It does not name SEZ, so it supports
+>   the field table above and no more.
+> - **Not confirmed against the live IRP**: there are no credentials (census 6.14 stays held on that).
+
+### IV-668 · **On INV-01 a service taxable at 0% bears no tax and is a line at rate 0** (wave 21, track rb; T2-244)
+
+| | |
+|---|---|
+| **Severity** | **HIGH before (a filed document: tax stated on a 0% supply, another line short of its own tax, and the invoice value short of the party's debit). Class: NIC's arithmetic rules; which ledgers bore the tax is the rule of `IV-618`. Area: e-Invoice.** |
+| **What we ship** | `EInvoiceJson` calls `ItemInvoiceTaxSplit.ZeroRatedLegsWithoutStock` (the rule GSTR-1 Table 12 and GSTR-3B 3.1(c) read; it is not copied) and leaves those ledgers out of every posted rate group. Each is written as its own line at `GstRt` 0 with no tax, after the taxed lines, in voucher order with the exempt ledgers. **Measured before**, consulting 1,000.01 at 18% with freight 77.77 at 0%, Surat buyer: 998313 `AssAmt` 927.85, IGST 167.01; 996511 `AssAmt` 72.16, `GstRt` 18, IGST 12.99; `TotInvVal` 1,180.01 against a party debit of 1,257.78. **Now**: 998313 1,000.01 with IGST 180.00; 996511 77.77 at rate 0; `AssVal` 1,077.78; `TotInvVal` 1,257.78. **Two more shapes moved with it, both measured.** With two posted rates the 0% ledger used to be absent from the file altogether (`TotInvVal` short by its value); it is now a line. A 0% service billed alone to an overseas or an SEZ buyer used to write an empty `ItemList` and `TotInvVal` 0; it is now one line of 77.77. A ledger SET to 0% after it was taxed keeps its tax, because the rule reads the posted taxable value. Every other invoice is written byte for byte as before (ten documents hashed on the base commit). |
+| **Tests** | `Inv01ZeroRatedLegAndSezStateReloadTests`: `A_zero_percent_ledger_beside_a_taxed_one_is_written_at_rate_0_and_the_file_foots_to_the_party_debit` (keyed on the Accounting Invoice, reloaded, written by Ctrl+A on Generate e-Invoice, the whole file compared, then compared with Table 12 of the emitted GSTR-1), `The_zero_percent_ledger_takes_no_tax_in_every_shape_and_the_lines_are_table_12` (within the State, two rates with an exempt ledger, two 0% ledgers, a credit note), `A_ledger_set_to_zero_after_posting_keeps_its_tax_on_the_file`, `A_zero_percent_service_billed_alone_to_an_overseas_or_SEZ_buyer_is_a_line_of_the_file`, `Every_other_invoice_is_written_byte_for_byte_as_on_the_base_commit`. Mutations M1, M2, M5 redden. |
+
+### IV-669 · **An SEZ buyer's INV-01 states the State of its own GSTIN, not 96** (wave 21, track rb; T2-247)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM before (two filed fields that NIC's published rule rejects). Class: `Stcd` is NIC's rule and the vendor's field table; `Pos` for an SEZ buyer is our reading of the schema's description, stated below. Area: e-Invoice.** |
+| **What we ship** | For `SEZWP` and `SEZWOP`, `BuyerDtls.Stcd` and `BuyerDtls.Pos` are the State recorded on the party, else the first two digits of its GSTIN: the State every other registered buyer gets (`IV-640`). 96 is kept for an export alone, with `URP`. An SEZ unit in the supplier's own State is written with that State and IGST, and is not refused for it (NIC: an SEZ supply is always inter-State; IGST Act s.7(5)(b), `IV-590`). An SEZ unit whose State on record is not its GSTIN's is **refused by name** before any record is kept, as `IV-640` refuses any other buyer; before, it was written with 96. **Ours:** the page gives no sentence for the place of supply of an SEZ supply. It says 96 is for a place of supply outside the country and that the buyer's State must match its GSTIN; we state the buyer's State for both, which is also what the printed invoice already states. **Open (review):** NIC's schema workbook still says 96 for an SEZ buyer (the grounds above); the two NIC sources disagree and only the live portal can settle it. |
+| **Tests** | `Inv01ZeroRatedLegAndSezStateReloadTests`: `An_SEZ_buyers_file_states_the_state_of_its_own_gstin_and_not_96` (two sales keyed, one to another State and one within the supplier's; reloaded; each file written by Ctrl+A), `An_SEZ_supply_without_payment_and_one_with_no_state_on_record_state_the_gstins_state` (with an export and a deemed export beside them, unchanged), `An_SEZ_buyer_recorded_in_another_state_than_its_gstins_is_refused_by_name_and_leaves_no_record`. Mutations M3, M4, M6 redden. |
+
+### IV-670 · **Found by this track and not changed** (wave 21, track rb)
+
+| | |
+|---|---|
+| **Severity** | **(1), (2) MEDIUM, a filed document; the rest LOW. Area: e-Invoice / GST.** |
+| **What we ship** | (1) **A ledger whose master says 18% but which was posted with no tax, beside a taxed one, still shares the taxed one's tax on INV-01.** Measured: consulting 1,000.01 taxed at 18% with repairs 500.05 posted untaxed, Surat buyer: 998313 `AssAmt` 666.65 with IGST 120.00, 998719 `AssAmt` 333.36 with IGST 60.00, `TotInvVal` 1,180.01 against a party debit of 1,680.06. It is not a 0% ledger, so `ZeroRatedLegsWithoutStock` does not return it. The accounting-invoice screen taxes such a ledger, so it needs a plain voucher to reach. **Review: or a master edit.** Give the 0% ledger a rate after the invoice is posted and the file of `T2-244` is written again. Measured on a reloaded book: design 2,345.67 at 18% with delivery 123.45 at 0%, Kochi buyer, then delivery set to 5%: 998391 `AssAmt` 2,228.39 with IGST 401.11, 996813 `AssAmt` 117.28 at `GstRt` 18 with IGST 21.11, `TotInvVal` 2,767.89 against a party debit of 2,891.34, the bytes the base commit writes. It is `T2-248` reaching INV-01 (census 6.14). **Review (second reader, 2026-12-26): track `rc`'s rule closes both routes on INV-01, and nothing here pins it.** With `rc`'s source laid over this tree (uncommitted, then reverted; `Apex-Review-Artifacts/w21/rev-rb/finish/`) the 13 tests of this track pass; the file written after the master edit is byte for byte the file written before it; and a plain-voucher case, consulting 1,000.01 taxed at 18% with support 500.05 (12% on its master) posted untaxed, is written 998313 1,000.01 with IGST 180.00 and 998316 500.05 at rate 0, `TotInvVal` 1,680.06, the party's debit. On this branch alone both are still written wrong. No test asserts INV-01 across the master edit: one is owed on the merged tree. (2) **With two posted rates, a ledger given another rate after posting loses its SAC on INV-01.** Measured: consulting at 18% and repairs at 12%, then repairs set to 0%: the 12% line is written with `HsnCd` blank; the amounts and `TotInvVal` are right. **Review (second reader): the same edit takes the line out of GSTR-1 Table 12.** Measured on a reloaded book: consulting 1,000.01 at 18% with support 333.33 at 12%, Surat buyer, then support set to 0%: Table 12 lists 998313 alone (1,000.01, IGST 180.00) while Table 4A of the same return states 1,333.34 and IGST 220.00. It is in `Gstr1`, which this track does not change, and `rc`'s source does not change it either (measured with the overlay). Census 6.8. Both (1) and (2) are the "posted voucher decides" question of `T2-248`, in `EInvoiceJson`. (3) **An SEZ or export sale of a rated service under LUT cannot be e-invoiced**: with no tax posted, the pre-flight of `IV-401` refuses it ("declares a taxable supply, but this voucher posted no GST on it"). There is no LUT / bond master to say the supply is zero-rated (census 6.21). (4) The NIC page now lists four more `SupTyp` values (`RCMDOM`, `RCMIMP`, `SEZWPA`, `SEZWPNA`) and says *"SEZWP is bifurcated into SEZ with payment authorized(SEZWPA) and SEZ with payment not authorized(SEZWPNA)"*; we still write `SEZWP`, which the enum on the page still lists. `NicInv01Schema` in the tests transcribes the six older values. (5) **The printed invoice was measured and is right**: it states each ledger at its posted value, the tax once on the taxed value, and an SEZ buyer's own State as State and place of supply. `VoucherPrintProjector` was not changed. (6) **From the review: a registered buyer with no State on record prints a blank State and place of supply**, while its INV-01 states the State of its GSTIN (`IV-640`, and since this track an SEZ buyer too). Measured: an SEZ unit whose GSTIN begins 33, no State recorded: INV-01 `Pos` = `Stcd` = 33, the printed invoice leaves both blank. The print was not changed. |
+| **Tests** | (5) `The_printed_invoice_and_the_file_state_the_same_lines_total_and_buyer_state`. The rest n/a (record). |
 
 ## 2BP. ADDED 2026-12-26 — WAVE 21 TRACK `rd`: MASTER PANE HEADINGS (T2-252), THE DELETION HALF OF THE INSERTION/DELETION NUMBERING BEHAVIOUR (IV-82), ALT+B ON MULTI STOCK ITEM ALTERATION (T2-253) (census 3.2, 3.3, 3.5, 5.3, 5.5; IV-688..IV-693)
 

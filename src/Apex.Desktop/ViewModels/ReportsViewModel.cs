@@ -5461,7 +5461,8 @@ public sealed partial class ReportsViewModel : ViewModelBase
     {
         var report = Report.BuildTcsNotCollected(_company, _asOf);
         Title = "TCS Not Collected";
-        Subtitle = $"{CompanyName}  —  applicable but below threshold, up to {FormatDate(_asOf)}";
+        // A tax that rounds to nil is listed too (wave 21, T2-246 (3)); it is below no threshold, so the line says neither.
+        Subtitle = $"{CompanyName}  —  applicable, nothing collected, up to {FormatDate(_asOf)}";
 
         foreach (var r in report.Rows)
             Rows.Add(new ReportRow
@@ -5472,12 +5473,12 @@ public sealed partial class ReportsViewModel : ViewModelBase
                 Col4 = IndianFormat.Rupees(r.Assessable),
                 Col5 = IndianFormat.Rupees(r.CumulativeInFy),
                 Col6 = IndianFormat.Rupees(r.Threshold),
-                Col7 = IndianFormat.Rupees(r.Shortfall),
+                Col7 = r.RoundsToNil ? "Rounds to nil" : IndianFormat.Rupees(r.Shortfall),
             });
 
         if (report.Rows.Count == 0)
         {
-            Rows.Add(new ReportRow { Col1 = "No below-threshold TCS collections.", IsHeader = true });
+            Rows.Add(new ReportRow { Col1 = "No TCS assessment without a collection.", IsHeader = true });
             return;
         }
 
