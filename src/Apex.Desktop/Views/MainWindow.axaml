@@ -16720,7 +16720,7 @@
 
                             <ScrollViewer Grid.Row="4">
                               <StackPanel Spacing="8">
-                                <TextBlock Text="Table 9A — Amended B2B invoices (advisory: original → revised → differential)"
+                                <TextBlock Text="Table 9A — Amended B2B and export invoices (advisory: original → revised → differential)"
                                            FontWeight="Bold" FontSize="12" Foreground="{StaticResource BrandNavy}"/>
                                 <Border Background="{StaticResource BrandNavy}">
                                   <!-- The identifier columns are held tight (a GSTIN is 15 chars, a doc-no short) so the
