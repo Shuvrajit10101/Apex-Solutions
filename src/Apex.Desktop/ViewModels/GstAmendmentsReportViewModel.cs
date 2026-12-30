@@ -11,9 +11,12 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Apex.Desktop.ViewModels;
 
-/// <summary>One GSTR-1 Table-9A (B2BA) ordinary-invoice amendment row (original → revised → differential).</summary>
+/// <summary>One GSTR-1 Table-9A ordinary-invoice amendment row (original → revised → differential): B2BA, or EXPA for an
+/// export (wave 21 rc, T2-250), whose <see cref="Party"/> is the recipient's name because the form states no GSTIN for it.</summary>
 public sealed class Gstr1Amend9ARowVm
 {
+    /// <summary>The return's section code: <c>B2BA</c> or <c>EXPA</c>.</summary>
+    public string Section { get; init; } = "B2BA";
     public string Party { get; init; } = string.Empty;
     public string DocNo { get; init; } = string.Empty;
     public string OriginalDate { get; init; } = string.Empty;
@@ -62,7 +65,8 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
 
     private GstAdvFyOption? _selectedYear;
 
-    /// <summary>The financial years the amendments can be built for (the company FY + the two prior).</summary>
+    /// <summary>The financial years the amendments can be built for: the later years that hold a voucher, the company FY
+    /// and the two before it.</summary>
     public ObservableCollection<GstAdvFyOption> FinancialYears { get; } = new();
 
     // --- T2-123 (census 6.23): WHICH REGISTRATION these amendments are declared for. ---
@@ -104,6 +108,17 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
         _company = company ?? throw new ArgumentNullException(nameof(company));
 
         var fyStart = company.FinancialYearStart.Year;
+        // T2-250 (wave 21 rc; IV-682): the later financial years that hold a voucher are offered too, newest first. An
+        // amendment restates an invoice of an EARLIER period, and no voucher can be dated before the books begin (which is
+        // never before the first financial year), so with only that year and the two before it no Table 9A row could ever
+        // be shown. A book whose vouchers all lie in its first year gets the same three entries, and the year the screen
+        // opens on is unchanged.
+        var month = company.FinancialYearStart.Month;
+        var lastYear = company.Vouchers.Count == 0
+            ? fyStart
+            : company.Vouchers.Max(v => v.Date.Month >= month ? v.Date.Year : v.Date.Year - 1);
+        for (var y = lastYear; y > fyStart; y--)
+            FinancialYears.Add(new GstAdvFyOption { StartYear = y });
         for (var y = fyStart; y >= fyStart - 2; y--)
             FinancialYears.Add(new GstAdvFyOption { StartYear = y });
 
@@ -111,7 +126,7 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
             Registrations.Add(registration);
         _selectedRegistration = Registrations.FirstOrDefault();
 
-        _selectedYear = FinancialYears.FirstOrDefault();
+        _selectedYear = FinancialYears.FirstOrDefault(o => o.StartYear == fyStart);
         Rebuild();
     }
 
@@ -170,7 +185,8 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
         foreach (var r in Amendments.Table9A)
             Table9A.Add(new Gstr1Amend9ARowVm
             {
-                Party = r.OriginalPartyGstin ?? "—",
+                Section = r.SectionCode,
+                Party = r.OriginalPartyGstin ?? r.PartyName ?? "—",
                 DocNo = r.OriginalDocNumber,
                 OriginalDate = ApexDate.Format(r.OriginalDocDate),
                 OriginalTaxable = A(r.OriginalTaxableValue),
@@ -195,7 +211,12 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
         CorrectionTaxableText = A(Advisory.PriorPeriodCorrectionTaxable);
         RequiresCorrection = Advisory.RequiresCorrection;
 
-        StatusText = $"Table 9A: {Table9A.Count} amended B2B (advisory)  ·  Table 9C: {Table9C.Count} amended CDN  ·  " +
+        // T2-250: the export amendments are counted apart; a book with none reads exactly as before.
+        var exports = Table9A.Count(r => r.Section == "EXPA");
+        var amended9A = exports == 0
+            ? $"{Table9A.Count} amended B2B (advisory)"
+            : $"{Table9A.Count - exports} amended B2B, {exports} amended exports (advisory)";
+        StatusText = $"Table 9A: {amended9A}  ·  Table 9C: {Table9C.Count} amended CDN  ·  " +
                      $"3B correction: {CorrectionCountText} item(s), net tax ₹{CorrectionTaxText}.";
     }
 
@@ -228,7 +249,7 @@ public sealed partial class GstAmendmentsReportViewModel : ViewModelBase, IMaste
         foreach (var r in Table9A)
             rows.Add(new[]
             {
-                "9A", r.Party, r.DocNo, r.OriginalDate, string.Empty,
+                r.Section == "EXPA" ? "9A (EXPA)" : "9A", r.Party, r.DocNo, r.OriginalDate, string.Empty,
                 r.OriginalTaxable, r.RevisedTaxable, r.DifferentialTaxable, r.DifferentialTax,
             });
 
