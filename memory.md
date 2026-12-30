@@ -3787,3 +3787,63 @@ was tried and withdrawn: headless wraps it into three lines and cannot show its 
 Type form has no vertical scroller. At 1366 x 768 and 1280 x 720 the form is clipped at 735 and 687, so its Accept
 button and its last rows (declaration, terms and conditions) are out of view on `origin/main` already;
 Ctrl+A still accepts. Every row added to that form, this track's included, costs room it does not have.
+
+---
+
+## 2026-12-30 — WAVE 21 LANDED AND GRADED (A12). `main` = `503bcc35` before the census PR, schema v76
+
+**What landed, in this order, each with `gh pr merge --merge` after all three CI legs were green (no admin
+merge, branch protection untouched):** PR #256 `rb` → `8a3cf99b`; PR #257 `rc` → `b0786af5`; PR #252 `ra` (the
+wave-20 `qb` branch with its two TCS defects fixed) → `f401c553`; PR #258 `rd` → `503bcc35`. No track took a
+migration; **v77 is free.** The first land run died at 18:08 on 2026-12-30 with `rb` merged and `rc` mid-land; a
+second run finished `rc`, `ra` and `rd`. Each later branch had `main` merged into it first (conflicts only in
+`memory.md` and `docs/invented-vs-cloned.md`, both append-at-end, both sides kept).
+
+**Gate on `main` at `503bcc35` (Io / Ledger / Sqlite / Desktop): 913 / 3361 / 517 / 6196, 0 failed, 0 skipped**,
+run locally on the merged head `9969a468` and read from each CI leg's own job log (ubuntu, windows, macOS). The
+macOS leg was cancelled for want of a runner on every PR and re-run; that is not a test result.
+
+**The census (`docs/full-clone-census.md`), graded by A12 on merged `main`.** Literal `awk` before:
+`TOTAL rows=219 C=91 P=123 A=5 U=0 sum=219`. After: `TOTAL rows=219 C=92 P=122 A=5 U=0 sum=219`.
+- **Row 3.2 (Stock Category master) `PARTIAL` → `COMPLETE`.** A12 read every clause on `main`: the pane heading is
+  bound to `Caption` and read off the realised control in both modes (`RdMasterPaneHeadingTests`); create, alter
+  and delete by keys and by the pointer; Name, Alias and Under written. Nothing was promoted to balance anything.
+- **Not moved:** 3.5 (heading fixed, still on `IV-74`, a user decision); 2.13 (still on `IV-656` / `T2-251`); 5.3
+  (deletion honours the numbering election, but under *Retain* the highest deleted number is still reused; needs a
+  store); 5.5; 3.3; 6.8, 6.9, 6.12, 6.14, 6.21 (no GST row was proposed).
+- **Closed:** `T2-234`, `T2-238`, `T2-244`, `T2-245`, `T2-246`, `T2-250`, `T2-252`, `T2-253`.
+- **Narrowed, not closed:** `T2-247` (fields corrected, but two NIC texts disagree and only the live IRP settles
+  it) and `T2-248` (closed for a document that posted tax and for a flagged accounting invoice in a book that had
+  posted tax; open for the plain grid, for every no-tax note and for a blanked rate).
+- **Filed, most serious first:** `T2-257` HIGH, pre-existing: Insert Voucher can give two vouchers one number after
+  a back-dated Add. `T2-258` MEDIUM, new with PR #257 (`IV-679`): an accounting invoice keyed with GST off is filed
+  nil rated when the first taxed invoice has the same or an earlier date. `T2-259` MEDIUM, pre-existing: a ledger
+  set to 0% beside two posted rates drops out of Table 12. `T2-260` MEDIUM, pre-existing: the `T2-248` edit on an
+  item invoice. `T2-261` MEDIUM, pre-existing, not re-measured: a Sales item invoice throws with TCS on, GST off
+  and a collectee party. `T2-262` MEDIUM: Table 6C, the shipping bill and the missing IFF sections (was
+  `T2-250` (3)). `T2-263` LOW-MEDIUM: an SEZ unit mis-posted with CGST / SGST. `T2-264` LOW-MEDIUM: the print class
+  and the INV-01 pre-flight read today's master. `T2-265` LOW-MEDIUM: what PR #258 left on numbering (holds 5.3).
+  `T2-266` LOW: TCS and additional-ledger residuals. `T2-267` LOW: the *Re-open the company* sentence on a refused
+  deletion. `T2-268` LOW: four payroll Alteration screens headed *Creation*. `T2-269` LOW: test gaps and other
+  residuals.
+
+**Decisions owed to the user (R12), none taken by A12:**
+1. **Area 7 and the heading standard.** Rows 7.3 and 7.4 are `COMPLETE` and their Alteration screens are headed
+   *Creation* (`T2-268`), which is what demoted 3.2. A12 followed `T2-134` (rulings 29 and 30(2)) and did not
+   regrade them. Regrade Area 7 by the same standard now, or leave it until payroll is in scope?
+2. **The *Re-open the company* sentence (`T2-267`).** A12 weighed it against 3.2 and did not hold the row, because
+   it is one sentence in the shared deletion shell and stands on every master that arm deletes. If it should hold
+   a row, it holds all of them.
+3. **A migration (v77) for the fact stored on a voucher at posting.** `T2-258`, the open half of `T2-248`, and
+   `T2-265` (1) all wait on a store; no wave-21 track was allowed one.
+4. **Row 6.37.** It stays `COMPLETE` beside `T2-261` (reported, not measured by A12) and a vendor section of Form
+   27EQ that is not built (`T2-266` (1)). Measure first, as the note on the row says, or rule now?
+5. **Still owed from before:** `IV-74` (row 3.5), `T2-251` (row 2.13), the U-6 Alt+I chord ruling (row 5.5), and
+   IRP credentials (rows 6.14, `T2-247`).
+
+**Not done, and said so:** A12 ran no full local gate for the census PR (docs only); the four counts are read off
+each CI leg. Run locally, under the gate lock: the four test classes of `Apex.Ledger.Tests` that read these
+documents (`CensusDerivationDriftLockTests`, `CensusFidelityDerivationTests`, `DocumentCodeAgreementTests`,
+`LoadBearingCitationContentTests`), 21 passed, 0 failed, 0 skipped. A12 did not open the running app. The verifier commits of `ra`, `rc` and `rd` are tests and docs and have
+had no second reader. Evidence: `Apex-Review-Artifacts/w21-*.json`, `w21/`, `w21land/` (`census.md` for this step).
+**NEXT: wave 22. Nothing is running.**
