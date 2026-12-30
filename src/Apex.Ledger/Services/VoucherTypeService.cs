@@ -53,7 +53,10 @@ public sealed class VoucherTypeService
         // v67 (census 2.4): the eleven remaining attested fields, as ONE value rather than eleven more
         // positional parameters. Omitted = VoucherTypeMasterFields.Default = exactly what this build did
         // before v67, so every existing caller is unchanged (ER-13).
-        VoucherTypeMasterFields? fields = null)
+        VoucherTypeMasterFields? fields = null,
+        // Census 5.5: the vendor's "Numbering behaviour on the insertion/deletion", read from the Retain
+        // Original Voucher No. end. Omitted = false = Renumber Vouchers, the vendor's default.
+        bool retainOriginalVoucherNo = false)
     {
         var clean = Clean(name);
         EnsureNameIsFree(clean, exceptId: null);
@@ -70,6 +73,7 @@ public sealed class VoucherTypeService
         // v67 (census 2.4). Applied BEFORE the type joins the company, so a half-written type never
         // becomes visible to anything that enumerates Company.VoucherTypes.
         (fields ?? VoucherTypeMasterFields.Default).ApplyTo(type);
+        type.RetainOriginalVoucherNo = retainOriginalVoucherNo;
 
         _company.AddVoucherType(type);
         return type;
@@ -96,7 +100,9 @@ public sealed class VoucherTypeService
         // DEFAULTS" - which is why this is nullable and why the null branch below writes nothing. An alter
         // that silently cleared a type's printing and sharing block because the caller did not know about
         // it would be a data loss no test outside this slice would have caught.
-        VoucherTypeMasterFields? fields = null)
+        VoucherTypeMasterFields? fields = null,
+        // Census 5.5. Nullable for the same reason: omitted means "leave the stored election as it is".
+        bool? retainOriginalVoucherNo = null)
     {
         var type = Require(id);
         var clean = Clean(name);
@@ -109,6 +115,7 @@ public sealed class VoucherTypeService
         type.PrintAfterSaving = printAfterSaving;
         type.ProvideNarrationForEachLedger = provideNarrationForEachLedger;
         fields?.ApplyTo(type);   // v67 (census 2.4) - null leaves all eleven untouched
+        if (retainOriginalVoucherNo is { } retain) type.RetainOriginalVoucherNo = retain;
     }
 
     /// <summary>

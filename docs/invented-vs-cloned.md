@@ -1915,6 +1915,7 @@ entries is not being audited, and that is why these are filed together.**
 |---|---|
 | **Severity** | **MEDIUM** — no wrong figure, but a capability the vendor grants is refused, and a **test asserted the refusal with the word "must"**, which made our choice read as fidelity. That mislabel is the real finding. |
 | **What TallyPrime does** | Gives **Compound Unit** its own subsection under *Alter Units for Stock Items* and states no restriction. Verbatim, `help.tallysolutions.com/manage-stock-item-tally/` (read 2026-10-13): *"Press Alt + G (Go To) > Alter Master > type or select Unit and press Enter."* … *"In the Unit Alteration screen, make the necessary changes, as per your requirement."* … *"Press Ctrl+A to save."* **No field is excluded and no restriction is stated.** |
+| **Page corrected 2026-12-26** | (wave 21, track rd) Re-opened by content, `…/manage-stock-item-tally/` has no *Alter Units* section and does not contain the words *Unit Alteration*. The three sentences quoted above are on `help.tallysolutions.com/units-of-measurement/` (last updated November 22, 2026), section *Alter Unit*; *Compound Unit* has its own creation section there. The conclusion is unchanged: no field is excluded and no restriction is stated. |
 | **What we ship** | `UnitMasterViewModel.IsCompositionReadOnly => IsAltering` — the alteration screen **hard-locks** base unit, conversion factor and alternate unit whenever it is altering. |
 | **How it got in** | On a real engineering ground, stated in the view model: re-pointing a Dozen from 12 Nos to 10 Nos would **silently restate every posted quantity** denominated in it. That reasoning is sound. What was missing is that it was never checked against a source, and the census cell for row 3.5 had itself written the test — *"If the vendor permits it, that is a divergence and the row should stay `PARTIAL`"* — and then nobody ran it. |
 | **🔴 The honest limit of the finding** | **The vendor does not explicitly PERMIT editing the conversion factor either** — the page never names that field. So this is vendor **silence on the factor** against a **blanket permission on the screen**. Recorded as silence, not as a vendor claim, because the difference decides whether a future slice is cloning or inventing. |
@@ -2022,6 +2023,9 @@ three are the **edges those two capabilities stop at**, filed here so a later sl
 as the vendor's.
 
 ### IV-82 · The vendor's insertion/deletion switch names **deletion** too — we honour it on INSERT only
+
+> 🟢 **CLOSED 2026-12-26 (wave 21, track rd).** Deletion now reads the switch in both engines, behind the same freeze.
+> See `IV-689` to `IV-692` for what is cloned and what stays ours. The table below is the record of the gap as it stood.
 
 | | |
 |---|---|
@@ -6793,6 +6797,95 @@ brief said in terms: build the formatting options and leave the refusal alone. I
 | **Severity** | **(1), (2) MEDIUM, a filed document; the rest LOW. Area: e-Invoice / GST.** |
 | **What we ship** | (1) **A ledger whose master says 18% but which was posted with no tax, beside a taxed one, still shares the taxed one's tax on INV-01.** Measured: consulting 1,000.01 taxed at 18% with repairs 500.05 posted untaxed, Surat buyer: 998313 `AssAmt` 666.65 with IGST 120.00, 998719 `AssAmt` 333.36 with IGST 60.00, `TotInvVal` 1,180.01 against a party debit of 1,680.06. It is not a 0% ledger, so `ZeroRatedLegsWithoutStock` does not return it. The accounting-invoice screen taxes such a ledger, so it needs a plain voucher to reach. **Review: or a master edit.** Give the 0% ledger a rate after the invoice is posted and the file of `T2-244` is written again. Measured on a reloaded book: design 2,345.67 at 18% with delivery 123.45 at 0%, Kochi buyer, then delivery set to 5%: 998391 `AssAmt` 2,228.39 with IGST 401.11, 996813 `AssAmt` 117.28 at `GstRt` 18 with IGST 21.11, `TotInvVal` 2,767.89 against a party debit of 2,891.34, the bytes the base commit writes. It is `T2-248` reaching INV-01 (census 6.14). **Review (second reader, 2026-12-26): track `rc`'s rule closes both routes on INV-01, and nothing here pins it.** With `rc`'s source laid over this tree (uncommitted, then reverted; `Apex-Review-Artifacts/w21/rev-rb/finish/`) the 13 tests of this track pass; the file written after the master edit is byte for byte the file written before it; and a plain-voucher case, consulting 1,000.01 taxed at 18% with support 500.05 (12% on its master) posted untaxed, is written 998313 1,000.01 with IGST 180.00 and 998316 500.05 at rate 0, `TotInvVal` 1,680.06, the party's debit. On this branch alone both are still written wrong. No test asserts INV-01 across the master edit: one is owed on the merged tree. (2) **With two posted rates, a ledger given another rate after posting loses its SAC on INV-01.** Measured: consulting at 18% and repairs at 12%, then repairs set to 0%: the 12% line is written with `HsnCd` blank; the amounts and `TotInvVal` are right. **Review (second reader): the same edit takes the line out of GSTR-1 Table 12.** Measured on a reloaded book: consulting 1,000.01 at 18% with support 333.33 at 12%, Surat buyer, then support set to 0%: Table 12 lists 998313 alone (1,000.01, IGST 180.00) while Table 4A of the same return states 1,333.34 and IGST 220.00. It is in `Gstr1`, which this track does not change, and `rc`'s source does not change it either (measured with the overlay). Census 6.8. Both (1) and (2) are the "posted voucher decides" question of `T2-248`, in `EInvoiceJson`. (3) **An SEZ or export sale of a rated service under LUT cannot be e-invoiced**: with no tax posted, the pre-flight of `IV-401` refuses it ("declares a taxable supply, but this voucher posted no GST on it"). There is no LUT / bond master to say the supply is zero-rated (census 6.21). (4) The NIC page now lists four more `SupTyp` values (`RCMDOM`, `RCMIMP`, `SEZWPA`, `SEZWPNA`) and says *"SEZWP is bifurcated into SEZ with payment authorized(SEZWPA) and SEZ with payment not authorized(SEZWPNA)"*; we still write `SEZWP`, which the enum on the page still lists. `NicInv01Schema` in the tests transcribes the six older values. (5) **The printed invoice was measured and is right**: it states each ledger at its posted value, the tax once on the taxed value, and an SEZ buyer's own State as State and place of supply. `VoucherPrintProjector` was not changed. (6) **From the review: a registered buyer with no State on record prints a blank State and place of supply**, while its INV-01 states the State of its GSTIN (`IV-640`, and since this track an SEZ buyer too). Measured: an SEZ unit whose GSTIN begins 33, no State recorded: INV-01 `Pos` = `Stcd` = 33, the printed invoice leaves both blank. The print was not changed. |
 | **Tests** | (5) `The_printed_invoice_and_the_file_state_the_same_lines_total_and_buyer_state`. The rest n/a (record). |
+
+## 2BP. ADDED 2026-12-26 — WAVE 21 TRACK `rd`: MASTER PANE HEADINGS (T2-252), THE DELETION HALF OF THE INSERTION/DELETION NUMBERING BEHAVIOUR (IV-82), ALT+B ON MULTI STOCK ITEM ALTERATION (T2-253) (census 3.2, 3.3, 3.5, 5.3, 5.5; IV-688..IV-693)
+
+> **This track's block is IV-688..IV-697**; IV-694 was added by the track's review (below), IV-695..IV-697 are unused. No schema change (schema stays 76).
+>
+> **Ground, each page opened BY CONTENT on 2026-12-26.**
+> `help.tallysolutions.com/use-voucher-numbering-methods/` (last updated November 20, 2026). Under *Automatic*: "you
+> can select the **Numbering behaviour on the insertion/deletion** to **Renumber Vouchers** or **Retain Original
+> Voucher No.** as required"; *Renumber Vouchers*: "This setting ensures that when you insert or delete a voucher, the
+> existing voucher numbers are adjusted automatically." and "Example: If the sequence is 1, 2, 3 and voucher 2 is
+> deleted, the remaining vouchers are renumbered as 1, 2."; *Retain Original Voucher No.*: "Set this option, if you do
+> not want to change the existing voucher numbers on insertion of new vouchers or deletion of existing vouchers." and
+> "Deleting voucher 2 from the sequence 1, 2, 3 will result in a sequence of 1, 3." The *Multi-User Auto* section
+> offers the same pair. The *Automatic (Manual Override)*, *Manual* and *None* sections do not mention it. The page's
+> section for release 7.0 and earlier: "When you delete transactions or mark them as optional, then the corresponding
+> voucher numbers remains unused.", offered back through **Ctrl+Alt+U** (Unused Vch No.).
+> `help.tallysolutions.com/units-of-measurement/` (last updated November 22, 2026): "In the **Unit Creation** screen:"
+> and "In the **Unit Alteration** screen, make the necessary changes, as per your requirement."
+> `help.tallysolutions.com/stock-group-category/` (last updated October 14, 2026), *Create Stock Categories*: "Name:
+> Specify the name of the stock category.", "Under: Select Primary or an existing Stock Category."; the screenshot is
+> captioned *Stock Category Creation*. The page has no alteration section and does not mention an alias.
+> `help.tallysolutions.com/stock-items-faq/` (last updated October 23, 2026), *How to remove the opening balances of
+> all stock items?*: Chart of Accounts, Stock Items, **Alt+H** (Multi-Masters), Multi Alter, *All Items*, **Alt+B**
+> "(Zero Opening Balance)", accept; "The opening balances of all Stock Items will get removed."
+
+### IV-688 · **The Stock Category and Unit alteration screens are headed by their verb** (wave 21, track rd; T2-252)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: fixed, with one labelled wording. Area: INV / MST.** |
+| **What TallyPrime documents** | *Unit Creation* and *Unit Alteration* by name (`units-of-measurement/`). *Stock Category Creation* as a screenshot caption only (`stock-group-category/`); no page read here names the stock category alteration screen. |
+| **What we ship** | Both pane headings were axaml literals, so each Alteration screen was headed *Creation*. They are bound to the view models' `Caption`. The Unit heading now reads *Unit Creation* / *Unit Alteration* (it read *Unit of Measure Creation*, which is not the vendor's name for either screen). **Ours:** the words *Stock Category Alteration* follow the vendor's pattern for its other masters and are not quoted from a page. Row 3.5 keeps its composition lock (`IV-74`, a user decision). |
+| **Tests** | `RdMasterPaneHeadingTests` (three tests; the third is row 3.2 end to end by keys on a reloaded book, the parent picked with Tab, Enter, arrows, Enter). Mutations M1 and M2 (either literal restored) redden them by name. |
+
+### IV-689 · **Deleting a voucher honours the type's insertion/deletion numbering behaviour** (wave 21, track rd; closes `IV-82`)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: cloned, with one labelled selection rule. Area: ENT.** |
+| **What TallyPrime documents** | The two worked examples quoted above: 1, 2, 3 less 2 becomes 1, 2 under *Renumber Vouchers* and 1, 3 under *Retain Original Voucher No.*, offered under *Automatic* and *Multi-User Auto*. |
+| **What we ship** | `VoucherDeletionNumbering.Plan` is read by `LedgerService.Delete`, `InventoryPostingService.Delete`, the shared pre-ask (`MasterDeletionRules.EnsureVoucherDeletable`, `InventoryPostingService.EnsureDeletable`) and the shell, whose Y/N question and outcome notice both name the renumbered range. **The switch was not selectable by an operator before this wave:** the v66 column was read by the insert planner and written by no screen. The Voucher Type master now carries the vendor's picker under the two methods the vendor offers it for. **Ours, where the page is silent:** the vouchers that move are every HIGHER NUMBER of the type, whatever their dates. The page gives a three-voucher example and no rule for a series out of date order; selecting by number is the choice that always closes the gap and never duplicates. If another voucher of the type already holds the deleted number, nothing moves. |
+| **Tests** | Engine: `VoucherDeletionNumberingTests` (the two vendor examples first), `MasterDeletionRulesTests` (two re-scoped). By keys on a reloaded book, both options: `RdVoucherDeletionNumberingTests`. Mutations M3, M4, M5, M9, M10, D1, D2, D3, D8. |
+
+### IV-690 · **A deletion that would renumber a filed document is refused** (wave 21, track rd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: ours, vendor silent. Area: ENT / GST.** |
+| **What TallyPrime documents** | Nothing on the pages read about an IRN or an e-Way Bill under renumbering. |
+| **What we ship** | When a voucher that would move carries a generated or cancelled IRN or e-Way Bill, the deletion is refused before the Y/N question and nothing is removed. The refusal names Cancel (Alt+X), which keeps every number where it is. The predicate is `MasterDeletionRules.IsFiledStatutoryDocument`, the one the insert path uses, so the two verbs freeze the same documents. Under *Retain Original Voucher No.* nothing moves, so nothing is frozen. |
+| **Tests** | `VoucherDeletionNumberingTests.A_deletion_that_would_renumber_a_filed_document_is_refused_and_removes_nothing` and its stock twin; by keys, `RdVoucherDeletionNumberingTests.AltD_that_would_renumber_a_filed_document_is_refused_before_the_question`. Mutations M6, M7. |
+
+### IV-691 · **The next number after the highest voucher is deleted; unused voucher numbers are not built** (wave 21, track rd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: ours under one option, and a known gap. Area: ENT.** |
+| **What TallyPrime documents** | Not the next number. The page's nearest sentence is the one quoted above for release 7.0 and earlier: deleted numbers "remains unused", and *Unused Vch No.* (Ctrl+Alt+U) offers them back under *Retain Original Voucher No.* |
+| **What we ship** | No numbering floor (plan decision D-3, unchanged): the next number is the highest surviving number plus one. Under *Renumber Vouchers* that is the consequence of a series the vendor keeps contiguous. **Under *Retain Original Voucher No.* it is ours and it differs from that sentence:** deleting the highest voucher hands its number to the next entry, where the page says a deleted number stays unused until the operator picks it. **Not built:** the *Show unused voucher nos.* setting and the Ctrl+Alt+U picker. Both need a stored record of unused numbers (a store), and this slice had no schema budget. |
+| **Tests** | `VoucherDeletionNumberingTests.Deleting_the_highest_number_moves_nothing_and_the_renumbered_series_continues_from_it` (the *Renumber Vouchers* case only; the *Retain* case is not pinned by a new test). |
+
+### IV-692 · **What renumbering carries with it, and one verb that does not renumber** (wave 21, track rd)
+
+| | |
+|---|---|
+| **Severity** | **MEDIUM. Class: ours, vendor silent; one pre-existing defect fixed. Area: ENT / GST.** |
+| **What TallyPrime documents** | Nothing on the pages read about a credit note's reference, or a staged portal document, when its invoice is renumbered. |
+| **What we ship** | **Fixed, pre-existing on the insert path:** a credit or debit note stores its original invoice's number as text and GSTR-1 Table 9B reports that text. An insertion that renumbered the invoice left the note naming the old number, which another invoice then held. Insert and delete now write through one `VoucherRenumbering`, which moves the stored text when it is the invoice's own rendered number and leaves a typed reference alone. **Not carried, and since the review never reached:** a staged or rejected e-invoice or e-Way Bill record keeps the document number it was staged with; one that received a portal number freezes its voucher, and since `IV-694` so does a staged one, because leaving it stale made the e-invoice engine refuse another voucher. The renumbering is not written to the voucher edit log, on either verb. **Not renumbering at all:** re-running a GST set-off withdraws the period's journal and posts its successor through `LedgerService.DeleteForReplacement`, which leaves every other number where it was, as before this wave. |
+| **Tests** | `VoucherDeletionNumberingTests.A_deletion_that_renumbers_an_invoice_carries_the_notes_that_name_it`, `…An_insertion_that_renumbers_an_invoice_carries_the_notes_that_name_it` (asserted on the link GSTR-1 reads, not on the 9B export); `RdSetOffReplaceNumberingTests`. Mutations M8, M16b. |
+
+### IV-693 · **Alt+B (Zero Opening Balance) on Multi Stock Item Alteration** (wave 21, track rd; T2-253)
+
+| | |
+|---|---|
+| **Severity** | **LOW. Class: cloned, with labelled staging. Area: INV.** |
+| **What TallyPrime documents** | The recipe quoted above from `stock-items-faq/`. |
+| **What we ship** | Alt+B on the Multi Stock Item Alteration grid, and the *Zero Opening Balance (Alt+B)* button beside it, stage the removal of every opening allocation of every stock item the grid lists (the header's *Under* decides which; *All Items* lists them all). Ctrl+A applies it inside the batch's rollback point. **Ours:** the stage is announced on the message line because this grid shows no opening column, and reloading the grid (another *Under*, a refusal, a completed accept) discards it. |
+| **Tests** | `RdMultiStockItemZeroOpeningTests` (four tests, by keys from the Chart of Accounts through Alt+H, on a reloaded book). Mutations D4, D5, D6. |
+
+### IV-694 · **A renumbering is refused when it would reach a staged e-invoice or e-Way Bill request** (wave 21, review of track rd; finding F1)
+
+| | |
+|---|---|
+| **Severity** | **HIGH as found (a covered invoice that could never be e-invoiced); closed. Class: ours, vendor silent. Area: ENT / GST.** |
+| **What TallyPrime documents** | Nothing. `help.tallysolutions.com/use-voucher-numbering-methods/` (opened by content 2026-12-26) describes *Renumber Vouchers* and *Retain Original Voucher No.* and says nothing about an e-invoice or an e-Way Bill under renumbering. (Corrected by the verifier, page re-opened 2026-12-26: the page does name the e-Way Bill once, under *Define Multiple Numbering Series for Vouchers*, as an example of a separate series for transactions over the Rs. 50,000 threshold, and the site's release banner names e-Invoices; neither is about insertion or deletion.) |
+| **What was wrong on the reviewed head (`7fb675e1`)** | `EInvoiceRecord.DocumentNumberUpper` and `EWayBillRecord.DocumentNumberUpper` are written once, when the request is staged. A deletion under *Renumber Vouchers* moved a later voucher that carried a staged (Pending or Failed) record and left the record naming the old number. `Company.HasEInvoiceDocumentNumber` counts every record at any status, so `EInvoiceService.PrepareRecord` refused the voucher that had inherited that number: *"Document number '3' is already used by an e-invoice record and cannot be reused"*. No screen can remove a staged record. **Measured:** Sales 1 and 2 to a consumer, 3 and 4 to a registered buyer, 3 staged; Alt+D on 2; the invoice that was 4 is now 3 and is refused. `IV-692` recorded that the number was not carried and did not follow it to this refusal. Insert Voucher had the same result on `main`. |
+| **What we ship** | Both renumbering planners refuse when a voucher that would MOVE carries an e-invoice or e-Way Bill record that is not a filed document (`MasterDeletionRules.HoldsStagedPortalRequest`), after the filed-document check over the whole range, each with its own sentence (`VoucherDeletionNumbering.StagedDocumentRefusal`, `VoucherInsertion.StagedDocumentRefusal`). The remedy named is the same as `IV-690`'s: Cancel (Alt+X) for a deletion, Add Voucher (Alt+A) for an insertion. `IsFiledStatutoryDocument` is unchanged, so a staged request still burns no number for the voucher that carries it. Refusing was chosen over rewriting the record because the staged INV-01 or EWB-01 file is written under the number of the day and may already have been uploaded. |
+| **What it costs** | A voucher with a staged request blocks, under *Renumber Vouchers*, the deletion of every lower-numbered voucher of its type and any insertion above it, until the request is recorded as generated (after which `IV-690` blocks the same acts). Under *Retain Original Voucher No.* nothing moves and nothing is blocked. |
+| **Tests** | `RdReviewStagedRequestFreezeTests` (engine: the measured scenario end to end through `PrepareRecord`, every stored status of both record kinds (`NotApplicable` added by the verifier: a predicate narrowed to Pending and Failed left the reviewer's 15 cases green), the filed sentence first, a record below the deleted number, Retain, the insert path); `RdReviewStagedFreezeAndCaptionTests.AltD_that_would_renumber_a_staged_einvoice_request_is_refused_before_the_question` (Alt+D on the Day Book, no question, the reloaded book unchanged). Mutation: both staged loops removed, 6 red by name; guard 3 of `EnsureVoucherDeletable` removed, the Desktop test red. |
 
 ## 3. Grouped by area
 

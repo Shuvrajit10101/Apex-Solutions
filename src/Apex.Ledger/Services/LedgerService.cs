@@ -203,14 +203,47 @@ public sealed class LedgerService
     /// caller of this method must call that guard first.</para>
     /// ⚠️ NS-3: deleting an item-invoice voucher reverses its stock effect, and that used to be BLOCKED when it
     /// retro-drove a later movement's on-hand negative. It no longer is — the delete always applies, and the
-    /// shortfall is reported by <see cref="InventoryPostingService.DetectNegativeStock"/>.</summary>
+    /// shortfall is reported by <see cref="InventoryPostingService.DetectNegativeStock"/>.
+    /// <para><b>Census 5.3 / 5.5 (wave 21): the type's "Numbering behaviour on the insertion/deletion" is
+    /// honoured here.</b> Under <i>Renumber Vouchers</i> (the default, Automatic and Multi-user Auto only) every
+    /// surviving voucher of the type with a higher number moves down by one, so 1, 2, 3 less 2 becomes 1, 2;
+    /// under <i>Retain Original Voucher No.</i> nothing moves and the gap stays. The plan is computed by
+    /// <see cref="VoucherDeletionNumbering.Plan(Company, Voucher)"/> BEFORE anything is removed, and a deletion
+    /// that would renumber a filed document is refused with the voucher still on the books. The paragraph above
+    /// about a permanent gap at 7 now describes <i>Retain Original Voucher No.</i> and the three methods that
+    /// renumber nothing; the reuse of the highest number is unchanged under every option.</para></summary>
     public VoucherEditLogEntry Delete(Guid voucherId)
     {
         var v = _company.FindVoucher(voucherId)
             ?? throw new InvalidOperationException($"Voucher {voucherId} not found.");
 
+        // Planned and, if refused, thrown BEFORE the snapshot and the removal: a refusal must leave the voucher
+        // on the books and no Delete entry in the log.
+        var plan = VoucherDeletionNumbering.Plan(_company, v);
+        if (!plan.IsAllowed)
+            throw new InvalidOperationException($"Cannot delete this voucher: {plan.Refusal}");
+
         // 🔴 The snapshot MUST be taken before the removal - this is the one verb after which the voucher does
         // not exist anywhere else, so this entry is the only remaining evidence of what was on the books.
+        var entry = RecordEdit(v, VoucherEditVerb.Delete);
+        _company.RemoveVoucherInternal(v);
+        VoucherDeletionNumbering.Apply(_company, plan);
+        return entry;
+    }
+
+    /// <summary>
+    /// Removes a posted voucher that the caller is about to POST AGAIN in the same act (a replace, not an
+    /// operator's Alt+D), and renumbers nothing. The one caller is <c>GstSetOffService.PostSetOff</c>, whose
+    /// re-run deletes the period's prior set-off journal and posts its successor. Renumbering the type's later
+    /// journals around a document that is being replaced, not withdrawn, would move numbers the operator never
+    /// touched, so that path keeps the behaviour it had before the deletion half of the numbering switch was
+    /// built. Ours: the vendor has no such verb (<c>docs/invented-vs-cloned.md</c> IV-692).
+    /// </summary>
+    internal VoucherEditLogEntry DeleteForReplacement(Guid voucherId)
+    {
+        var v = _company.FindVoucher(voucherId)
+            ?? throw new InvalidOperationException($"Voucher {voucherId} not found.");
+
         var entry = RecordEdit(v, VoucherEditVerb.Delete);
         _company.RemoveVoucherInternal(v);
         return entry;

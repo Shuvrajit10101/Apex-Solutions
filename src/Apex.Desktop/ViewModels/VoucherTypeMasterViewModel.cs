@@ -100,6 +100,16 @@ public sealed class VoucherBaseTypeOption
     public string Display { get; init; } = string.Empty;
 }
 
+/// <summary>
+/// One row of the <i>"Numbering behaviour on the insertion/deletion"</i> picker: the vendor's caption and the
+/// value <c>VoucherType.RetainOriginalVoucherNo</c> takes for it.
+/// </summary>
+public sealed class InsertionBehaviourOption
+{
+    public bool Retain { get; init; }
+    public string Display { get; init; } = string.Empty;
+}
+
 /// <summary>A "Method of Voucher Numbering" picker option — the label plus the enum value.</summary>
 public sealed class NumberingMethodOption
 {
@@ -196,6 +206,32 @@ public sealed partial class VoucherTypeMasterViewModel : ViewModelBase, IMasterL
     [ObservableProperty] private string _abbreviation = string.Empty;
     [ObservableProperty] private VoucherBaseTypeOption? _selectedBaseType;
     [ObservableProperty] private NumberingMethodOption? _selectedNumbering;
+
+    /// <summary>
+    /// Census 5.5 / 5.3: the vendor's <i>"Numbering behaviour on the insertion/deletion"</i>, with its two
+    /// options in the vendor's order and wording (<c>help.tallysolutions.com/use-voucher-numbering-methods/</c>,
+    /// opened by content 2026-12-26: <i>"you can select the Numbering behaviour on the insertion/deletion to
+    /// Renumber Vouchers or Retain Original Voucher No. as required"</i>). The column has existed since schema
+    /// v66 and both engines read it, but until wave 21 no screen wrote it, so an operator could not choose the
+    /// second option at all.
+    /// </summary>
+    public ObservableCollection<InsertionBehaviourOption> InsertionBehaviours { get; } = new()
+    {
+        new InsertionBehaviourOption { Retain = false, Display = "Renumber Vouchers" },
+        new InsertionBehaviourOption { Retain = true, Display = "Retain Original Voucher No." },
+    };
+
+    [ObservableProperty] private InsertionBehaviourOption? _selectedInsertionBehaviour;
+
+    /// <summary>
+    /// Whether the picker is offered: under <i>Automatic</i> and <i>Multi-user Auto</i> only, the two methods
+    /// whose sections on the vendor page carry the setting (<c>VoucherType.SupportsInsertionBehaviour</c>).
+    /// </summary>
+    public bool ShowsInsertionBehaviour =>
+        SelectedNumbering?.Value is NumberingMethod.Automatic or NumberingMethod.MultiUserAuto;
+
+    partial void OnSelectedNumberingChanged(NumberingMethodOption? value) =>
+        OnPropertyChanged(nameof(ShowsInsertionBehaviour));
     [ObservableProperty] private bool _isActive = true;
     [ObservableProperty] private bool _printAfterSaving;
     [ObservableProperty] private bool _provideNarrationForEachLedger;
@@ -789,6 +825,7 @@ public sealed partial class VoucherTypeMasterViewModel : ViewModelBase, IMasterL
         NumberingMethods.Add(new NumberingMethodOption { Value = NumberingMethod.MultiUserAuto, Display = "Multi-user Auto" });
         NumberingMethods.Add(new NumberingMethodOption { Value = NumberingMethod.None, Display = "None" });
         SelectedNumbering = NumberingMethods.First();
+        SelectedInsertionBehaviour = InsertionBehaviours[0];
 
         RefreshList();
     }
@@ -808,6 +845,8 @@ public sealed partial class VoucherTypeMasterViewModel : ViewModelBase, IMasterL
         vm.SelectedBaseType = vm.BaseTypes.FirstOrDefault(o => o.Value == type.BaseType) ?? vm.BaseTypes.First();
         vm.SelectedNumbering = vm.NumberingMethods.FirstOrDefault(o => o.Value == type.Numbering)
                                ?? vm.NumberingMethods.First();
+        vm.SelectedInsertionBehaviour =
+            vm.InsertionBehaviours.First(o => o.Retain == type.RetainOriginalVoucherNo);
         vm.IsActive = type.IsActive;
         vm.PrintAfterSaving = type.PrintAfterSaving;
         vm.ProvideNarrationForEachLedger = type.ProvideNarrationForEachLedger;
@@ -888,12 +927,18 @@ public sealed partial class VoucherTypeMasterViewModel : ViewModelBase, IMasterL
         try
         {
             var service = new VoucherTypeService(_company);
+            // Census 5.5: the election is written only while the picker is on screen. Under a method the
+            // vendor does not offer it for, an alteration leaves the stored value as it is (it is inert
+            // there) and a creation takes the default.
+            var retain = SelectedInsertionBehaviour?.Retain ?? false;
             if (altering)
                 service.Alter(_editingId, name, SelectedNumbering.Value, abbreviation,
-                    IsActive, PrintAfterSaving, ProvideNarrationForEachLedger, v67);
+                    IsActive, PrintAfterSaving, ProvideNarrationForEachLedger, v67,
+                    retainOriginalVoucherNo: ShowsInsertionBehaviour ? retain : null);
             else
                 service.Create(name, SelectedBaseType.Value, SelectedNumbering.Value, abbreviation,
-                    PrintAfterSaving, ProvideNarrationForEachLedger, v67);
+                    PrintAfterSaving, ProvideNarrationForEachLedger, v67,
+                    retainOriginalVoucherNo: ShowsInsertionBehaviour && retain);
             _storage.Save(_company);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
@@ -929,6 +974,7 @@ public sealed partial class VoucherTypeMasterViewModel : ViewModelBase, IMasterL
         PrintDeclaration = string.Empty;
         PrintTermsAndConditions = string.Empty;
         SelectedDefaultBank = DefaultBankOptions.FirstOrDefault();
+        SelectedInsertionBehaviour = InsertionBehaviours[0];
         _onChanged();
         return true;
     }

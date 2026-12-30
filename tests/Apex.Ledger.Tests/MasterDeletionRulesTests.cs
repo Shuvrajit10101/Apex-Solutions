@@ -620,15 +620,22 @@ public class MasterDeletionRulesTests
     }
 
     /// <summary>
-    /// The MID-sequence half of the same story, for contrast: deleting #5 of 1…10 leaves <c>max</c> at 10, so the
-    /// next post takes 11 and the gap at 5 is permanent. This is the case the engine's doc comment always
-    /// described; the test above is the case it silently missed.
+    /// The MID-sequence half of the same story, for contrast: deleting #5 of 1…10 under <i>Retain Original Voucher
+    /// No.</i> leaves <c>max</c> at 10, so the next post takes 11 and the gap at 5 is permanent.
+    ///
+    /// <para><b>Re-scoped in wave 21 (census 5.3 / 5.5).</b> This test used to assert the gap on a type left at
+    /// its default, which is the vendor's <i>Renumber Vouchers</i>. Under that default the vendor closes the gap
+    /// (<c>help.tallysolutions.com/use-voucher-numbering-methods/</c>: <i>"If the sequence is 1, 2, 3 and voucher
+    /// 2 is deleted, the remaining vouchers are renumbered as 1, 2."</i>), and <c>LedgerService.Delete</c> now does
+    /// too, so the old assertion pinned a divergence. The gap is the vendor's behaviour under the OTHER option, and
+    /// that is what this now sets. The default is the next test.</para>
     /// </summary>
     [Fact]
     public void Deleting_a_MID_sequence_voucher_leaves_a_permanent_gap_and_no_reuse()
     {
         var c = Seed();
         var journal = c.FindVoucherTypeByName("Journal")!;
+        journal.RetainOriginalVoucherNo = true;
         var svc = new LedgerService(c);
 
         for (var i = 0; i < 10; i++) PostJournal(c, 100m + i, On.AddDays(i));
@@ -641,6 +648,32 @@ public class MasterDeletionRulesTests
         var next = PostJournal(c, 999m, On.AddDays(20));
         Assert.Equal(11, next.Number);
         Assert.DoesNotContain(c.Vouchers.Where(v => v.TypeId == journal.Id).Select(v => v.Number), n => n == 5);
+    }
+
+    /// <summary>
+    /// The same deletion on a type left at its default, <i>Renumber Vouchers</i>: #6…#10 move down to #5…#9, the
+    /// series is 1…9 with no gap, and the next post takes 10.
+    /// </summary>
+    [Fact]
+    public void Deleting_a_MID_sequence_voucher_under_the_default_closes_the_gap()
+    {
+        var c = Seed();
+        var journal = c.FindVoucherTypeByName("Journal")!;
+        Assert.False(journal.RetainOriginalVoucherNo);
+        var svc = new LedgerService(c);
+
+        for (var i = 0; i < 10; i++) PostJournal(c, 100m + i, On.AddDays(i));
+
+        var fifth = c.Vouchers.Single(v => v.TypeId == journal.Id && v.Number == 5);
+        var sixth = c.Vouchers.Single(v => v.TypeId == journal.Id && v.Number == 6);
+        MasterDeletionRules.EnsureVoucherDeletable(c, fifth);
+        svc.Delete(fifth.Id);
+
+        Assert.Equal(5, sixth.Number);
+        Assert.Equal(
+            Enumerable.Range(1, 9),
+            c.Vouchers.Where(v => v.TypeId == journal.Id).Select(v => v.Number).OrderBy(n => n));
+        Assert.Equal(10, svc.NextNumber(journal.Id));
     }
 
     /// <summary>

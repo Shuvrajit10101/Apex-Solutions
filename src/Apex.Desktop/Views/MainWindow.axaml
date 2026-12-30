@@ -8337,8 +8337,8 @@
                                            TextWrapping="Wrap"/>
                               </StackPanel>
                               <!-- The vendor's Alt+B, given a pointer affordance as well as the chord. Visible
-                                   only on the Multi Ledger Alteration screen, which is the surface the vendor
-                                   documents it on. -->
+                                   only on the Multi Ledger Alteration and (T2-253) Multi Stock Item Alteration
+                                   screens, the two surfaces the vendor documents it on. -->
                               <Button Grid.Column="1" Name="MultiMasterZeroOpeningButton"
                                       Content="Zero Opening Balance (Alt+B)" Padding="12,6"
                                       Margin="0,0,8,0"
@@ -8504,7 +8504,9 @@
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:StockCategoryMasterViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="6">
-                            <TextBlock Grid.Row="0" Text="Stock Category Creation"
+                            <!-- T2-252: BOUND, was the literal "Stock Category Creation" in both modes, so the
+                                 Alteration screen was headed Creation. -->
+                            <TextBlock Grid.Row="0" Name="StockCategoryMasterCaption" Text="{Binding Caption}"
                                        FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
                                        HorizontalAlignment="Center" Margin="0,8,0,10"/>
 
@@ -8636,6 +8638,34 @@
                                     </ComboBox.ItemTemplate>
                                   </ComboBox>
                                 </Grid>
+
+                                <!-- Census 5.5 / 5.3: the vendor's "Numbering behaviour on the insertion/deletion",
+                                     offered under Automatic and Multi-user Auto only. Caption and both options
+                                     verbatim from help.tallysolutions.com/use-voucher-numbering-methods/.
+                                     STACKED, caption over picker (wave 21 review, F6). Side by side they do not
+                                     fit this form: the caption is 45 characters and this window's font is
+                                     Consolas at 14 (0.5498 em a character), so it needs 346.4, and the picker
+                                     needs about 252 for "Retain Original Voucher No.", against a form that is
+                                     592 wide at 1440 x 900. In the 300-wide track it first shipped in, the
+                                     caption was drawn as "Numbering behaviour on the insertion/..." with the
+                                     word "deletion" cut off. -->
+                                <StackPanel Spacing="4" IsVisible="{Binding ShowsInsertionBehaviour}">
+                                  <TextBlock Name="VtInsertionBehaviourCaption"
+                                             Text="Numbering behaviour on the insertion/deletion"
+                                             FontWeight="SemiBold"
+                                             TextTrimming="CharacterEllipsis"
+                                             Foreground="{StaticResource BrandNavy}"/>
+                                  <ComboBox Name="VtInsertionBehaviourPicker"
+                                            HorizontalAlignment="Stretch"
+                                            ItemsSource="{Binding InsertionBehaviours}"
+                                            SelectedItem="{Binding SelectedInsertionBehaviour, Mode=TwoWay}">
+                                    <ComboBox.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:InsertionBehaviourOption">
+                                        <TextBlock Text="{Binding Display}"/>
+                                      </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                  </ComboBox>
+                                </StackPanel>
 
                                 <TextBlock IsVisible="{Binding !CanChooseBaseType}"
                                            Text="The type of voucher cannot be changed on an existing voucher type — every voucher already posted under it was booked with that behaviour."
@@ -8984,7 +9014,9 @@
                       <ContentControl.ContentTemplate>
                         <DataTemplate x:DataType="vm:UnitMasterViewModel">
                           <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="6">
-                            <TextBlock Grid.Row="0" Text="Unit of Measure Creation"
+                            <!-- T2-252: BOUND, was the literal "Unit of Measure Creation" in both modes. The
+                                 vendor names the two screens Unit Creation and Unit Alteration. -->
+                            <TextBlock Grid.Row="0" Name="UnitMasterCaption" Text="{Binding Caption}"
                                        FontSize="16" FontWeight="Bold" Foreground="{StaticResource BrandNavy}"
                                        HorizontalAlignment="Center" Margin="0,8,0,10"/>
 

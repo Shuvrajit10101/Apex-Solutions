@@ -358,8 +358,15 @@ public sealed class InventoryPostingService
 
         EnsureNothingStillReferences(v);
 
+        // Census 5.3 / 5.5: the type's insertion/deletion numbering behaviour, exactly as LedgerService.Delete
+        // honours it. Planned and, if refused, thrown before the snapshot and the removal.
+        var plan = VoucherDeletionNumbering.Plan(_company, v);
+        if (!plan.IsAllowed)
+            throw new InvalidOperationException($"Cannot delete this voucher: {plan.Refusal}");
+
         var entry = RecordEdit(v, VoucherEditVerb.Delete);
         _company.RemoveInventoryVoucherInternal(v);
+        VoucherDeletionNumbering.Apply(_company, plan);
         return entry;
     }
 
@@ -383,6 +390,12 @@ public sealed class InventoryPostingService
         var v = _company.FindInventoryVoucher(voucherId)
             ?? throw new InvalidOperationException($"Inventory voucher {voucherId} not found.");
         EnsureNothingStillReferences(v);
+
+        // The numbering half of the same pre-ask: a deletion that would renumber a filed document is refused
+        // before the Y/N question, with the sentence Delete itself would throw.
+        var plan = VoucherDeletionNumbering.Plan(_company, v);
+        if (!plan.IsAllowed)
+            throw new InvalidOperationException($"Cannot delete this voucher: {plan.Refusal}");
     }
 
     /// <summary>

@@ -281,13 +281,18 @@ public sealed class InventoryMasterPointerAlterTests
     ///
     /// <para>🔴 <b>THE COMPOSITION-LOCK ASSERTION BELOW PINS *OUR* BEHAVIOUR, NOT THE VENDOR'S — RELABELLED
     /// 2026-10-13 (PHASE 0, wave 1), AND THE ASSERTION IS DELIBERATELY KEPT.</b> The vendor page was opened BY
-    /// CONTENT — <c>help.tallysolutions.com/manage-stock-item-tally/</c>, section <i>Alter Units for Stock
-    /// Items</i>, which gives <b>Compound Unit</b> its own subsection and says <i>"In the Unit Alteration
+    /// CONTENT — <c>help.tallysolutions.com/units-of-measurement/</c>, section <i>Alter Unit</i> (the page gives
+    /// <b>Compound Unit</b> its own creation section), which says <i>"In the Unit Alteration
     /// screen, make the necessary changes, as per your requirement."</i> — and it <b>excludes no field and
     /// states no restriction</b>. It never names the conversion factor either, so this is vendor SILENCE on the
     /// factor against a blanket permission on the screen; <b>no vendor sentence supports our refusal</b>. The
     /// lock is therefore filed as our divergence <b>IV-74</b> in <c>docs/invented-vs-cloned.md</c>, and census
     /// row <b>3.5 was REFUSED promotion to COMPLETE</b> on this finding.</para>
+    ///
+    /// <para>⚠️ <b>Page corrected 2026-12-26 (wave 21, track rd).</b> This paragraph cited
+    /// <c>…/manage-stock-item-tally/</c>, section <i>Alter Units for Stock Items</i>. Re-opened by content, that
+    /// page has no such section and does not contain the words <i>Unit Alteration</i>; the sentence is on
+    /// <c>…/units-of-measurement/</c> (last updated 2026-11-22). The quote and the conclusion are unchanged.</para>
     ///
     /// <para>⚠️ <b>WHY THE WORDING MATTERS AND WHY THE TEST STAYS.</b> This assertion previously read
     /// <i>"The alteration screen must lock the composition."</i> — the word <b>must</b> makes our choice read as

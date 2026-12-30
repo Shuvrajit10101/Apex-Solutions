@@ -3692,3 +3692,98 @@ line for line on a reloaded book; no e-Way Bill can be prepared for an invoice w
 already right and now states the same State as INV-01 for an SEZ buyer (33 and 33; INV-01 said 96 before). Mutations by
 the reviewers, each red by test name, and the probes: `Apex-Review-Artifacts/w21/rev-rb/`. Report, with the four gate
 counts: `Apex-Review-Artifacts/w21-review-rb.json`. Census untouched.
+
+## 2026-12-26 — WAVE 21 TRACK `rd` (builder): T2-252, the deletion half of the numbering switch, T2-253 (branch `claude/apex-rd-headings-delete-numbering`, no schema)
+
+Built on `12ac94f0`; the first builder died on a usage limit minutes in and left one rescue commit (the two heading
+bindings and a test file), which was kept, corrected and proved. Not merged; A12 lands and grades. Schema stays 76.
+
+**▶ T2-252 (rows 3.2, 3.5).** The Stock Category and Unit pane headings are bound to `Caption`. The Unit heading now
+reads *Unit Creation* / *Unit Alteration*, the vendor's names (`units-of-measurement/`). Row 3.2 re-proved whole by
+keys on a reloaded book: name, alias, parent (picker by Tab, Enter, arrows, Enter), create, alter, delete. The rescue
+commit cited the unit quote to `manage-stock-item-tally/`; the quote is on `units-of-measurement/`. The same wrong URL
+was in `InventoryMasterPointerAlterTests` and `IV-74` on main; both are corrected. 3.5 stays PARTIAL on `IV-74`.
+
+**▶ Rows 5.3 and 5.5, the deletion half (`IV-82`).** `VoucherDeletionNumbering` plans what a deletion does to the
+type's numbers; `LedgerService.Delete` and `InventoryPostingService.Delete` apply it. *Renumber Vouchers*: 1, 2, 3
+less 2 becomes 1, 2. *Retain Original Voucher No.*: 1, 3. A deletion that would renumber a filed document is refused
+before the question, by the insert path's predicate. **Found while proving it by keys: no screen wrote the v66 flag**,
+so an operator could never choose *Retain*; the Voucher Type master now has the vendor's picker. **Found and fixed,
+pre-existing on the insert path:** a credit note kept the old number of a renumbered original invoice (GSTR-1 9B
+reads that text); insert and delete now share one writer that carries it. Two tests that pinned the old gap under the
+default were re-scoped. The GST set-off re-run keeps its old numbering through `DeleteForReplacement`.
+
+Two more tests (nine cases) that pinned the old gap were re-scoped after the first full gate reddened them: the Io
+import gap test and the eight-kind stock neighbour test (now both options per kind).
+
+**▶ T2-253 (row 3.3).** Alt+B and its button on Multi Stock Item Alteration stage the removal of the listed items'
+opening balances; Ctrl+A applies it.
+
+**▶ NOT DONE / OWED.** Under *Retain Original Voucher No.* deleting the highest voucher still hands its number to
+the next entry (no floor, D-3); the vendor's unused-voucher-number picker (Ctrl+Alt+U) is not built and needs a
+store (`IV-691`). A staged e-invoice or e-Way Bill record keeps its staged document number through a renumbering.
+5.5 still owes the U-6 chord ruling. Row 2.13 not taken (`T2-251` is a user decision). Entries `IV-688`..`IV-693`.
+Mutation log and gate logs: `Apex-Review-Artifacts/w21/rd/`; report `Apex-Review-Artifacts/w21-build-rd.json`.
+
+**▶ REVIEW OF TRACK rd (2026-12-26, adversarial reviewer; reviewed head `7fb675e1`).** Two fixes were committed on
+the branch by the reviewer, each with tests that redden when it is reverted; neither is pushed.
+
+- **F1, HIGH (`cbb228cd`, `IV-694`).** Under *Renumber Vouchers* a deletion renumbered a later voucher that carried a
+  STAGED e-invoice record; the record kept the old document number and `EInvoiceService.PrepareRecord` then refused
+  the voucher that inherited that number (*"Document number '3' is already used"*), for ever. Reproduced with an
+  outside fixture before the fix. Both renumbering planners now refuse when a voucher that would move carries a
+  staged e-invoice or e-Way Bill request (`MasterDeletionRules.HoldsStagedPortalRequest`). The insert path had the
+  same result on `main` and takes the same rule.
+- **F6, MEDIUM (`4286890e`).** The Voucher Type caption *"Numbering behaviour on the insertion/deletion"* needs 346.4
+  in Consolas at 14 and sat in a 300-wide track, so the word *deletion* was cut off. The caption now sits above its
+  picker (side by side they do not fit the 592-wide form).
+
+**Found and NOT fixed (each is pre-existing on `main` and outside this track's rows; A12 to file):**
+(a) `VoucherInsertion.Plan` gives two vouchers one number after an ordinary back-dated Add (v1 day 10 no. 1, v2 day
+20 no. 2, v3 day 5 no. 3; insert above v2: the newcomer takes 2, v2 becomes 3, v3 is still 3). It selects the
+successors by Day Book order and shifts them by number. (b) Four more Alteration screens are headed by a literal
+*"... Creation"* while their view model's `Caption` says *Alteration*: Employee Category, Employee Group, Payroll
+Unit, Attendance / Production Type (`MainWindow.axaml`, the same defect as `T2-252`). (c) The canonical
+export/import does not carry `RetainOriginalVoucherNo`, so an exported and re-imported book comes back as *Renumber
+Vouchers*; reachable only since this track made the election selectable. (d) A master deletion that a guard
+refuses AFTER the Y/N question ends its notice with *"Re-open the company before continuing."*, which is only true
+of a failed save. Review report: `Apex-Review-Artifacts/w21-review-rd.json`; probes, mutation log and gate logs:
+`Apex-Review-Artifacts/w21/rev-rd/`.
+
+**▶ VERIFICATION OF THE REVIEWER'S OWN COMMITS ON TRACK rd (2026-12-26, independent verifier; head verified `a3678679`).**
+`cbb228cd` and `4286890e` are correct and their tests redden as claimed, run by name: both staged loops removed, 6 red
+in `RdReviewStagedRequestFreezeTests` and the Alt+D Desktop test red (the question opens); the pre-ask removed, the
+first engine case and the Desktop test red; the e-Way half of the predicate dropped, 3 red; the staged check asked
+before the filed one, 1 red; the caption back in the 300-wide track, *"The caption is 300.0 wide and its 45 characters
+need 346.4"*. The harm was re-measured with an outside probe on the mutated tree (Sales 1 to 5, 3 staged, delete 2:
+the record says 3, the voucher renders 2, and `PrepareRecord` refuses the next invoice with *"Document number '3' is
+already used"*), and the refusal holds on a book saved with the staged record and read back through a fresh store
+handle. WPF text metrics give 346.35 for the caption in Consolas SemiBold at 14; the caption is 592 wide at every
+viewport the suite uses, the 1024 x 560 minimum included.
+
+Two small things added by the verifier, neither a change to shipped code: (1) the review's theories ran four statuses
+and a predicate narrowed to Pending and Failed left all 15 cases green, so a `NotApplicable` row was added for each
+record kind (`26e16ee1`; both red under that mutation); (2) `IV-694` said the vendor page *"does not mention
+e-invoices or e-Way Bills"*; it names the e-Way Bill once, in an example under *Define Multiple Numbering Series for
+Vouchers*, so the sentence now says what holds: nothing about either under renumbering. Left as found and recorded
+only: the insert duplicate (the review's finding (a)) also strands an e-invoice, because the voucher that takes the
+duplicated number is refused by the same reuse check. Artefacts: `Apex-Review-Artifacts/w21/ver-rd/`; report
+`Apex-Review-Artifacts/w21-verify-rd.json`.
+
+**▶ A MEASURING TRAP FOUND WHILE VERIFYING `4286890e` (same verifier, same day), and what it does and does not show.**
+The headless test font advances **1 em a glyph** (12.5 at size 12.5; Consolas is 0.5498 em), so headless text is about
+1.8 times as wide as the real thing. Widths were already known to be unreadable in headless (the review's caption test
+computes the Consolas width instead). **Heights are unreadable too wherever a TextBlock wraps:** on the Voucher Type
+form seven wrap-enabled labels take 3 lines in headless and 2 in Consolas, so four label rows are 46 high in headless
+and about 33 in the real font, and the headless form is about 52 taller than the real one. Read raw, headless says the
+stacked caption pushes the form's *Accept (Ctrl+A)* button wholly out of view at the default 1440 x 900 window (873 to
+903 against a clip at 867; reviewed head 853 to 883; the row hidden, which is `origin/main`'s geometry, 811 to 841).
+Corrected for the label wrapping alone, the real button sits at about 820 to 850 and is visible, with at least about
+15 to spare where `origin/main` had about 75 (the first row of check boxes also wraps onto fewer lines in Consolas,
+which only adds room). **So `4286890e` stands, and no layout was changed.** A two-line caption beside the picker
+was tried and withdrawn: headless wraps it into three lines and cannot show its geometry at all.
+
+**Not this branch's, for A12 to file (estimated from the same figures, not seen in the running app):** the Voucher
+Type form has no vertical scroller. At 1366 x 768 and 1280 x 720 the form is clipped at 735 and 687, so its Accept
+button and its last rows (declaration, terms and conditions) are out of view on `origin/main` already;
+Ctrl+A still accepts. Every row added to that form, this track's included, costs room it does not have.

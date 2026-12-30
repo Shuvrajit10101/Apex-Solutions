@@ -469,8 +469,19 @@ public sealed class InventoryVoucherKindEndToEndTests
 
     /// <summary>
     /// 🔴 <b>NOTHING SILENTLY RENUMBERS NEIGHBOURS.</b> Three vouchers of one kind are posted (1, 2, 3) and the
-    /// verbs are applied to the <b>MIDDLE</b> one — altered, then cancelled, then deleted. After each, the OTHER
-    /// TWO must come back off the reloaded book with the same ids <b>and</b> the same numbers.
+    /// verbs are applied to the <b>MIDDLE</b> one — altered, then cancelled, then deleted. After the alteration
+    /// and the cancellation the OTHER TWO must come back off the reloaded book with the same ids <b>and</b> the
+    /// same numbers.
+    ///
+    /// <para><b>Re-scoped in wave 21 (census 5.3 / 5.5): the DELETION follows the voucher type's numbering
+    /// behaviour, and that is not silent.</b> This test used to assert that the gap a deletion leaves stays a
+    /// gap, on types left at their default. The default is the vendor's <i>Renumber Vouchers</i>, under which the
+    /// vendor closes the gap (<c>help.tallysolutions.com/use-voucher-numbering-methods/</c>: <i>"If the sequence
+    /// is 1, 2, 3 and voucher 2 is deleted, the remaining vouchers are renumbered as 1, 2."</i>), so the old
+    /// assertion pinned a divergence; the Y/N question now names the renumbering before it happens. Under
+    /// <i>Retain Original Voucher No.</i> the gap does stay (<i>"… will result in a sequence of 1, 3."</i>), and
+    /// both halves are asserted below for each of the eight kinds. The neighbours keep their ids, their
+    /// quantities and their state under either option; only the number moves, and only under the first.</para>
     ///
     /// <para><b>Why the middle one.</b> A renumbering defect that walks the list and re-stamps <c>max + 1</c>, or
     /// that closes the gap a deletion leaves, shows up only on a voucher that has a neighbour on BOTH sides. A
@@ -495,7 +506,7 @@ public sealed class InventoryVoucherKindEndToEndTests
             var lastId = last.Id;
             var middleId = middle.Id;
 
-            void AssertNeighboursUntouched(string after)
+            void AssertNeighboursUntouched(string after, int lastNumber = 3)
             {
                 var c = Reopen(k);
                 var f = c.FindInventoryVoucher(firstId);
@@ -503,7 +514,7 @@ public sealed class InventoryVoucherKindEndToEndTests
                 Assert.NotNull(f);
                 Assert.NotNull(l);
                 Assert.Equal(1, f!.Number);
-                Assert.Equal(3, l!.Number);
+                Assert.Equal(lastNumber, l!.Number);
                 Assert.Equal(6m, FirstKeyedQuantity(f));
                 Assert.Equal(6m, FirstKeyedQuantity(l));
                 Assert.False(f.Cancelled, $"{baseType}: {after} cancelled a NEIGHBOUR.");
@@ -534,14 +545,33 @@ public sealed class InventoryVoucherKindEndToEndTests
             Assert.Equal(2, Reopen(k).FindInventoryVoucher(middleId)!.Number);
             AssertNeighboursUntouched("the cancellation");
 
-            // ---- delete the middle one. The gap it leaves must stay a gap.
+            // ---- delete the middle one under the type's default, Renumber Vouchers: the last one moves down
+            // from 3 to 2 and nothing else about either neighbour changes. The question says so first.
             OpenDayBookOnStockRow(window, vm, middleId);
             window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Alt);
             Pump(window);
+            Assert.Contains("No. 3 becomes No. 2", vm.AcceptPromptText);
             window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.None);
             Pump(window);
             Assert.Null(Reopen(k).FindInventoryVoucher(middleId));
-            AssertNeighboursUntouched("the deletion");
+            AssertNeighboursUntouched("the deletion under Renumber Vouchers", lastNumber: 2);
+
+            // ---- and under Retain Original Voucher No. the gap a deletion leaves stays a gap. A third voucher
+            // takes number 3; deleting number 2 leaves 1 and 3.
+            vm.Company!.FindVoucherType(first.TypeId)!.RetainOriginalVoucherNo = true;
+            var third = PostThroughTheScreen(vm, k, baseType, qty: 6m);
+            Assert.Equal(3, third.Number);
+            OpenDayBookOnStockRow(window, vm, lastId);
+            window.KeyPressQwerty(PhysicalKey.D, RawInputModifiers.Alt);
+            Pump(window);
+            Assert.DoesNotContain("renumber", vm.AcceptPromptText, StringComparison.OrdinalIgnoreCase);
+            window.KeyPressQwerty(PhysicalKey.Y, RawInputModifiers.None);
+            Pump(window);
+            var retained = Reopen(k);
+            Assert.Null(retained.FindInventoryVoucher(lastId));
+            Assert.Equal(1, retained.FindInventoryVoucher(firstId)!.Number);
+            Assert.Equal(3, retained.FindInventoryVoucher(third.Id)!.Number);
+            Assert.True(retained.FindVoucherType(first.TypeId)!.RetainOriginalVoucherNo);
         }
         finally { Close(window, dir); }
     }
