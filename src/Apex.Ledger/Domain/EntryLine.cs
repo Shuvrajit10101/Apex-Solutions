@@ -101,8 +101,9 @@ public sealed class EntryLine
     /// <summary>
     /// The TCS collection detail for this line (catalog §13; Phase 7 slice 5), or <c>null</c> for a non-TCS line.
     /// Present on the <b>TCS Payable</b> credit line of a sale where TCS is collected (the line's <see cref="Amount"/>
-    /// is the TCS collected), or on the party leg of a sale assessed for TCS but below threshold
-    /// (<see cref="TcsLineTax.TcsAmount"/> = 0). It records the §206C nature, the (GST-inclusive) assessable value,
+    /// is the TCS collected), or on the party leg of a sale assessed for TCS on which nothing was collected: below
+    /// threshold, or a tax nil to the rupee (<see cref="TcsLineTax.TcsAmount"/> = 0). A line holds one detail, so a sale
+    /// with a second such nature keeps that one on a value leg (T2-245, wave 21). It records the §206C nature, the (GST-inclusive) assessable value,
     /// the applied rate and the collectee, so Form 27EQ and the cumulative-FY receipts threshold project it. TCS is
     /// <b>additive</b> (the mirror of <see cref="Gst"/>), unlike the withholding <see cref="Tds"/>. A non-TCS line
     /// carries no <see cref="TcsLineTax"/>.

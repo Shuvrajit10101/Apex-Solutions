@@ -81,13 +81,14 @@ public sealed class TcsSaleAlterationTests
     [Theory]
     [InlineData("collected", "TCS Payable: 6CE 145535.42 = 1455")]
     [InlineData("below threshold", "Orbit Traders: 6CL 871110.24 = 0")]
+    [InlineData("rounds to nil", "Orbit Traders: 6CE 35.4 = 0")]   // 1 Bolt at 30 with GST: 1% of 35.40 is under half a rupee
     [InlineData("both", "Orbit Traders: 6CL 871110.24 = 0|TCS Payable: 6CE 145535.42 = 1455")]
     public void An_unchanged_accept_is_byte_identical_on_the_reloaded_book(string shape, string stamps)
     {
         using var k = new TcsBook("same" + shape.Length);
         var bolt = (k.K.BoltId, "30", "4111.17");
         var nut = (k.K.NutId, "100", "7777.77");
-        var id = k.Post("S-1", shape switch { "collected" => [bolt], "both" => [bolt, nut], _ => [nut] });
+        var id = k.Post("S-1", shape switch { "collected" => [bolt], "both" => [bolt, nut], "rounds to nil" => [(k.K.BoltId, "1", "30")], _ => [nut] });
         var before = k.Reload();
         Assert.Equal(stamps.Split('|'), TcsBook.Stamps(before, id));
 

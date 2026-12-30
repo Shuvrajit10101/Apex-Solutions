@@ -695,7 +695,7 @@ public static class VoucherPrintProjector
             });
         }
 
-        return rows;
+        return AppendUntaxedChargeRows(company, voucher, rows);   // T2-238 (4), IV-632: see the helper
     }
 
     /// <summary>
@@ -1093,7 +1093,7 @@ public static class VoucherPrintProjector
     /// is a debit, so a Round-Off CREDIT raised the total; on a purchase the party is a credit, so the sides invert —
     /// the same convention <c>GstService.RoundOffSide</c> posts with.
     ///
-    /// <para>Zero for every voucher this app posts: nothing in <c>src/</c> ever posts a Round-Off leg (the accept paths
+    /// <para>Zero unless a voucher class rounded the invoice (census 2.6): the GST engine itself posts none (the accept paths
     /// call <c>ComputeInvoiceTax</c> without <c>applyInvoiceRoundOff</c>, so <c>InvoiceTax.RoundOffLine</c> is always
     /// null and is read by nobody). Reading the posted leg rather than hardcoding zero is what makes the rule "print
     /// the round-off that was POSTED" rather than "print no round-off", so a crafted or imported document that genuinely
@@ -1105,13 +1105,13 @@ public static class VoucherPrintProjector
     /// </summary>
     private static Money PostedRoundOff(Company company, Voucher voucher)
     {
-        if (company.FindLedgerByName(GstService.RoundOffLedgerName)?.Id is not Guid roundOffId) return Money.Zero;
+        var roundOffIds = VoucherClassPosting.RoundOffLedgerIds(company, company.FindVoucherType(voucher.TypeId));
         var partyIsCredit = company.FindVoucherType(voucher.TypeId)?.BaseType == VoucherBaseType.Purchase;
 
         var total = 0m;
         foreach (var line in voucher.Lines)
         {
-            if (line.LedgerId != roundOffId) continue;
+            if (!roundOffIds.Contains(line.LedgerId)) continue;
             var raisedThePartyTotal = partyIsCredit ? line.Side == DrCr.Debit : line.Side == DrCr.Credit;
             total += raisedThePartyTotal ? line.Amount.Amount : -line.Amount.Amount;
         }
@@ -1380,9 +1380,10 @@ public static class VoucherPrintProjector
     {
         var added = 0m;
         var costLegLedgers = AdditionalCostApportionment.TrackedCostLegs(company, voucher).Select(l => l.Ledger.Id).ToHashSet();
+        var roundOff = VoucherClassPosting.RoundOffLedgerIds(company, company.FindVoucherType(voucher.TypeId));
         foreach (var (ledger, value) in ItemInvoiceTaxSplit.ServiceLedgerLegs(company, voucher))
         {
-            if (costLegLedgers.Contains(ledger.Id)) continue;
+            if (costLegLedgers.Contains(ledger.Id) || roundOff.Contains(ledger.Id)) continue;
             items.Add(new InvoiceItemRow
             {
                 Description = ReportPrintProjector.Ascii(ledger.Name),
@@ -1394,5 +1395,18 @@ public static class VoucherPrintProjector
             added += value;
         }
         return added;
+    }
+
+    /// <summary>
+    /// T2-238 (4) (wave 20, track qb; IV-632): the item invoice's charges that are no supply for GST, each a row under Other
+    /// Charges in the ledger's own name. Which legs those are is <see cref="ItemInvoiceUntaxedCharges"/>'s answer; anything
+    /// else on the voucher still fails the footing check. (<see cref="PostedRoundOff"/> reads the ledger a voucher class rounds
+    /// on, whatever its name.) Placed at the end of the file so that the line citations into it do not move.
+    /// </summary>
+    private static List<InvoiceChargeRow> AppendUntaxedChargeRows(Company company, Voucher voucher, List<InvoiceChargeRow> rows)
+    {
+        foreach (var (ledger, amount) in ItemInvoiceUntaxedCharges.Of(company, voucher))
+            rows.Add(new InvoiceChargeRow { Caption = ReportPrintProjector.Ascii(ledger.Name), Amount = amount });
+        return rows;
     }
 }
